@@ -21,6 +21,7 @@ This document covers all testing approaches and how to use them effectively.
    - [Running on Bare Metal](#running-on-bare-metal)
    - [Running with QEMU (ioctl)](#running-with-qemu)
    - [Running with QEMU (MCTP)](#running-with-qemu-mctp)
+   - [Running with QEMU (MCTP over USB, with mctpd)](#running-with-qemu-mctp-over-usb-with-mctpd)
 2. [Mock Device Testing](#mock-device-testing-infrastructure)
 3. [Code Coverage](#code-coverage)
 4. [Adding New Tests](#adding-new-tests)
@@ -668,6 +669,68 @@ configured with `-p` and `-l` options.
 - Check that MCTP endpoints were assigned correctly
 - Verify `mctp route` shows routes to EIDs 8, 9, 10
 - Ensure mctpd is running and has discovered the endpoints
+
+### Running with QEMU (MCTP over USB, with mctpd)
+
+`scripts/qemu-mctp-usb-test.sh` is an end-to-end test of the path an OpenBMC
+system uses: endpoints set up by a real `mctpd`, found by the library over
+D-Bus with `cxlmi_scan_mctp()`, and then talked to over the kernel's MCTP
+sockets. It boots a guest with a CXL switch and two Type 3 devices, each also
+exposed as an MCTP-over-USB endpoint (QEMU's `usb-cxl-mctp` device).
+
+It needs no root filesystem image. It builds libcxlmi with
+`-Dlibdbus=enabled`, then boots the guest with this machine's own root
+filesystem shared read-only over 9p, so the guest runs that build and this
+machine's `dbus-daemon`, `busctl` and `mctpd`. In the guest,
+`scripts/qemu-mctp-usb-guest.sh` runs as init, writes only to a tmpfs, and:
+
+1. Starts a system D-Bus and `mctpd`, and has `mctpd` set up the endpoint
+   behind each USB interface
+2. Checks that `cxlmi_scan_mctp()` finds all three endpoints, and that a second
+   scan finds no more
+3. Runs `cxl-test-generic` and `cxl-test-fmapi` against the switch, and
+   `cxl-test-generic` against a Type 3 device
+
+```bash
+./scripts/qemu-mctp-usb-test.sh --kernel bzImage \
+    --qemu ~/qemu/build/qemu-system-x86_64 \
+    --mctp ~/mctp/build --mctpd-policy ~/mctp/conf/mctpd-dbus.conf
+```
+
+`mctpd` and `mctp` (v2.0 or later, from
+[CodeConstruct/mctp](https://github.com/CodeConstruct/mctp)) are taken from
+`PATH` unless `--mctp` names the directory of a build. `--mctpd-policy` is
+needed only if mctpd's D-Bus policy is not installed on this machine.
+`--pbr` links the switch to a `cxl-pbr-switch`, so that the PBR Component
+commands (0700h-0702h) run against a PBR switch.
+
+The kernel needs `CONFIG_MCTP_TRANSPORT_USB`, EHCI and 9p over virtio built
+in; see `--help` for the list. QEMU needs the `usb-cxl-mctp` device, which
+is not upstream yet; see
+[cxl-fmapi-tests](https://gitlab.com/jic23/cxl-fmapi-tests).
+
+A run takes under a minute with KVM, most of it the build. The test passes if
+nothing fails other than the failures listed as known in the guest script:
+QEMU rejects Set Response Message Limit with the value it reports itself.
+
+```
+[*] Building libcxlmi
+[*] Booting the guest (kvm), timeout 600s
+[guest] kernel 7.4.0-rc5
+[guest] 3 endpoints on network 1: switch at EID 8, type 3 at EID 9
+ok   cxlmi_scan_mctp() finds all 3 endpoints through mctpd
+     scan found 3, a second scan 0 more, 3 open; expected 3
+ok   generic commands on the switch
+       Results: 5 passed, 1 failed, 25 skipped
+     known failure: set_response_msg_limit
+ok   FM-API commands on the switch
+       Results: 5 passed, 0 failed, 46 skipped
+ok   generic commands on a type 3 device
+       Results: 8 passed, 1 failed, 22 skipped
+     known failure: set_response_msg_limit
+CXLMI-RESULT: PASS
+[*] PASSED
+```
 
 ### Test Infrastructure
 
