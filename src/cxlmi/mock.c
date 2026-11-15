@@ -322,9 +322,13 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	mock->responses_returned++;
 
 	/*
-	 * A payload where the caller has room for none: a real transport's
-	 * length check fails such a response, and so does the mock, so that a
-	 * command whose response payload was not provided for shows here.
+	 * A payload where the caller has room for none: the MCTP transport's
+	 * length check fails such a response. A command sent directly over
+	 * the ioctl does not fail: send_ioctl_direct() asks the kernel for no
+	 * output payload, the kernel copies no more than was asked for, and
+	 * only too little data is checked for, and then only warned about.
+	 * The mock fails it, so that a command whose response payload was not
+	 * provided for shows here.
 	 */
 	if (rsp_msg && rsp_msg_sz == sizeof(*rsp_msg) &&
 	    resp->payload && resp->payload_size > 0 &&
