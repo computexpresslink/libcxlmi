@@ -670,8 +670,13 @@ static void test_get_supported_features(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Count is in bytes: room for the 16 entries allocated */
-	req.count = 16 * sizeof(rsp->supported_feature_entries[0]);
+	/*
+	 * Count is in bytes, and may or may not include the 8-byte header
+	 * (libcxlmi.h): the header and 16 entries asks for no more than the 16
+	 * allocated under either reading
+	 */
+	req.count = sizeof(*rsp) +
+		16 * sizeof(rsp->supported_feature_entries[0]);
 	req.starting_feature_index = 0;
 
 	rc = cxlmi_cmd_get_supported_features(ep, get_tunnel_info(), &req, rsp);
@@ -719,8 +724,13 @@ static void test_get_feature(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Count is in bytes: room for the 16 entries allocated */
-	sf_req.count = 16 * sizeof(sf_rsp->supported_feature_entries[0]);
+	/*
+	 * Count is in bytes, and may or may not include the 8-byte header
+	 * (libcxlmi.h): the header and 16 entries asks for no more than the 16
+	 * allocated under either reading
+	 */
+	sf_req.count = sizeof(*sf_rsp) +
+		16 * sizeof(sf_rsp->supported_feature_entries[0]);
 	sf_req.starting_feature_index = 0;
 
 	rc = cxlmi_cmd_get_supported_features(ep, get_tunnel_info(), &sf_req, sf_rsp);
@@ -791,8 +801,13 @@ static void test_set_feature(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Count is in bytes: room for the 16 entries allocated */
-	sf_req.count = 16 * sizeof(sf_rsp->supported_feature_entries[0]);
+	/*
+	 * Count is in bytes, and may or may not include the 8-byte header
+	 * (libcxlmi.h): the header and 16 entries asks for no more than the 16
+	 * allocated under either reading
+	 */
+	sf_req.count = sizeof(*sf_rsp) +
+		16 * sizeof(sf_rsp->supported_feature_entries[0]);
 	sf_req.starting_feature_index = 0;
 
 	rc = cxlmi_cmd_get_supported_features(ep, get_tunnel_info(), &sf_req, sf_rsp);

@@ -1255,7 +1255,7 @@ static int test_cmd_get_supported_features(void)
 	memset(rsp_buf, 0, sizeof(rsp_buf));
 	memset(ret_buf, 0, sizeof(ret_buf));
 
-	req.count = 3 * 48;
+	req.count = 8 + 3 * 48;	/* the header and 3 entries */
 	req.starting_feature_index = 0;
 
 	rsp->num_supported_feature_entries = 3;
@@ -10310,7 +10310,7 @@ static int call_0405(void *ret)
 static int call_0500(void *ret)
 {
 	struct cxlmi_cmd_get_supported_features_req req = {
-		.count = 0x30,		/* one entry */
+		.count = 8 + 0x30,	/* the header and one entry */
 	};
 
 	return cxlmi_cmd_get_supported_features(test_ep, NULL, &req, ret);

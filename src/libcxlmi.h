@@ -549,9 +549,18 @@ int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 			  struct cxlmi_cmd_get_supported_logs_sublist_req *in,
 			  struct cxlmi_cmd_get_supported_logs_sublist_rsp *ret);
 /*
- * @in->count is in bytes, of the Supported Feature Entries to return, and
- * @ret has room for that many bytes of entries after the header. A device
- * that reports more entries than fit in @in->count fails the command.
+ * @in->count is "Count in bytes of the supported Feature data to return in
+ * the output payload. The device can return fewer bytes than requested, but
+ * shall not return more bytes than requested." (CXL r4.0 Table 8-274). The
+ * spec does not say whether that includes the 8 bytes of the output payload
+ * before the Supported Feature Entries (Table 8-275). QEMU's emulated device
+ * and the Linux driver count them in. For N entries of 30h bytes, pass
+ * 8 + N * 30h and give @ret room for N entries: a device that counts the
+ * header returns at most N entries, and so does one that does not, since 8
+ * is less than 30h.
+ *
+ * @ret has room for @in->count / 30h entries. A device that reports more
+ * fails the command.
  */
 int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

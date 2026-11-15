@@ -918,7 +918,11 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 
 	ret->num_supported_feature_entries = le16_to_cpu(rsp_pl->num_supported_feature_entries);
 	ret->device_supported_features = le16_to_cpu(rsp_pl->device_supported_features);
-	/* Count is in bytes: room for that many bytes of entries */
+	/*
+	 * Count is in bytes. Whether it includes the 8-byte header is not
+	 * said (Table 8-274): room for as many entries as it holds without
+	 * the header covers either reading.
+	 */
 	if (!cci_list_fits(ep, "feature entries",
 			   ret->num_supported_feature_entries,
 			   in->count / sizeof(rsp_pl->supported_feature_entries[0]))) {
