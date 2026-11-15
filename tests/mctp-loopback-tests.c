@@ -15,6 +15,9 @@
  * because binding an MCTP socket takes CAP_NET_BIND_SERVICE in the initial
  * user namespace. Exits with 77 (skipped) if either is missing.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE	/* CLONE_NEWNET, when not built by meson */
+#endif
 #include <errno.h>
 #include <poll.h>
 #include <sched.h>
