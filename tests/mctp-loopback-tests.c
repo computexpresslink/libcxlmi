@@ -114,6 +114,7 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 	static uint64_t timestamp = TIMESTAMP;
 	static uint8_t msg_limit = 9;
 	static uint8_t event_policy[2];
+	static bool scan_media_called;
 	uint64_t le64;
 
 	*rc = CXLMI_RET_SUCCESS;
@@ -200,8 +201,25 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 		out[0x20] = 0x40;		/* its address, 40h */
 		out[0x28] = 1;			/* its length, 1 */
 		return 0x20 + 0x10;
+	case 0x4304:	/* Scan Media */
+		if (r->is_switch)
+			break;
+		if (in_len != 0x11) {	/* Table 8-327 */
+			*rc = CXLMI_RET_PAYLOADLEN;
+			return 0;
+		}
+		/* Success is one of its return codes: done at once */
+		scan_media_called = true;
+		return 0;
 	case 0x4305:	/* Get Scan Media Results: one Media Error Record */
 		if (r->is_switch)
+			break;
+		/*
+		 * "If the Scan Media command has not been called since the
+		 * last Conventional Reset, the device shall return the
+		 * Unsupported return code." (Section 8.2.10.9.4.6)
+		 */
+		if (!scan_media_called)
 			break;
 		memset(out, 0, 0x20 + 0x10);
 		out[0x12] = 1;			/* Media Error Record Count */
@@ -617,6 +635,10 @@ static void test_commands(bool is_switch)
 			.get_poison_list_phy_addr_len = 1,
 		};
 		struct cxlmi_cmd_memdev_get_poison_list_rsp *poison;
+		struct cxlmi_cmd_memdev_scan_media_req scan_req = {
+			.scan_media_physaddr = 0x40,
+			.scan_media_physaddr_length = 1,	/* 64 bytes */
+		};
 		struct cxlmi_cmd_memdev_get_scan_media_results_rsp *scan;
 
 		CHECK(rc == CXLMI_RET_UNSUPPORTED,
@@ -641,6 +663,12 @@ static void test_commands(bool is_switch)
 		      poison->records[0].media_err_addr == 0x40,
 		      "get poison list: %d, %u records", rc,
 		      poison->more_err_media_record_cnt);
+		/* no results before a Scan Media */
+		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
+		CHECK(rc == CXLMI_RET_UNSUPPORTED,
+		      "get scan media results before scan media: %d", rc);
+		rc = cxlmi_cmd_memdev_scan_media(ep, NULL, &scan_req);
+		CHECK(rc == 0, "scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
 		CHECK(rc == 0 && scan->media_error_count == 1 &&
 		      scan->record[0].media_error_address == 0x80,
