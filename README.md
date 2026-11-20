@@ -247,6 +247,11 @@ Otherwise `-1` is returned to indicate a problem sending the command, while
 `> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`,
 which can be translated to a string with `cxlmi_cmd_retcode_tostr()`.
 Upon error, the return payload is undefined and should be considered invalid.
+Over MCTP, a command that gets no reply within the endpoint's timeout returns
+`-1` with `errno` set to `ETIMEDOUT`, and one whose reply fails the library's
+checks (it is not a response, has another tag or command, or its length does
+not match the command's or its own payload length field) returns `-1` with
+`errno` set to `EPROTO`.
 
    ```C
    err = cxlmi_cmd_fmapi_identify_switch_device(ep, NULL, &ret);

@@ -692,29 +692,41 @@ static void test_bad_replies(void)
 	      errno);
 	CHECK(ms >= 250 && ms < 2000, "no reply: gave up after %ld ms", ms);
 
+	errno = 0;
 	rc = cxlmi_cmd_get_response_msg_limit(ep, NULL, &limit);
-	CHECK(rc == -1, "wrong tag: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO, "wrong tag: %d, errno %d", rc,
+	      errno);
 
+	errno = 0;
 	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
-	CHECK(rc == -1, "payload length field too large: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO,
+	      "payload length field too large: %d, errno %d", rc, errno);
 
 	logs = calloc(1, sizeof(*logs) +
 		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
+	errno = 0;
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
-	CHECK(rc == -1, "reply shorter than the header: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO,
+	      "reply shorter than the header: %d, errno %d", rc, errno);
 	free(logs);
 
+	errno = 0;
 	rc = cxlmi_cmd_set_timestamp(ep, NULL, &set_ts);
-	CHECK(rc == -1, "reply that is not a response: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO,
+	      "reply that is not a response: %d, errno %d", rc, errno);
 
+	errno = 0;
 	rc = cxlmi_cmd_set_response_msg_limit(ep, NULL, &set_limit,
 					      &new_limit);
-	CHECK(rc == -1, "reply to another command: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO,
+	      "reply to another command: %d, errno %d", rc, errno);
 
+	errno = 0;
 	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
-	CHECK(rc == -1, "truncated payload: %d", rc);
+	CHECK(rc == -1 && errno == EPROTO, "truncated payload: %d, errno %d",
+	      rc, errno);
 
 	/* the endpoint is still good for a well-behaved command */
 	rc = cxlmi_cmd_identify(ep, NULL, &id);

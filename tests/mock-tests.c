@@ -193,6 +193,29 @@ static int test_mock_payload_size_zero_when_no_payload(void)
 	return 0;
 }
 
+/*
+ * A payload in reply to a command with room for none fails, as MCTP's length
+ * check does, and says why in errno.
+ */
+static int test_mock_room_for_none_errno(void)
+{
+	struct cxlmi_cmd_set_timestamp_req ts = { .timestamp = 1 };
+	uint8_t junk[8] = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+
+	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
+				junk, sizeof(junk));
+	errno = 0;
+	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
+	ASSERT_EQ(rc, -1, "a payload with room for none should fail");
+	ASSERT_EQ(errno, EPROTO, "errno");
+
+	teardown();
+	return 0;
+}
+
 static int test_mock_response_sequence(void)
 {
 	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
@@ -10415,6 +10438,7 @@ int main(void)
 	RUN_TEST(test_mock_stats_tracking);
 	RUN_TEST(test_mock_clear_responses);
 	RUN_TEST(test_mock_payload_size_zero_when_no_payload);
+	RUN_TEST(test_mock_room_for_none_errno);
 	RUN_TEST(test_mock_response_sequence);
 	RUN_TEST(test_mock_response_sequence_helper);
 

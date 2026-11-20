@@ -369,6 +369,11 @@ CXLMI_EXPORT void cxlmi_close(struct cxlmi_endpoint *ep)
 	free(ep);
 }
 
+/*
+ * A reply that fails these checks is not one the library can trust: -1, with
+ * errno EPROTO, as for any other malformed reply. A reply that passes them
+ * returns its return code.
+ */
 static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			 struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
 			 size_t len, bool fixed_length, size_t min_length)
@@ -378,21 +383,25 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 
 	if (len < sizeof(*rsp)) {
 		cxlmi_msg(ctx, LOG_ERR, "Too short to read error code\n");
+		errno = EPROTO;
 		return -1;
 	}
 
 	if (rsp->category != CXL_MCTP_CATEGORY_RSP) {
 		cxlmi_msg(ctx, LOG_ERR, "Message not a response\n");
+		errno = EPROTO;
 		return -1;
 	}
 	if (rsp->tag != req->tag) {
 		cxlmi_msg(ctx, LOG_ERR, "Reply has wrong tag %d %d\n",
 			  rsp->tag, req->tag);
+		errno = EPROTO;
 		return -1;
 	}
 	if ((rsp->command != req->command) ||
 	    (rsp->command_set != req->command_set)) {
 		cxlmi_msg(ctx, LOG_ERR, "Response to wrong command\n");
+		errno = EPROTO;
 		return -1;
 	}
 
@@ -408,12 +417,14 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Unexpected fixed length of response. %zu %zu\n",
 				  len, min_length);
+			errno = EPROTO;
 			return -1;
 		}
 	} else {
 		if (len < min_length) {
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Unexpected minimum length of response\n");
+			errno = EPROTO;
 			return -1;
 		}
 	}
@@ -422,6 +433,7 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ctx, LOG_ERR,
 			"Payload length not matching expected part of full message %zu %d\n",
 			  len - sizeof(*rsp), pl_length);
+		errno = EPROTO;
 		return -1;
 	}
 
@@ -652,6 +664,7 @@ static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
 	if (le16_to_cpu(t_rsp->length) != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length is not consistent with received length\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_rsp;
 	}
@@ -778,6 +791,7 @@ static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
 	if (le16_to_cpu(outer_t_rsp->length) != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length not consistent with received length\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_outer_rsp;
 	}
@@ -807,6 +821,7 @@ static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
 	if (le16_to_cpu(inner_t_rsp->length) != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length not consistent with received length\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_outer_rsp;
 	}

@@ -334,6 +334,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 			  resp->payload_size, req_msg->command_set, req_msg->command);
 		free(resp->payload);
 		free(resp);
+		errno = EPROTO;
 		return -1;
 	}
 
