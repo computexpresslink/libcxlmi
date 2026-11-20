@@ -891,6 +891,8 @@ would be with a real device.
 - `cxlmi_mock_set_response()` - Queues a response for a specific command
 - `cxlmi_mock_get_last_command()` - Retrieves the last command sent (for verification)
 - `cxlmi_mock_get_stats()` - Returns command/response counts
+- `cxlmi_mock_set_strict()` - Checks queued responses as the MCTP transport
+  checks a reply
 - `send_mock_cmd()` - Internal function that handles mock command processing
 
 **`src/cxlmi/test.h`** - Public test API header (separate from `libcxlmi.h` to
@@ -980,6 +982,14 @@ cxlmi_mock_set_response(ep, 0x00, 0x01, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
 
 The mock transport bypasses the actual transport layer (MCTP, mailbox). To test
 transport-level behavior, you need real hardware or a separate transport mock.
+
+By default a queued response is copied into the caller's buffer as far as it
+fits, and the rest is zero-filled, so a test need queue no more of a response
+than it looks at. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
+an MCTP reply instead, with the payload length it was queued with, and check
+it with the MCTP transport's own checks: a payload shorter than the command's
+minimum, of another length than a fixed-length command's, or longer than the
+caller has room for, then fails the command with `-1` and `errno` `EPROTO`.
 
 The D-Bus discovery of MCTP endpoints, `cxlmi_scan_mctp()`, is the exception:
 it has its own test, `tests/scan-mctp-tests.c`, built when libdbus is enabled

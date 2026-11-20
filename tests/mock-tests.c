@@ -5,6 +5,7 @@
  * Comprehensive unit tests using the mock transport layer.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15035,6 +15036,162 @@ static int test_cmd_list_too_many_more(void)
 	return 0;
 }
 
+/* ============================================================
+ * Mock Wire Format Tests
+ * ============================================================ */
+
+/* Identify, answered with len bytes of payload; errno in *err */
+static int identify_with(bool strict, size_t len, int *err)
+{
+	uint8_t payload[sizeof(struct cxlmi_cmd_identify_rsp) + 8];
+	struct cxlmi_cmd_identify_rsp id;
+	int rc;
+
+	memset(payload, 0x5a, sizeof(payload));
+	if (setup())
+		return -100;
+	cxlmi_mock_set_strict(test_ep, strict);
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				payload, len);
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	*err = errno;
+	teardown();
+	return rc;
+}
+
+/*
+ * Identify has a fixed-length response. Strict, one of another length fails
+ * it, as over MCTP; not strict, it is cut off or zero-filled.
+ */
+static int test_mock_strict_fixed_length(void)
+{
+	size_t full = sizeof(struct cxlmi_cmd_identify_rsp);
+	int rc, err;
+
+	rc = identify_with(false, 10, &err);
+	ASSERT_EQ(rc, 0, "short, not strict: zero-filled");
+	rc = identify_with(false, full + 4, &err);
+	ASSERT_EQ(rc, 0, "long, not strict: cut off");
+
+	rc = identify_with(true, full, &err);
+	ASSERT_EQ(rc, 0, "strict, of the right length");
+	rc = identify_with(true, 10, &err);
+	ASSERT_EQ(rc, -1, "strict, short");
+	ASSERT_EQ(err, EPROTO, "strict, short: errno");
+	rc = identify_with(true, full + 4, &err);
+	ASSERT_EQ(rc, -1, "strict, long");
+	ASSERT_EQ(err, EPROTO, "strict, long: errno");
+	rc = identify_with(true, 0, &err);
+	ASSERT_EQ(rc, -1, "strict, no payload");
+	ASSERT_EQ(err, EPROTO, "strict, no payload: errno");
+	return 0;
+}
+
+/* Get Supported Logs, answered with len bytes of a one-entry payload */
+static int supported_logs_with(bool strict, size_t len, int *err,
+			       uint16_t *count, uint32_t *log_size)
+{
+	struct cxlmi_cmd_get_supported_logs_rsp *pl, *ret;
+	size_t sz = sizeof(*pl) + sizeof(pl->entries[0]);
+	int rc = -100;
+
+	pl = calloc(1, sz);
+	ret = calloc(1, sizeof(*ret) +
+		     CXLMI_MAX_SUPPORTED_LOGS * sizeof(ret->entries[0]));
+	if (!pl || !ret || setup())
+		goto out;
+	pl->num_supported_log_entries = 1;
+	pl->entries[0].log_size = 0x40;
+	cxlmi_mock_set_strict(test_ep, strict);
+	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS, pl,
+				len);
+	errno = 0;
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	*err = errno;
+	*count = ret->num_supported_log_entries;
+	*log_size = ret->entries[0].log_size;
+	teardown();
+out:
+	free(pl);
+	free(ret);
+	return rc;
+}
+
+/*
+ * Get Supported Logs has a variable-length response, at least its 8 byte
+ * header. Strict, a shorter one fails the command; one at or above the
+ * minimum is decoded.
+ */
+static int test_mock_strict_min_length(void)
+{
+	size_t hdr = sizeof(struct cxlmi_cmd_get_supported_logs_rsp);
+	size_t full = hdr + sizeof(struct cxlmi_supported_log_entry);
+	uint32_t log_size;
+	uint16_t count;
+	int rc, err;
+
+	rc = supported_logs_with(false, 4, &err, &count, &log_size);
+	ASSERT_EQ(rc, 0, "under the minimum, not strict: zero-filled");
+
+	rc = supported_logs_with(true, 4, &err, &count, &log_size);
+	ASSERT_EQ(rc, -1, "strict, under the minimum");
+	ASSERT_EQ(err, EPROTO, "strict, under the minimum: errno");
+
+	rc = supported_logs_with(true, full, &err, &count, &log_size);
+	ASSERT_EQ(rc, 0, "strict, the whole payload");
+	ASSERT_EQ(count, 1, "strict: entries");
+	ASSERT_EQ(log_size, 0x40, "strict: the entry's log size");
+
+	/* the header alone is enough for the transport: the count says 1 */
+	rc = supported_logs_with(true, hdr, &err, &count, &log_size);
+	ASSERT_EQ(rc, 0, "strict, at the minimum");
+	ASSERT_EQ(count, 1, "strict, at the minimum: entries");
+	return 0;
+}
+
+/* Strict, a return code other than success is returned as such */
+static int test_mock_strict_return_code(void)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_BUSY, NULL, 0);
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "busy");
+	return 0;
+}
+
+/* Strict, a payload with room for none fails the MCTP length check */
+static int test_mock_strict_room_for_none(void)
+{
+	struct cxlmi_cmd_set_timestamp_req ts = { .timestamp = 1 };
+	uint8_t junk[8] = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
+				junk, sizeof(junk));
+	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	errno = 0;
+	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
+	ASSERT_EQ(rc, -1, "a payload with room for none");
+	ASSERT_EQ(errno, EPROTO, "errno");
+	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
+	ASSERT_EQ(rc, 0, "no payload");
+	teardown();
+
+	errno = 0;
+	ASSERT_EQ(cxlmi_mock_set_strict(NULL, true), -1, "no endpoint");
+	ASSERT_EQ(errno, EINVAL, "no endpoint: errno");
+	return 0;
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -15050,6 +15207,12 @@ int main(void)
 	RUN_TEST(test_mock_room_for_none_errno);
 	RUN_TEST(test_mock_response_sequence);
 	RUN_TEST(test_mock_response_sequence_helper);
+
+	TEST_SUITE("Mock Wire Format");
+	RUN_TEST(test_mock_strict_fixed_length);
+	RUN_TEST(test_mock_strict_min_length);
+	RUN_TEST(test_mock_strict_return_code);
+	RUN_TEST(test_mock_strict_room_for_none);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

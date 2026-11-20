@@ -8,6 +8,7 @@
 #ifndef _LIBCXLMI_TEST_H
 #define _LIBCXLMI_TEST_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -118,6 +119,27 @@ int cxlmi_mock_get_last_tunnel(struct cxlmi_endpoint *ep,
  */
 int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
 			     uint8_t eid);
+
+/**
+ * cxlmi_mock_set_strict() - Check queued responses as MCTP checks a reply.
+ * @ep: Mock endpoint object
+ * @strict: true to check them, false (the default) not to
+ *
+ * By default a queued response is copied into the caller's response buffer
+ * as far as it fits, and the rest of the buffer is zero-filled, so that a
+ * test need queue no more of a response than it looks at.
+ *
+ * Strict, the mock instead sends the response as an MCTP reply would come:
+ * with the payload length it was queued with, cut off where the caller's
+ * buffer ends, and then checks it as the MCTP transport checks a reply. A
+ * payload shorter than the command's minimum, one of another length than a
+ * fixed-length command's, or one longer than the caller has room for, fails
+ * the command: -1, with errno EPROTO. A response with a return code other
+ * than success is returned as such, as over MCTP.
+ *
+ * Return: 0 on success, -1 on failure.
+ */
+int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict);
 
 #ifdef __cplusplus
 }

@@ -43,6 +43,8 @@ struct cxlmi_transport_mock {
 	struct cxlmi_tunnel_info last_tunnel;
 	/* the MCTP address it stands for, if a test gave it one */
 	bool has_mctp_addr;
+	/* check queued responses as the MCTP transport checks a reply */
+	bool strict;
 	unsigned int mctp_net;
 	uint8_t mctp_eid;
 };
@@ -188,6 +190,20 @@ CXLMI_EXPORT int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
+CXLMI_EXPORT int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict)
+{
+	struct cxlmi_transport_mock *mock;
+
+	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	mock = ep->transport_data;
+	mock->strict = strict;
+	return 0;
+}
+
 int mock_get_mctp_addr(struct cxlmi_endpoint *ep, unsigned int *net,
 		       uint8_t *eid)
 {
@@ -268,6 +284,44 @@ mock_find_response(struct cxlmi_transport_mock *mock,
 	return NULL;
 }
 
+/*
+ * Internal: answer req_msg with a reply as the MCTP transport would receive
+ * it, and check it as that transport does. The reply carries the payload
+ * length it was sent with, payload_size; what does not fit the caller's
+ * buffer is cut off, as recvfrom() cuts off a datagram, and the received
+ * length is what is left.
+ */
+static int mock_wire_reply(struct cxlmi_endpoint *ep,
+			   struct cxlmi_cci_msg *req_msg,
+			   struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			   size_t rsp_msg_sz_min, uint16_t return_code,
+			   const void *payload, size_t payload_size)
+{
+	size_t copy_size;
+
+	/* send_mock_cmd() has already refused a reply with no room for a header */
+	memset(rsp_msg, 0, rsp_msg_sz);
+	rsp_msg->category = 1; /* Response */
+	rsp_msg->tag = req_msg->tag;
+	rsp_msg->command = req_msg->command;
+	rsp_msg->command_set = req_msg->command_set;
+	rsp_msg->return_code = return_code;
+	rsp_msg->pl_length[0] = payload_size & 0xff;
+	rsp_msg->pl_length[1] = (payload_size >> 8) & 0xff;
+	rsp_msg->pl_length[2] = (payload_size >> 16) & 0xf;
+
+	copy_size = payload_size;
+	if (copy_size > rsp_msg_sz - sizeof(*rsp_msg))
+		copy_size = rsp_msg_sz - sizeof(*rsp_msg);
+	if (payload && copy_size)
+		memcpy(rsp_msg->payload, payload, copy_size);
+
+	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg,
+				     sizeof(*rsp_msg) + copy_size,
+				     rsp_msg_sz == rsp_msg_sz_min,
+				     rsp_msg_sz_min);
+}
+
 /* Internal: called by send_cmd_cci for mock transport */
 int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		  struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
@@ -334,6 +388,18 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 
 	mock->responses_returned++;
+
+	if (mock->strict) {
+		int rc = mock_wire_reply(ep, req_msg, rsp_msg, rsp_msg_sz,
+					 rsp_msg_sz_min, resp->return_code,
+					 resp->payload, resp->payload_size);
+		int errno_save = errno;
+
+		free(resp->payload);
+		free(resp);
+		errno = errno_save;
+		return rc;
+	}
 
 	/*
 	 * A payload where the caller has room for none: the MCTP transport's
