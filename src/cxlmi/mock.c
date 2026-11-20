@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <time.h>
 
 #include <ccan/list/list.h>
 
@@ -374,7 +375,8 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti,
 			    struct cxlmi_cci_msg *req_msg, size_t req_pl_size,
 			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
-			    size_t rsp_msg_sz_min, int *rc)
+			    size_t rsp_msg_sz_min, int *rc,
+			    unsigned int *delay_ms)
 {
 	size_t hdr = sizeof(*rsp_msg);
 	struct cxlmi_mock_req req = {
@@ -393,6 +395,7 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 	struct cxlmi_mock_rsp rsp = { .size = sizeof(rsp) };
 
 	mock->handler(ep, &req, &rsp, mock->handler_priv);
+	*delay_ms = rsp.delay_ms;
 
 	switch (rsp.action) {
 	case CXLMI_MOCK_PASS:
@@ -427,6 +430,31 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 	errno = EINVAL;
 	*rc = -1;
 	return true;
+}
+
+/*
+ * Internal: wait delay_ms before the reply, but no longer than the endpoint
+ * waits for one. Returns true if that wait timed out.
+ */
+static bool mock_delay(struct cxlmi_endpoint *ep, unsigned int delay_ms)
+{
+	bool timed_out = false;
+	struct timespec ts;
+	int errno_save = errno;
+
+	/* a timeout of 0 waits for ever, as over MCTP */
+	if (ep->timeout_ms > 0 && delay_ms >= (unsigned int)ep->timeout_ms) {
+		delay_ms = ep->timeout_ms;
+		timed_out = true;
+	}
+
+	ts.tv_sec = delay_ms / 1000;
+	ts.tv_nsec = (long)(delay_ms % 1000) * 1000000;
+	while (nanosleep(&ts, &ts) && errno == EINTR)
+		;
+
+	errno = errno_save;
+	return timed_out;
 }
 
 /* Internal: called by send_cmd_cci for mock transport */
@@ -479,10 +507,39 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 
 	if (mock->handler) {
+		unsigned int delay_ms = 0;
+		bool answered;
 		int rc;
 
-		if (mock_ask_handler(ep, mock, ti, req_msg, req_pl_size,
-				     rsp_msg, rsp_msg_sz, rsp_msg_sz_min, &rc))
+		answered = mock_ask_handler(ep, mock, ti, req_msg, req_pl_size,
+					    rsp_msg, rsp_msg_sz,
+					    rsp_msg_sz_min, &rc, &delay_ms);
+		if (delay_ms && mock_delay(ep, delay_ms)) {
+			/*
+			 * The reply came too late: the endpoint's wait for it
+			 * timed out. A queued response it passed the request
+			 * on to is used up, as the device did answer.
+			 */
+			if (!answered) {
+				resp = mock_find_response(mock,
+							  req_msg->command_set,
+							  req_msg->command);
+				if (resp) {
+					mock->responses_returned++;
+					free(resp->payload);
+					free(resp);
+				}
+			}
+			if (rsp_msg && rsp_msg_sz)
+				memset(rsp_msg, 0, rsp_msg_sz);
+			cxlmi_msg(ep->ctx, LOG_DEBUG,
+				  "mock: reply to cmd %02x:%02x %u ms late, timed out\n",
+				  req_msg->command_set, req_msg->command,
+				  delay_ms);
+			errno = ETIMEDOUT;
+			return -1;
+		}
+		if (answered)
 			return rc;
 	}
 

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <ccan/endian/endian.h>
 
@@ -15523,6 +15524,121 @@ static int test_mock_handler_unknown(void)
 	return 0;
 }
 
+static long ms_since(const struct timespec *t0)
+{
+	struct timespec t1;
+
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	return (t1.tv_sec - t0->tv_sec) * 1000 +
+	       (t1.tv_nsec - t0->tv_nsec) / 1000000;
+}
+
+/* identify through the test handler; the time it took in *ms */
+static int timed_identify(struct cxlmi_cmd_identify_rsp *id, long *ms)
+{
+	struct timespec t0;
+	int rc, err;
+
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, id);
+	err = errno;	/* clock_gettime() may change it, even on success */
+	*ms = ms_since(&t0);
+	errno = err;
+	return rc;
+}
+
+/* A delay under the endpoint's timeout is waited out, and answered */
+static int test_mock_handler_delay(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { .vendor_id = 0x1234 }, id;
+	struct cxlmi_cmd_identify_rsp mine = { .vendor_id = 0xabcd };
+	long ms;
+	int rc;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_REPLY), 0, "setup failed");
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 1000), 0, "timeout");
+	hd.answer.payload = &mine;
+	hd.answer.payload_size = sizeof(mine);
+	hd.answer.delay_ms = 60;
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, 0, "a reply, delayed");
+	ASSERT_EQ(id.vendor_id, 0xabcd, "the handler's reply");
+	ASSERT_TRUE(ms >= 55 && ms < 900, "waited for the delay");
+
+	/* passed on, the queued response is delayed */
+	hd.answer.action = CXLMI_MOCK_PASS;
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, 0, "passed on, delayed");
+	ASSERT_EQ(id.vendor_id, 0x1234, "the queued response");
+	ASSERT_TRUE(ms >= 55 && ms < 900, "passed on: waited for the delay");
+
+	/* lost, with an errno, after the delay */
+	hd.answer.action = CXLMI_MOCK_LOST;
+	hd.answer.err = ECONNRESET;
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, -1, "lost, delayed");
+	ASSERT_EQ(errno, ECONNRESET, "lost, delayed: errno");
+	ASSERT_TRUE(ms >= 55 && ms < 900, "lost: waited for the delay");
+
+	/* no timeout: the delay is waited out whatever it is */
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 0), 0, "no timeout");
+	hd.answer.action = CXLMI_MOCK_REPLY;
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, 0, "no timeout: a reply");
+	ASSERT_TRUE(ms >= 55, "no timeout: waited for the delay");
+	teardown();
+	return 0;
+}
+
+/*
+ * A delay at or over the endpoint's timeout is cut short at the timeout,
+ * and the command fails as if the reply never came.
+ */
+static int test_mock_handler_delay_timeout(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { .vendor_id = 0x1234 }, id;
+	struct cxlmi_cmd_identify_rsp mine = { .vendor_id = 0xabcd };
+	unsigned int sent, returned;
+	long ms;
+	int rc;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_REPLY), 0, "setup failed");
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 100), 0, "timeout");
+	hd.answer.payload = &mine;
+	hd.answer.payload_size = sizeof(mine);
+	hd.answer.delay_ms = 3000;
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, -1, "too late");
+	ASSERT_EQ(errno, ETIMEDOUT, "too late: errno");
+	ASSERT_TRUE(ms >= 95 && ms < 1500, "gave up at the timeout");
+
+	hd.answer.delay_ms = 100;
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, -1, "at the timeout");
+	ASSERT_EQ(errno, ETIMEDOUT, "at the timeout: errno");
+
+	/* a queued response passed on to is used up all the same */
+	hd.answer.action = CXLMI_MOCK_PASS;
+	hd.answer.delay_ms = 3000;
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	rc = timed_identify(&id, &ms);
+	ASSERT_EQ(rc, -1, "passed on, too late");
+	ASSERT_EQ(errno, ETIMEDOUT, "passed on, too late: errno");
+	ASSERT_TRUE(ms >= 95 && ms < 1500, "passed on: gave up at the timeout");
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(returned, 1, "the queued response is used up");
+
+	hd.answer.delay_ms = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "nothing left queued");
+	teardown();
+	return 0;
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -15551,6 +15667,8 @@ int main(void)
 	RUN_TEST(test_mock_handler_lost);
 	RUN_TEST(test_mock_handler_bad);
 	RUN_TEST(test_mock_handler_unknown);
+	RUN_TEST(test_mock_handler_delay);
+	RUN_TEST(test_mock_handler_delay_timeout);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

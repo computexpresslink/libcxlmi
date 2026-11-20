@@ -224,6 +224,13 @@ enum cxlmi_mock_bad {
  *                &cxlmi_mock_req.rsp_min or over its rsp_room.
  * @bad: For @CXLMI_MOCK_BAD, &enum cxlmi_mock_bad
  * @err: For @CXLMI_MOCK_LOST, the errno; 0 for ETIMEDOUT
+ * @delay_ms: How long to wait before the command returns, for any action,
+ *            @CXLMI_MOCK_PASS too. The wait is no longer than the
+ *            endpoint's timeout (cxlmi_endpoint_set_timeout()), unless that
+ *            is 0. A delay at or over the timeout fails the command, after
+ *            the timeout, with -1 and errno ETIMEDOUT, as the reply came too
+ *            late; a queued response the request was passed on to is then
+ *            used up all the same, as the device did answer.
  *
  * The library zeroes it, and sets @size, before it calls the handler.
  * @payload is read after the handler returns, and before the command does:
@@ -237,6 +244,7 @@ struct cxlmi_mock_rsp {
 	size_t payload_size;
 	int bad;
 	int err;
+	unsigned int delay_ms;
 };
 
 /**

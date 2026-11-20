@@ -960,7 +960,8 @@ pre-configured responses. This means:
 
 - It cannot validate that a request makes sense for the device state
 - It cannot simulate stateful operations (e.g., firmware update progress)
-- It cannot test timing-dependent behavior
+- It cannot test timing-dependent behavior, beyond a handler's delay of a
+  reply
 
 ### Response Configuration Required
 
@@ -1010,6 +1011,12 @@ that sets nothing does) or answers it:
   or truncated, which fails with `-1` and `EPROTO`.
 
 A request the handler answers leaves the queued responses as they were.
+
+Whatever it does, the handler can also delay the command's return by
+`delay_ms`, in wall-clock time, up to the endpoint's timeout
+(`cxlmi_endpoint_set_timeout()`): a delay at or over it fails the command after
+the timeout with `-1` and `ETIMEDOUT`, as a reply that came too late. A queued
+response the request was passed on to is then used up all the same.
 
 The D-Bus discovery of MCTP endpoints, `cxlmi_scan_mctp()`, is the exception:
 it has its own test, `tests/scan-mctp-tests.c`, built when libdbus is enabled
