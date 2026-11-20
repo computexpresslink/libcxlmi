@@ -893,6 +893,8 @@ would be with a real device.
 - `cxlmi_mock_get_stats()` - Returns command/response counts
 - `cxlmi_mock_set_strict()` - Checks queued responses as the MCTP transport
   checks a reply
+- `cxlmi_mock_set_handler()` - Has a function answer each request, or pass it
+  on to the queued responses
 - `send_mock_cmd()` - Internal function that handles mock command processing
 
 **`src/cxlmi/test.h`** - Public test API header (separate from `libcxlmi.h` to
@@ -990,6 +992,24 @@ an MCTP reply instead, with the payload length it was queued with, and check
 it with the MCTP transport's own checks: a payload shorter than the command's
 minimum, of another length than a fixed-length command's, or longer than the
 caller has room for, then fails the command with `-1` and `errno` `EPROTO`.
+
+A test can also answer requests itself, with a handler set by
+`cxlmi_mock_set_handler()`. It is asked about each request first (except one
+whose caller has no room for a response header, which fails with `EPROTO`
+before it is asked), sees its
+opcode, payload, tunnel and the response payload the caller accepts, and
+either passes it on to the queued responses (`CXLMI_MOCK_PASS`, what a handler
+that sets nothing does) or answers it:
+
+- `CXLMI_MOCK_REPLY`: a reply with a return code and payload of the handler's
+  choosing, always checked as an MCTP reply, as strict queued responses are;
+- `CXLMI_MOCK_LOST`: no reply, `-1` with `errno` `ETIMEDOUT` or one the handler
+  gives;
+- `CXLMI_MOCK_BAD`: a reply spoiled as `tests/mctp-loopback-tests.c`'s
+  responder spoils one, with another tag, category, opcode or payload length,
+  or truncated, which fails with `-1` and `EPROTO`.
+
+A request the handler answers leaves the queued responses as they were.
 
 The D-Bus discovery of MCTP endpoints, `cxlmi_scan_mctp()`, is the exception:
 it has its own test, `tests/scan-mctp-tests.c`, built when libdbus is enabled

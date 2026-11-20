@@ -18,6 +18,7 @@ extern "C" {
 
 struct cxlmi_ctx;
 struct cxlmi_endpoint;
+struct cxlmi_tunnel_info;
 
 /**
  * cxlmi_open_mock() - Create a mock endpoint for testing.
@@ -63,7 +64,8 @@ void cxlmi_mock_clear_responses(struct cxlmi_endpoint *ep);
  * cxlmi_mock_get_stats() - Get mock endpoint statistics.
  * @ep: Mock endpoint object
  * @commands_sent: Output for number of commands sent (may be NULL)
- * @responses_returned: Output for number of responses returned (may be NULL)
+ * @responses_returned: Output for number of queued responses returned (may
+ *                      be NULL); a reply made by a handler is not counted
  *
  * Return: 0 on success, -1 on failure.
  */
@@ -140,6 +142,136 @@ int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
  * Return: 0 on success, -1 on failure.
  */
 int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict);
+
+/**
+ * struct cxlmi_mock_req - A request, as a mock endpoint's handler sees it.
+ * @size: sizeof(struct cxlmi_mock_req) in the library that made it; a
+ *        field that ends beyond it is not there
+ * @command_set: Command set (opcode high byte)
+ * @command: Command (opcode low byte)
+ * @payload: The request's payload, NULL if it has none
+ * @payload_size: Its size in bytes
+ * @ti: The tunnel the command is sent through, NULL if none (also for a
+ *      zeroed tunnel, which sends to the endpoint itself). The mock does
+ *      not wrap a command in Tunnel Management Commands: this is the inner
+ *      command, and @ti says where a real endpoint would have sent it.
+ * @rsp_room: The response payload the caller has room for, in bytes
+ * @rsp_min: The shortest response payload the caller accepts, in bytes
+ * @rsp_fixed: The response payload must be @rsp_min bytes exactly
+ * @seq: The command's number among those sent to the endpoint, from 1
+ *
+ * Valid only during the call of the handler.
+ */
+struct cxlmi_mock_req {
+	size_t size;
+	uint8_t command_set;
+	uint8_t command;
+	const void *payload;
+	size_t payload_size;
+	const struct cxlmi_tunnel_info *ti;
+	size_t rsp_room;
+	size_t rsp_min;
+	bool rsp_fixed;
+	unsigned int seq;
+};
+
+/**
+ * enum cxlmi_mock_action - What a mock endpoint does with a request.
+ * @CXLMI_MOCK_PASS: Answer it from the queued responses, as with no
+ *                   handler; this is what a handler that sets nothing does
+ * @CXLMI_MOCK_REPLY: Reply with &cxlmi_mock_rsp.rc and its payload
+ * @CXLMI_MOCK_LOST: Do not reply: the command fails with -1 and errno
+ *                   &cxlmi_mock_rsp.err, ETIMEDOUT if that is 0
+ * @CXLMI_MOCK_BAD: Reply as for @CXLMI_MOCK_REPLY, but spoiled in the way
+ *                  &cxlmi_mock_rsp.bad says
+ */
+enum cxlmi_mock_action {
+	CXLMI_MOCK_PASS,
+	CXLMI_MOCK_REPLY,
+	CXLMI_MOCK_LOST,
+	CXLMI_MOCK_BAD,
+};
+
+/**
+ * enum cxlmi_mock_bad - How a @CXLMI_MOCK_BAD reply is spoiled.
+ * @CXLMI_MOCK_BAD_TAG: It carries another Message Tag than the request's
+ * @CXLMI_MOCK_BAD_CATEGORY: Its Message Category is not Response
+ * @CXLMI_MOCK_BAD_OPCODE: It answers another Command Opcode
+ * @CXLMI_MOCK_BAD_LENGTH: Its Message Payload Length is one more than its
+ *                         payload
+ * @CXLMI_MOCK_BAD_TRUNCATED: It is one byte shorter than it says it is
+ *
+ * The MCTP transport fails each of these with -1 and errno EPROTO; the last
+ * two only when the return code is success, as a reply with another one is
+ * returned before its length is looked at.
+ */
+enum cxlmi_mock_bad {
+	CXLMI_MOCK_BAD_TAG,
+	CXLMI_MOCK_BAD_CATEGORY,
+	CXLMI_MOCK_BAD_OPCODE,
+	CXLMI_MOCK_BAD_LENGTH,
+	CXLMI_MOCK_BAD_TRUNCATED,
+};
+
+/**
+ * struct cxlmi_mock_rsp - A mock endpoint handler's answer to a request.
+ * @size: sizeof(struct cxlmi_mock_rsp) in the library that made it: the
+ *        handler must not write a field that ends beyond it
+ * @action: What to do, &enum cxlmi_mock_action
+ * @rc: The reply's return code, &enum cxlmi_cmd_retcode
+ * @payload: The reply's payload, NULL for none
+ * @payload_size: Its size in bytes. It may be under the request's
+ *                &cxlmi_mock_req.rsp_min or over its rsp_room.
+ * @bad: For @CXLMI_MOCK_BAD, &enum cxlmi_mock_bad
+ * @err: For @CXLMI_MOCK_LOST, the errno; 0 for ETIMEDOUT
+ *
+ * The library zeroes it, and sets @size, before it calls the handler.
+ * @payload is read after the handler returns, and before the command does:
+ * it must not point into the handler's own stack frame.
+ */
+struct cxlmi_mock_rsp {
+	size_t size;
+	enum cxlmi_mock_action action;
+	uint16_t rc;
+	const void *payload;
+	size_t payload_size;
+	int bad;
+	int err;
+};
+
+/**
+ * typedef cxlmi_mock_handler_t - A mock endpoint's request handler.
+ * @ep: Mock endpoint object
+ * @req: The request
+ * @rsp: The answer, zeroed (@CXLMI_MOCK_PASS) for the handler to fill in
+ * @priv: What the handler was set with
+ */
+typedef void (*cxlmi_mock_handler_t)(struct cxlmi_endpoint *ep,
+				     const struct cxlmi_mock_req *req,
+				     struct cxlmi_mock_rsp *rsp, void *priv);
+
+/**
+ * cxlmi_mock_set_handler() - Have a function answer a mock endpoint's
+ * requests.
+ * @ep: Mock endpoint object
+ * @handler: The function, or NULL for none
+ * @priv: Passed to it
+ *
+ * The handler is asked about each request sent to the endpoint, after the
+ * request is recorded for cxlmi_mock_get_last_command(), except one whose
+ * caller has no room for a response header: that fails with -1 and errno
+ * EPROTO before the handler is asked, as it does with no handler. The
+ * handler either passes the request on to the queued responses, or
+ * answers it itself, and then no queued response is used. A reply it
+ * makes is sent and checked as an MCTP reply, as cxlmi_mock_set_strict()
+ * does for queued responses, whether or not the endpoint is strict. An
+ * action or a @CXLMI_MOCK_BAD kind that is not known fails the command
+ * with -1 and errno EINVAL.
+ *
+ * Return: 0 on success, -1 on failure.
+ */
+int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
+			   cxlmi_mock_handler_t handler, void *priv);
 
 #ifdef __cplusplus
 }

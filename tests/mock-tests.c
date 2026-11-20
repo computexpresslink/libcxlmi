@@ -15192,6 +15192,337 @@ static int test_mock_strict_room_for_none(void)
 	return 0;
 }
 
+/* ============================================================
+ * Mock Handler Tests
+ * ============================================================ */
+
+/* what the test handler does, and what it saw */
+static struct {
+	struct cxlmi_mock_rsp answer;	/* copied into its answer */
+	unsigned int calls;
+	struct cxlmi_mock_req req;	/* the last request */
+	struct cxlmi_tunnel_info ti;
+	uint8_t payload[64];
+	size_t rsp_size;
+	void *priv;
+} hd;
+
+static void test_handler(struct cxlmi_endpoint *ep,
+			 const struct cxlmi_mock_req *req,
+			 struct cxlmi_mock_rsp *rsp, void *priv)
+{
+	(void)ep;
+	hd.calls++;
+	hd.req = *req;
+	hd.rsp_size = rsp->size;
+	hd.priv = priv;
+	if (req->ti)
+		hd.ti = *req->ti;
+	if (req->payload && req->payload_size <= sizeof(hd.payload))
+		memcpy(hd.payload, req->payload, req->payload_size);
+	hd.answer.size = rsp->size;
+	*rsp = hd.answer;
+}
+
+static int handler_setup(enum cxlmi_mock_action action)
+{
+	memset(&hd, 0, sizeof(hd));
+	hd.answer.action = action;
+	if (setup())
+		return -1;
+	return cxlmi_mock_set_handler(test_ep, test_handler, &hd);
+}
+
+/* PASS goes on to the queued responses, and the handler sees the request */
+static int test_mock_handler_pass(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { .vendor_id = 0x1234 }, id;
+	struct cxlmi_cmd_set_timestamp_req ts = { .timestamp = 0x0102030405060708ULL };
+	DEFINE_CXLMI_TUNNEL_SWITCH(sw, 5);
+	unsigned int sent, returned;
+	int rc;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_PASS), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, 0, "identify");
+	ASSERT_EQ(id.vendor_id, 0x1234, "the queued response");
+	ASSERT_EQ(hd.calls, 1, "the handler was asked");
+	ASSERT_TRUE(hd.priv == &hd, "priv");
+	ASSERT_EQ(hd.req.size, sizeof(struct cxlmi_mock_req), "req size");
+	ASSERT_EQ(hd.rsp_size, sizeof(struct cxlmi_mock_rsp), "rsp size");
+	ASSERT_EQ(hd.req.command_set, 0x00, "command set");
+	ASSERT_EQ(hd.req.command, 0x01, "command");
+	ASSERT_EQ(hd.req.payload_size, 0, "no request payload");
+	ASSERT_TRUE(hd.req.payload == NULL, "no request payload pointer");
+	ASSERT_TRUE(hd.req.ti == NULL, "no tunnel");
+	ASSERT_EQ(hd.req.rsp_room, sizeof(id), "room");
+	ASSERT_EQ(hd.req.rsp_min, sizeof(id), "minimum");
+	ASSERT_TRUE(hd.req.rsp_fixed, "identify is fixed length");
+	ASSERT_EQ(hd.req.seq, 1, "first command");
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(returned, 1, "the queued response was used");
+
+	/* a request payload, a tunnel, and no response payload */
+	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc = cxlmi_cmd_set_timestamp(test_ep, &sw, &ts);
+	ASSERT_EQ(rc, 0, "set timestamp");
+	ASSERT_EQ(hd.req.seq, 2, "second command");
+	ASSERT_EQ(hd.req.command_set, 0x03, "command set");
+	ASSERT_EQ(hd.req.payload_size, 8, "request payload");
+	ASSERT_EQ(hd.payload[0], 0x08, "request payload, little-endian");
+	ASSERT_EQ(hd.payload[7], 0x01, "request payload, last byte");
+	ASSERT_TRUE(hd.req.ti != NULL, "a tunnel");
+	ASSERT_TRUE(!memcmp(&hd.ti, &sw, sizeof(sw)), "the tunnel, whole");
+	ASSERT_EQ(hd.req.rsp_room, 0, "no room");
+	ASSERT_TRUE(hd.req.rsp_fixed, "fixed, at none");
+
+	/* a zeroed tunnel sends to the endpoint itself: the handler sees none */
+	{
+		struct cxlmi_tunnel_info none;
+
+		memset(&none, 0, sizeof(none));
+		cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+					&rsp, sizeof(rsp));
+		rc = cxlmi_cmd_identify(test_ep, &none, &id);
+		ASSERT_EQ(rc, 0, "identify, zeroed tunnel");
+		ASSERT_TRUE(hd.req.ti == NULL, "a zeroed tunnel is none");
+	}
+
+	/* no handler: queued responses only */
+	ASSERT_EQ(cxlmi_mock_set_handler(test_ep, NULL, NULL), 0, "unset");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, 0, "identify, no handler");
+	ASSERT_EQ(hd.calls, 3, "the handler is not asked once unset");
+	teardown();
+
+	errno = 0;
+	ASSERT_EQ(cxlmi_mock_set_handler(NULL, test_handler, NULL), -1,
+		  "no endpoint");
+	ASSERT_EQ(errno, EINVAL, "no endpoint: errno");
+	return 0;
+}
+
+/*
+ * REPLY answers in place of the queued responses, which are left, and is
+ * checked as an MCTP reply whether or not the endpoint is strict.
+ */
+static int test_mock_handler_reply(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { .vendor_id = 0x1234 }, id;
+	struct cxlmi_cmd_identify_rsp mine = { .vendor_id = 0xabcd };
+	/* static, so that an ASSERT that returns early leaks nothing */
+	static union {
+		struct cxlmi_cmd_get_supported_logs_rsp rsp;
+		uint8_t buf[sizeof(struct cxlmi_cmd_get_supported_logs_rsp) +
+			    CXLMI_MAX_SUPPORTED_LOGS *
+			    sizeof(((struct cxlmi_cmd_get_supported_logs_rsp *)0)->entries[0])];
+	} logs_buf;
+	struct cxlmi_cmd_get_supported_logs_rsp *logs = &logs_buf.rsp;
+	struct cxlmi_tunnel_info last;
+	DEFINE_CXLMI_TUNNEL_SWITCH(sw, 5);
+	uint8_t set = 0, cmd = 0, pl[8];
+	size_t pl_size = sizeof(pl);
+	unsigned int sent, returned;
+	int rc;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_REPLY), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	hd.answer.payload = &mine;
+	hd.answer.payload_size = sizeof(mine);
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, 0, "identify");
+	ASSERT_EQ(id.vendor_id, 0xabcd, "the handler's reply");
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(returned, 0, "the queued response is left");
+
+	/* a request the handler answers is recorded, with its tunnel */
+	rc = cxlmi_cmd_identify(test_ep, &sw, &id);
+	ASSERT_EQ(rc, 0, "identify, tunnelled");
+	ASSERT_EQ(cxlmi_mock_get_last_command(test_ep, &set, &cmd, pl, &pl_size),
+		  0, "last command");
+	ASSERT_EQ(set << 8 | cmd, 0x0001, "the handler's request is recorded");
+	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &last), 0, "last tunnel");
+	ASSERT_TRUE(!memcmp(&last, &sw, sizeof(sw)), "and its tunnel");
+
+	/* a fixed-length reply of another length */
+	hd.answer.payload_size = 10;
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "short fixed-length reply");
+	ASSERT_EQ(errno, EPROTO, "short fixed-length reply: errno");
+
+	/* a reply under the minimum */
+	hd.answer.payload_size = 4;
+	errno = 0;
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, logs);
+	ASSERT_EQ(rc, -1, "reply under the minimum");
+	ASSERT_EQ(errno, EPROTO, "reply under the minimum: errno");
+
+	/* a return code, and Background Operation Started */
+	hd.answer.payload = NULL;
+	hd.answer.payload_size = 0;
+	hd.answer.rc = CXLMI_RET_BUSY;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "busy");
+	hd.answer.rc = CXLMI_RET_BACKGROUND;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_BACKGROUND, "background");
+
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(sent, 6, "sent");
+	ASSERT_EQ(returned, 0, "the queued response is still left");
+
+	/* passed on, the queued response is used */
+	hd.answer.action = CXLMI_MOCK_PASS;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, 0, "identify, passed on");
+	ASSERT_EQ(id.vendor_id, 0x1234, "the queued response");
+	teardown();
+	return 0;
+}
+
+/* LOST: -1 with ETIMEDOUT, or the errno the handler gives */
+static int test_mock_handler_lost(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { 0 }, id;
+	unsigned int sent, returned;
+	int rc;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_LOST), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "lost");
+	ASSERT_EQ(errno, ETIMEDOUT, "lost: errno");
+
+	hd.answer.err = EHOSTUNREACH;
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "lost, with an errno");
+	ASSERT_EQ(errno, EHOSTUNREACH, "lost: the handler's errno");
+
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(returned, 0, "the queued response is left");
+	teardown();
+	return 0;
+}
+
+/* BAD, the way the loopback test's responder spoils its replies */
+static int test_mock_handler_bad(void)
+{
+	struct cxlmi_cmd_identify_rsp id_pl = { .serial_num = 42 }, id;
+	struct cxlmi_cmd_get_response_msg_limit_rsp limit;
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_cmd_set_timestamp_req set_ts = { .timestamp = 1 };
+	struct cxlmi_cmd_set_response_msg_limit_req set_limit = { .limit = 12 };
+	struct cxlmi_cmd_set_response_msg_limit_rsp new_limit;
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
+	static uint8_t big[128];
+	static const struct {
+		const char *what;
+		int bad;
+		int cmd;
+	} cases[] = {
+		{ "wrong tag", CXLMI_MOCK_BAD_TAG, 0 },
+		{ "payload length field too large", CXLMI_MOCK_BAD_LENGTH, 1 },
+		{ "not a response", CXLMI_MOCK_BAD_CATEGORY, 2 },
+		{ "reply to another command", CXLMI_MOCK_BAD_OPCODE, 3 },
+		{ "truncated payload", CXLMI_MOCK_BAD_TRUNCATED, 4 },
+	};
+	unsigned int i;
+	int rc = 0;
+
+	ASSERT_EQ(handler_setup(CXLMI_MOCK_BAD), 0, "setup failed");
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		hd.answer.bad = cases[i].bad;
+		hd.answer.payload = big;
+		errno = 0;
+		switch (cases[i].cmd) {
+		case 0:
+			hd.answer.payload_size = sizeof(limit);
+			rc = cxlmi_cmd_get_response_msg_limit(test_ep, NULL,
+							      &limit);
+			break;
+		case 1:
+			hd.answer.payload_size = sizeof(ts);
+			rc = cxlmi_cmd_get_timestamp(test_ep, NULL, &ts);
+			break;
+		case 2:
+			hd.answer.payload_size = 0;
+			rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &set_ts);
+			break;
+		case 3:
+			hd.answer.payload_size = sizeof(new_limit);
+			rc = cxlmi_cmd_set_response_msg_limit(test_ep, NULL,
+							      &set_limit,
+							      &new_limit);
+			break;
+		case 4:
+			hd.answer.payload_size = sizeof(sw);
+			rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL,
+								&sw);
+			break;
+		}
+		if (rc != -1 || errno != EPROTO) {
+			fprintf(stderr, "\n    ASSERT FAILED: %s: %d, errno %d\n",
+				cases[i].what, rc, errno);
+			return 1;
+		}
+	}
+
+	/* the tag, category and command are checked before the return code */
+	hd.answer.bad = CXLMI_MOCK_BAD_TAG;
+	hd.answer.rc = CXLMI_RET_BUSY;
+	hd.answer.payload_size = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "wrong tag, busy");
+	/* the length only after it */
+	hd.answer.bad = CXLMI_MOCK_BAD_LENGTH;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "bad length, busy");
+
+	/* the endpoint is still good for a well-behaved reply */
+	hd.answer.action = CXLMI_MOCK_REPLY;
+	hd.answer.rc = 0;
+	hd.answer.payload = &id_pl;
+	hd.answer.payload_size = sizeof(id_pl);
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, 0, "identify afterwards");
+	ASSERT_EQ(id.serial_num, 42, "identify afterwards: serial");
+	teardown();
+	return 0;
+}
+
+/* an action or a BAD kind not known is -1, EINVAL */
+static int test_mock_handler_unknown(void)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc;
+
+	ASSERT_EQ(handler_setup((enum cxlmi_mock_action)42), 0,
+		  "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "unknown action");
+	ASSERT_EQ(errno, EINVAL, "unknown action: errno");
+
+	hd.answer.action = CXLMI_MOCK_BAD;
+	hd.answer.bad = CXLMI_MOCK_BAD_TRUNCATED + 1;
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "unknown bad kind");
+	ASSERT_EQ(errno, EINVAL, "unknown bad kind: errno");
+	teardown();
+	return 0;
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -15213,6 +15544,13 @@ int main(void)
 	RUN_TEST(test_mock_strict_min_length);
 	RUN_TEST(test_mock_strict_return_code);
 	RUN_TEST(test_mock_strict_room_for_none);
+
+	TEST_SUITE("Mock Handler");
+	RUN_TEST(test_mock_handler_pass);
+	RUN_TEST(test_mock_handler_reply);
+	RUN_TEST(test_mock_handler_lost);
+	RUN_TEST(test_mock_handler_bad);
+	RUN_TEST(test_mock_handler_unknown);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

@@ -12,6 +12,7 @@
 #include <ccan/list/list.h>
 
 #include <libcxlmi.h>
+#include <cxlmi/test.h>
 
 #include "private.h"
 #include "mock.h"
@@ -45,6 +46,9 @@ struct cxlmi_transport_mock {
 	bool has_mctp_addr;
 	/* check queued responses as the MCTP transport checks a reply */
 	bool strict;
+	/* asked first about each request, if set */
+	cxlmi_mock_handler_t handler;
+	void *handler_priv;
 	unsigned int mctp_net;
 	uint8_t mctp_eid;
 };
@@ -204,6 +208,23 @@ CXLMI_EXPORT int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict)
 	return 0;
 }
 
+CXLMI_EXPORT int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
+				       cxlmi_mock_handler_t handler,
+				       void *priv)
+{
+	struct cxlmi_transport_mock *mock;
+
+	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	mock = ep->transport_data;
+	mock->handler = handler;
+	mock->handler_priv = handler ? priv : NULL;
+	return 0;
+}
+
 int mock_get_mctp_addr(struct cxlmi_endpoint *ep, unsigned int *net,
 		       uint8_t *eid)
 {
@@ -295,9 +316,9 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 			   struct cxlmi_cci_msg *req_msg,
 			   struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 			   size_t rsp_msg_sz_min, uint16_t return_code,
-			   const void *payload, size_t payload_size)
+			   const void *payload, size_t payload_size, int bad)
 {
-	size_t copy_size;
+	size_t copy_size, pl_length = payload_size, len;
 
 	/* send_mock_cmd() has already refused a reply with no room for a header */
 	memset(rsp_msg, 0, rsp_msg_sz);
@@ -306,20 +327,106 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 	rsp_msg->command = req_msg->command;
 	rsp_msg->command_set = req_msg->command_set;
 	rsp_msg->return_code = return_code;
-	rsp_msg->pl_length[0] = payload_size & 0xff;
-	rsp_msg->pl_length[1] = (payload_size >> 8) & 0xff;
-	rsp_msg->pl_length[2] = (payload_size >> 16) & 0xf;
 
 	copy_size = payload_size;
 	if (copy_size > rsp_msg_sz - sizeof(*rsp_msg))
 		copy_size = rsp_msg_sz - sizeof(*rsp_msg);
 	if (payload && copy_size)
 		memcpy(rsp_msg->payload, payload, copy_size);
+	len = sizeof(*rsp_msg) + copy_size;
 
-	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg,
-				     sizeof(*rsp_msg) + copy_size,
+	/* spoil it, as tests/mctp-loopback-tests.c's responder does */
+	switch (bad) {
+	case -1:
+		break;
+	case CXLMI_MOCK_BAD_TAG:
+		rsp_msg->tag ^= 0x55;
+		break;
+	case CXLMI_MOCK_BAD_CATEGORY:
+		rsp_msg->category = 0; /* Request */
+		break;
+	case CXLMI_MOCK_BAD_OPCODE:
+		rsp_msg->command ^= 1;
+		break;
+	case CXLMI_MOCK_BAD_LENGTH:
+		pl_length++;
+		break;
+	case CXLMI_MOCK_BAD_TRUNCATED:
+		len--;
+		break;
+	}
+
+	rsp_msg->pl_length[0] = pl_length & 0xff;
+	rsp_msg->pl_length[1] = (pl_length >> 8) & 0xff;
+	rsp_msg->pl_length[2] = (pl_length >> 16) & 0xf;
+
+	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
 				     rsp_msg_sz == rsp_msg_sz_min,
 				     rsp_msg_sz_min);
+}
+
+/*
+ * Internal: ask the handler about a request. Returns false to go on to the
+ * queued responses, or true with what the command returns in *rc.
+ */
+static bool mock_ask_handler(struct cxlmi_endpoint *ep,
+			    struct cxlmi_transport_mock *mock,
+			    struct cxlmi_tunnel_info *ti,
+			    struct cxlmi_cci_msg *req_msg, size_t req_pl_size,
+			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			    size_t rsp_msg_sz_min, int *rc)
+{
+	size_t hdr = sizeof(*rsp_msg);
+	struct cxlmi_mock_req req = {
+		.size = sizeof(req),
+		.command_set = req_msg->command_set,
+		.command = req_msg->command,
+		.payload = req_pl_size ? req_msg->payload : NULL,
+		.payload_size = req_pl_size,
+		/* a zeroed tunnel sends to the endpoint itself, as NULL does */
+		.ti = ti && ti->hops[0].type != CXLMI_TUNNEL_HOP_NONE ? ti : NULL,
+		.rsp_room = rsp_msg_sz > hdr ? rsp_msg_sz - hdr : 0,
+		.rsp_min = rsp_msg_sz_min > hdr ? rsp_msg_sz_min - hdr : 0,
+		.rsp_fixed = rsp_msg_sz == rsp_msg_sz_min,
+		.seq = mock->commands_sent,
+	};
+	struct cxlmi_mock_rsp rsp = { .size = sizeof(rsp) };
+
+	mock->handler(ep, &req, &rsp, mock->handler_priv);
+
+	switch (rsp.action) {
+	case CXLMI_MOCK_PASS:
+		return false;
+	case CXLMI_MOCK_REPLY:
+		*rc = mock_wire_reply(ep, req_msg, rsp_msg, rsp_msg_sz,
+				      rsp_msg_sz_min, rsp.rc, rsp.payload,
+				      rsp.payload_size, -1);
+		return true;
+	case CXLMI_MOCK_BAD:
+		if (rsp.bad < CXLMI_MOCK_BAD_TAG ||
+		    rsp.bad > CXLMI_MOCK_BAD_TRUNCATED)
+			break;
+		*rc = mock_wire_reply(ep, req_msg, rsp_msg, rsp_msg_sz,
+				      rsp_msg_sz_min, rsp.rc, rsp.payload,
+				      rsp.payload_size, rsp.bad);
+		return true;
+	case CXLMI_MOCK_LOST:
+		if (rsp_msg && rsp_msg_sz)
+			memset(rsp_msg, 0, rsp_msg_sz);
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "mock: no reply to cmd %02x:%02x\n",
+			  req_msg->command_set, req_msg->command);
+		errno = rsp.err > 0 ? rsp.err : ETIMEDOUT;
+		*rc = -1;
+		return true;
+	}
+
+	cxlmi_msg(ep->ctx, LOG_ERR,
+		  "mock: the handler answered cmd %02x:%02x with action %d, bad %d\n",
+		  req_msg->command_set, req_msg->command, rsp.action, rsp.bad);
+	errno = EINVAL;
+	*rc = -1;
+	return true;
 }
 
 /* Internal: called by send_cmd_cci for mock transport */
@@ -371,6 +478,14 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		return -1;
 	}
 
+	if (mock->handler) {
+		int rc;
+
+		if (mock_ask_handler(ep, mock, ti, req_msg, req_pl_size,
+				     rsp_msg, rsp_msg_sz, rsp_msg_sz_min, &rc))
+			return rc;
+	}
+
 	/* Find matching response */
 	resp = mock_find_response(mock, req_msg->command_set, req_msg->command);
 	if (!resp) {
@@ -392,7 +507,8 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (mock->strict) {
 		int rc = mock_wire_reply(ep, req_msg, rsp_msg, rsp_msg_sz,
 					 rsp_msg_sz_min, resp->return_code,
-					 resp->payload, resp->payload_size);
+					 resp->payload, resp->payload_size,
+					 -1);
 		int errno_save = errno;
 
 		free(resp->payload);
