@@ -227,11 +227,19 @@ static int responder_bind(uint8_t type)
 		.smctp_type = type,
 		.smctp_tag = MCTP_TAG_OWNER,
 	};
-	int sd;
+	int sd, err;
 
 	sd = socket(AF_MCTP, SOCK_DGRAM, 0);
-	if (sd < 0 || bind(sd, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+	if (sd < 0)
 		return -1;
+
+	if (bind(sd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		/* the caller reports why */
+		err = errno;
+		close(sd);
+		errno = err;
+		return -1;
+	}
 
 	return sd;
 }
