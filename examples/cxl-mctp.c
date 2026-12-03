@@ -462,16 +462,15 @@ static int get_device_logs(struct cxlmi_endpoint *ep)
 
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl);
 	if (rc)
-		return rc;
+		goto done;
 
 	rc = parse_supported_logs(gsl, &cel_size);
 	if (rc)
-		return rc;
-	else {
-		/* we know there is a CEL */
-		rc = show_cel(ep, cel_size);
-	}
+		goto done;
 
+	/* we know there is a CEL */
+	rc = show_cel(ep, cel_size);
+done:
 	free(gsl);
 	return rc;
 }
