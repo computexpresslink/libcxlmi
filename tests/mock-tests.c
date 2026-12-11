@@ -5333,6 +5333,109 @@ static int test_payload_security_send(void)
 	return 0;
 }
 
+/*
+ * The most DPA ranges one request can carry: the CCI payload length bounds
+ * the 8-byte header plus 16 bytes per range.
+ */
+#define SANITIZE_MAX_RANGES ((0xfffff - 8) / 16)
+
+static struct cxlmi_cmd_memdev_media_operations_sanitize_req *
+sanitize_req_alloc(uint32_t count)
+{
+	struct cxlmi_cmd_memdev_media_operations_sanitize_req *req;
+
+	req = calloc(1, sizeof(*req) + (size_t)count * sizeof(req->dpa_range_list[0]));
+	if (req)
+		req->dpa_range_count = count;
+	return req;
+}
+
+/* As many ranges as fit in one request are sent whole. */
+static int test_payload_media_operations_sanitize_max_ranges(void)
+{
+	struct cxlmi_cmd_memdev_media_operations_sanitize_req *req;
+	size_t payload_size = 8 + (size_t)SANITIZE_MAX_RANGES * 16;
+	uint8_t *payload;
+	unsigned int sent, returned;
+	uint64_t dpa;
+	int rc;
+
+	req = sanitize_req_alloc(SANITIZE_MAX_RANGES);
+	payload = malloc(payload_size);
+	ASSERT_TRUE(req && payload, "alloc failed");
+	req->dpa_range_list[SANITIZE_MAX_RANGES - 1].starting_dpa = 0x1234000;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	dpa = le64_to_cpu(*(leint64_t *)&payload[8 + (SANITIZE_MAX_RANGES - 1) * 16]);
+	free(req);
+	free(payload);
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(sent, 1, "expected one command sent");
+	ASSERT_EQ(payload_size, 8 + (size_t)SANITIZE_MAX_RANGES * 16,
+		  "payload size mismatch");
+	ASSERT_TRUE(dpa == 0x1234000, "last range mismatch");
+	return 0;
+}
+
+/* One range more than a request can carry is refused before sending. */
+static int test_payload_media_operations_sanitize_too_many_ranges(void)
+{
+	struct cxlmi_cmd_memdev_media_operations_sanitize_req *req;
+	unsigned int sent, returned;
+	int rc;
+
+	req = sanitize_req_alloc(SANITIZE_MAX_RANGES + 1);
+	ASSERT_TRUE(req, "alloc failed");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+	free(req);
+
+	ASSERT_EQ(rc, -1, "too many ranges must fail");
+	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+/*
+ * A count whose request size wraps a 32-bit size_t (2^28 ranges of 16
+ * bytes is 2^32 bytes) is refused before the ranges are read.
+ */
+static int test_payload_media_operations_sanitize_wrapping_count(void)
+{
+	struct cxlmi_cmd_memdev_media_operations_sanitize_req *req;
+	unsigned int sent, returned;
+	int rc;
+
+	req = sanitize_req_alloc(1);
+	ASSERT_TRUE(req, "alloc failed");
+	req->dpa_range_count = 0x10000000;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+	free(req);
+
+	ASSERT_EQ(rc, -1, "a wrapping count must fail");
+	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
 static int test_payload_media_operations_sanitize(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
@@ -10950,6 +11053,9 @@ int main(void)
 	RUN_TEST(test_payload_fmapi_set_qos_bw_limit);
 	RUN_TEST(test_payload_security_send);
 	RUN_TEST(test_payload_media_operations_sanitize);
+	RUN_TEST(test_payload_media_operations_sanitize_max_ranges);
+	RUN_TEST(test_payload_media_operations_sanitize_too_many_ranges);
+	RUN_TEST(test_payload_media_operations_sanitize_wrapping_count);
 	RUN_TEST(test_payload_fmapi_get_phys_port_state);
 	RUN_TEST(test_payload_set_feature);
 	RUN_TEST(test_payload_get_feature);

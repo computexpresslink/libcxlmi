@@ -15,6 +15,8 @@
 
 #define CXL_CAPACITY_MULTIPLIER   (256 * 1024 * 1024)
 
+/* The payload length of a CCI message is a 20-bit field */
+#define CCI_MAX_PAYLOAD 0xfffff
 
 CXLMI_EXPORT int cxlmi_cmd_identify(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
@@ -1717,7 +1719,21 @@ int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz, req_pl_sz;
-	int i;
+	uint32_t i;
+
+	/*
+	 * Refuse more ranges than one request can carry before sizing it:
+	 * the multiplication would otherwise wrap a 32-bit size_t, leaving
+	 * the request shorter than the ranges written into it.
+	 */
+	if (in->dpa_range_count > (CCI_MAX_PAYLOAD - sizeof(*req_pl)) /
+				  sizeof(*in->dpa_range_list)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Media Operations: %u DPA ranges do not fit in a request\n",
+			  in->dpa_range_count);
+		errno = EINVAL;
+		return -1;
+	}
 
 	req_pl_sz = sizeof(*req_pl) +
 		    in->dpa_range_count * sizeof(*in->dpa_range_list);
@@ -3463,9 +3479,6 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 
 	return rc;
 }
-
-/* The payload length of a CCI message is a 20-bit field */
-#define CCI_MAX_PAYLOAD 0xfffff
 
 /*
  * Size of a response message made of a fixed part and of up to @count
