@@ -503,6 +503,74 @@ class TestFMAPICommands(unittest.TestCase):
         self.assertEqual(req.port_opcode, 0x01)
 
 
+class TestVendorSpecific(unittest.TestCase):
+    """cxlmi_cmd_vendor_specific() through the generated bindings.
+
+    The mock endpoint and its helpers are declared in cxlmi/test.h, which
+    the bindings are not generated from; they are reached directly in the
+    library the bindings load.
+    """
+
+    def setUp(self):
+        self.lib = cxlmi._libraries['libcxlmi.so']
+        self.lib.cxlmi_open_mock.restype = ctypes.POINTER(cxlmi.struct_cxlmi_endpoint)
+        self.lib.cxlmi_open_mock.argtypes = [ctypes.POINTER(cxlmi.struct_cxlmi_ctx)]
+        self.lib.cxlmi_mock_set_response.restype = ctypes.c_int
+        self.lib.cxlmi_mock_set_response.argtypes = [
+            ctypes.POINTER(cxlmi.struct_cxlmi_endpoint), ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint16, ctypes.c_void_p, ctypes.c_size_t]
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = self.lib.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def reply(self, opcode, data):
+        buf = (ctypes.c_uint8 * len(data))(*data)
+        rc = self.lib.cxlmi_mock_set_response(self.ep, opcode >> 8,
+                                              opcode & 0xff,
+                                              cxlmi.CXLMI_RET_SUCCESS,
+                                              buf, len(data))
+        self.assertEqual(rc, 0)
+
+    def test_variable_length_reply(self):
+        """A reply shorter than the buffer gives its own length"""
+        self.reply(0xC010, [1, 2, 3])
+        out = (ctypes.c_uint8 * 16)()
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC010, None, 0,
+                                             out, 1, ctypes.byref(size))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(size.value, 3)
+        self.assertEqual(list(out[:4]), [1, 2, 3, 0])
+
+    def test_reply_below_minimum(self):
+        """A reply shorter than ret_min fails, leaving the size alone"""
+        self.reply(0xC011, [1, 2])
+        out = (ctypes.c_uint8 * 8)()
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC011, None, 0,
+                                             out, 4, ctypes.byref(size))
+        self.assertEqual(rc, -1)
+        self.assertEqual(size.value, 8)
+
+    def test_input_and_fixed_reply(self):
+        """An input payload, and a reply of fixed size"""
+        self.reply(0xC012, [9, 8, 7, 6])
+        arg = (ctypes.c_uint8 * 2)(0xAB, 0xCD)
+        out = (ctypes.c_uint8 * 4)()
+        size = ctypes.c_size_t(4)
+        rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC012,
+                                             arg, ctypes.sizeof(arg),
+                                             out, 4, ctypes.byref(size))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(size.value, 4)
+        self.assertEqual(list(out), [9, 8, 7, 6])
+
+
 def run_tests():
     """Run all tests"""
     loader = unittest.TestLoader()
@@ -519,6 +587,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestFMAPICommands))
     suite.addTests(loader.loadTestsFromTestCase(TestFlexibleArrayStructures))
     suite.addTests(loader.loadTestsFromTestCase(TestNestedStructs))
+    suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

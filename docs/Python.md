@@ -445,6 +445,24 @@ cxlmi.cxlmi_cmd_set_timestamp(ep, None, req)
 cxlmi.cxlmi_cmd_request_bg_operation_abort(ep, None)
 ```
 
+Vendor-specific commands take the output buffer's size by reference: on
+entry it is the longest reply accepted, and on success it is set to the
+length of the reply. The argument before it is the shortest reply that is
+not an error (see [Vendor-Specific-Commands.md](Vendor-Specific-Commands.md)):
+
+```python
+import ctypes
+
+req = (ctypes.c_uint8 * 2)(0x01, 0x00)
+out = (ctypes.c_uint8 * 256)()
+size = ctypes.c_size_t(ctypes.sizeof(out))
+rc = cxlmi.cxlmi_cmd_vendor_specific(ep, None, 0xC000,
+                                     req, ctypes.sizeof(req),
+                                     out, 4, ctypes.byref(size))
+if rc == cxlmi.CXLMI_RET_SUCCESS:
+    print(bytes(out[:size.value]).hex())
+```
+
 ### Working with Structures
 
 All CXL command structures are available as Python classes:
