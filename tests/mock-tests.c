@@ -1296,6 +1296,86 @@ static int test_cmd_get_feature(void)
 	return 0;
 }
 
+/* A Count larger than the response structure is refused before sending. */
+static int test_cmd_get_feature_count_too_large(void)
+{
+	struct cxlmi_cmd_get_feature_req req = {0};
+	struct cxlmi_cmd_get_feature_rsp rsp, ret;
+	unsigned int sent, returned;
+	int rc;
+
+	memset(&rsp, 0xAA, sizeof(rsp));
+	memset(&ret, 0x5A, sizeof(ret));
+	req.count = sizeof(ret.feature_data) + 1;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "a Count over the feature_data size must fail");
+	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	ASSERT_EQ(ret.feature_data[0], 0x5A, "ret must be left alone");
+	return 0;
+}
+
+/* Only Count bytes are written, even when the device sends more. */
+static int test_cmd_get_feature_longer_reply(void)
+{
+	struct cxlmi_cmd_get_feature_req req = {0};
+	struct cxlmi_cmd_get_feature_rsp ret;
+	uint8_t data[64];
+	int rc;
+
+	memset(data, 0xAA, sizeof(data));
+	memset(&ret, 0x5A, sizeof(ret));
+	req.count = 32;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
+				data, sizeof(data));
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.feature_data[31], 0xAA, "requested data mismatch");
+	ASSERT_EQ(ret.feature_data[32], 0x5A, "wrote past Count");
+	return 0;
+}
+
+/*
+ * The device returns fewer bytes than Count when Offset + Count runs past
+ * the end of the Feature: the rest of the requested bytes read as zero.
+ */
+static int test_cmd_get_feature_shorter_reply(void)
+{
+	struct cxlmi_cmd_get_feature_req req = {0};
+	struct cxlmi_cmd_get_feature_rsp ret;
+	uint8_t data[8];
+	int rc;
+
+	memset(data, 0xAA, sizeof(data));
+	memset(&ret, 0x5A, sizeof(ret));
+	req.count = 32;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
+				data, sizeof(data));
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.feature_data[7], 0xAA, "returned data mismatch");
+	ASSERT_EQ(ret.feature_data[8], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret.feature_data[31], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret.feature_data[32], 0x5A, "wrote past Count");
+	return 0;
+}
+
 static int test_cmd_set_feature(void)
 {
 	struct cxlmi_cmd_set_feature_req req = {0};
@@ -10483,6 +10563,9 @@ int main(void)
 	TEST_SUITE("Features Commands");
 	RUN_TEST(test_cmd_get_supported_features);
 	RUN_TEST(test_cmd_get_feature);
+	RUN_TEST(test_cmd_get_feature_count_too_large);
+	RUN_TEST(test_cmd_get_feature_longer_reply);
+	RUN_TEST(test_cmd_get_feature_shorter_reply);
 	RUN_TEST(test_cmd_set_feature);
 
 	TEST_SUITE("Memory Device Commands");

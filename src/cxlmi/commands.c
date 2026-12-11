@@ -2,6 +2,7 @@
 /*
  * This file is part of libcxlmi.
  */
+#include <errno.h>
 #include <stdlib.h>
 
 #include <ccan/array_size/array_size.h>
@@ -958,13 +959,21 @@ CXLMI_EXPORT int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_get_feature_rsp *ret)
 {
 	struct cxlmi_cmd_get_feature_req *req_pl;
-	struct cxlmi_cmd_get_feature_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz_min, rsp_sz;
 	int rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 21);
+
+	/* Count bytes of Feature data are copied into ret. */
+	if (in->count > sizeof(ret->feature_data)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Get Feature: Count %u is more than the %zu bytes ret holds\n",
+			  in->count, sizeof(ret->feature_data));
+		errno = EINVAL;
+		return -1;
+	}
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -978,8 +987,13 @@ CXLMI_EXPORT int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	req_pl->selection = in->selection;
 	arm_cci_request(ep, req, sizeof(*req_pl), FEATURES, GET_FEATURE);
 
+	/*
+	 * The device returns fewer than Count bytes when Offset + Count runs
+	 * past the end of the Feature, so take anything up to Count. The
+	 * buffer is zeroed, so bytes not returned read as zero.
+	 */
 	rsp_sz_min = sizeof(*rsp);
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = sizeof(*rsp) + in->count;
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -1;
