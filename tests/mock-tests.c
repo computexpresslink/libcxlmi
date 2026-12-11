@@ -2766,6 +2766,7 @@ static int test_cmd_vendor_specific(void)
 	uint8_t in_data[8] = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08};
 	uint8_t out_data[16] = {0};
 	uint8_t expected[16] = {0xAA, 0xBB, 0xCC, 0xDD};
+	size_t out_size;
 	int rc;
 
 	/* Vendor-specific opcode must be >= 0xC000 */
@@ -2774,14 +2775,178 @@ static int test_cmd_vendor_specific(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, opcode >> 8, opcode & 0xFF,
 				CXLMI_RET_SUCCESS, expected, sizeof(expected));
+	out_size = sizeof(out_data);
 	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, opcode,
 				       in_data, sizeof(in_data),
-				       out_data, sizeof(out_data));
+				       out_data, sizeof(out_data), &out_size);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(out_size, sizeof(out_data), "out_size mismatch");
 	ASSERT_EQ(out_data[0], 0xAA, "out_data[0] mismatch");
 	ASSERT_EQ(out_data[1], 0xBB, "out_data[1] mismatch");
+	return 0;
+}
+
+/* A reply shorter than the buffer, and no shorter than ret_min. */
+static int test_cmd_vendor_specific_variable(void)
+{
+	uint8_t reply[5] = {0x10, 0x20, 0x30, 0x40, 0x50};
+	uint8_t out_data[16];
+	size_t out_size = sizeof(out_data);
+	int rc, i;
+
+	memset(out_data, 0xEE, sizeof(out_data));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC102, NULL, 0,
+				       out_data, 2, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(out_size, sizeof(reply), "out_size is not the reply's length");
+	ASSERT_EQ(memcmp(out_data, reply, sizeof(reply)), 0, "reply mismatch");
+	for (i = sizeof(reply); i < (int)sizeof(out_data); i++)
+		ASSERT_EQ(out_data[i], 0, "bytes past the reply not zeroed");
+	return 0;
+}
+
+/* A reply with no payload at all, where none is the minimum. */
+static int test_cmd_vendor_specific_empty_reply(void)
+{
+	uint8_t out_data[8];
+	size_t out_size = sizeof(out_data);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC103, NULL, 0,
+				       out_data, 0, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(out_size, 0, "out_size is not 0");
+	return 0;
+}
+
+/* A reply shorter than ret_min fails, and out_size is left alone. */
+static int test_cmd_vendor_specific_too_short(void)
+{
+	uint8_t reply[4] = {1, 2, 3, 4};
+	uint8_t out_data[16];
+	size_t out_size = sizeof(out_data);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x04, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	errno = 0;
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC104, NULL, 0,
+				       out_data, 8, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "a reply below ret_min was accepted");
+	ASSERT_EQ(errno, EPROTO, "errno is not EPROTO");
+	ASSERT_EQ(out_size, sizeof(out_data), "out_size changed on failure");
+	return 0;
+}
+
+/* A fixed-size reply: ret_min equal to the buffer, reply of that size. */
+static int test_cmd_vendor_specific_fixed(void)
+{
+	uint8_t reply[8] = {8, 7, 6, 5, 4, 3, 2, 1};
+	uint8_t out_data[8] = {0};
+	size_t out_size = sizeof(out_data);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x05, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC105, NULL, 0,
+				       out_data, sizeof(out_data), &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(out_size, sizeof(reply), "out_size mismatch");
+	ASSERT_EQ(memcmp(out_data, reply, sizeof(reply)), 0, "reply mismatch");
+	return 0;
+}
+
+/* A command with no output: no buffer, no size. */
+static int test_cmd_vendor_specific_no_output(void)
+{
+	uint8_t in_data[2] = {0xAB, 0xCD};
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x06, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC106,
+				       in_data, sizeof(in_data), NULL, 0, NULL);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	return 0;
+}
+
+/* A device error is returned as is, and out_size is left alone. */
+static int test_cmd_vendor_specific_device_error(void)
+{
+	uint8_t out_data[8];
+	size_t out_size = sizeof(out_data);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x07, CXLMI_RET_INPUT,
+				NULL, 0);
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC107, NULL, 0,
+				       out_data, 0, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "device error not returned");
+	ASSERT_EQ(out_size, sizeof(out_data), "out_size changed on error");
+	return 0;
+}
+
+/* Arguments that do not fit together are refused before anything is sent. */
+static int test_cmd_vendor_specific_bad_args(void)
+{
+	uint8_t buf[8];
+	size_t size = sizeof(buf), zero = 0;
+	unsigned int sent;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+
+	/* not a vendor-specific opcode */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xBFFF, NULL, 0,
+					    buf, 0, &size), -1, "opcode < C000h");
+	/* a buffer with no size */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, 0, NULL), -1, "ret without ret_size");
+	/* a buffer of size 0 */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, 0, &zero), -1, "*ret_size of 0");
+	/* a size with no buffer */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    NULL, 0, &size), -1, "ret_size without ret");
+	/* a minimum with no buffer */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    NULL, 4, NULL), -1, "ret_min without ret");
+	/* a minimum larger than the buffer */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, sizeof(buf) + 1, &size), -1,
+		  "ret_min > *ret_size");
+	/* input buffer and size that do not match */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, buf, 0,
+					    NULL, 0, NULL), -1, "in without in_size");
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 4,
+					    NULL, 0, NULL), -1, "in_size without in");
+
+	ASSERT_EQ(cxlmi_mock_get_stats(test_ep, &sent, NULL), 0, "stats");
+	teardown();
+
+	ASSERT_EQ(size, sizeof(buf), "*ret_size changed");
+	ASSERT_EQ(sent, 0, "a command was sent");
 	return 0;
 }
 
@@ -6269,12 +6434,13 @@ static int test_payload_vendor_specific(void)
 	uint8_t rsp_data[8] = {0};
 	uint8_t payload[16];
 	size_t payload_size = sizeof(payload);
+	size_t rsp_size = sizeof(rsp_data);
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0xC0, 0x00, CXLMI_RET_SUCCESS, rsp_data, sizeof(rsp_data));
 	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, cmd_data, sizeof(cmd_data),
-				       rsp_data, sizeof(rsp_data));
+				       rsp_data, sizeof(rsp_data), &rsp_size);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -10669,6 +10835,13 @@ int main(void)
 	RUN_TEST(test_cmd_list_too_many_more);
 	RUN_TEST(test_cmd_memdev_security_receive);
 	RUN_TEST(test_cmd_vendor_specific);
+	RUN_TEST(test_cmd_vendor_specific_variable);
+	RUN_TEST(test_cmd_vendor_specific_empty_reply);
+	RUN_TEST(test_cmd_vendor_specific_too_short);
+	RUN_TEST(test_cmd_vendor_specific_fixed);
+	RUN_TEST(test_cmd_vendor_specific_no_output);
+	RUN_TEST(test_cmd_vendor_specific_device_error);
+	RUN_TEST(test_cmd_vendor_specific_bad_args);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

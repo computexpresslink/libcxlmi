@@ -3814,45 +3814,72 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 					   struct cxlmi_tunnel_info *ti,
 					   uint16_t opcode,
-					   void *in, size_t in_size,
-					   void *ret, size_t ret_size)
+					   const void *in, size_t in_size,
+					   void *ret, size_t ret_min,
+					   size_t *ret_size)
 {
-	int rc = -1;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz = sizeof(*req);
 	size_t rsp_sz = sizeof(*rsp);
+	size_t ret_max = 0, rsp_len;
+	int rc;
 
 	/* C000h-FFFFh describe vendor-specific commands */
 	if (opcode < 0xC000)
-		return rc;
+		goto einval;
 
-	if ((in && !in_size) || (ret && !ret_size))
-		return rc;
-	if ((!in && in_size) || (!ret && ret_size))
-		return rc;
+	if (!in != !in_size)
+		goto einval;
+	if (ret) {
+		if (!ret_size || !*ret_size || ret_min > *ret_size)
+			goto einval;
+		ret_max = *ret_size;
+	} else if (ret_size || ret_min) {
+		goto einval;
+	}
 
-	if (in)
-		req_sz += in_size;
+	req_sz += in_size;
 	req = calloc(1, req_sz);
 	if (!req)
 		return -1;
-	arm_cci_request(ep, req, in ? in_size : 0, opcode >> 8, opcode & 0xFF);
+	arm_cci_request(ep, req, in_size, opcode >> 8, opcode & 0xFF);
 	if (in)
 		memcpy(req->payload, in, in_size);
 
-	if (ret)
-		rsp_sz += ret_size;
+	rsp_sz += ret_max;
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz,
+			  sizeof(*rsp) + ret_min);
 	if (rc)
 		return rc;
 
-	if (ret)
-		memcpy(ret, rsp->payload, ret_size);
+	if (!ret)
+		return 0;
 
-	return rc;
+	/*
+	 * Not every transport fails a reply shorter than the minimum: a
+	 * command sent directly over the ioctl only warns of it.
+	 */
+	rsp_len = cci_msg_pl_length(rsp);
+	if (rsp_len < ret_min || rsp_len > ret_max) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "vendor command %04x: %zu byte reply, expected %zu to %zu\n",
+			  opcode, rsp_len, ret_min, ret_max);
+		errno = EPROTO;
+		return -1;
+	}
+
+	memcpy(ret, rsp->payload, rsp_len);
+	memset((uint8_t *)ret + rsp_len, 0, ret_max - rsp_len);
+	*ret_size = rsp_len;
+
+	return 0;
+
+einval:
+	errno = EINVAL;
+	return -1;
 }

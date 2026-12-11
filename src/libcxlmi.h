@@ -849,14 +849,41 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret);
 
 
-/*
- * Vendor specific commands.
+/**
+ * cxlmi_cmd_vendor_specific() - Send a vendor specific command.
+ * @ep: Endpoint to send the command to.
+ * @ti: Tunnel to send the command through, or NULL to send it directly.
+ * @opcode: Command opcode, C000h to FFFFh.
+ * @in: Input payload, or NULL if there is none.
+ * @in_size: Size of @in in bytes; 0 if and only if @in is NULL.
+ * @ret: Buffer for the output payload, or NULL if none is expected.
+ * @ret_min: The shortest output payload, in bytes, that is not an error;
+ *	     0 if @ret is NULL.
+ * @ret_size: NULL if @ret is NULL. Otherwise, on entry the size of @ret
+ *	      in bytes, which is the longest output payload accepted, and at
+ *	      least @ret_min; on success, set to the size of the output
+ *	      payload the component returned. Not changed on failure.
+ *
+ * The CCI message carries the length of its payload, so the output payload
+ * may be anywhere from @ret_min to *@ret_size bytes. For an output payload
+ * of fixed size, pass that size as both @ret_min and *@ret_size. On success,
+ * the bytes of @ret past the output payload are set to 0.
+ *
+ * Sent directly over the Linux mailbox ioctl, a reply longer than
+ * *@ret_size cannot be told apart from one of *@ret_size bytes: the kernel
+ * copies no more than was asked for.
+ *
+ * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode), which
+ * some ioctl tunnel paths negate, if the component did not complete the
+ * command; -1 with errno set on any other
+ * failure, including a reply shorter than @ret_min (EPROTO) and arguments
+ * that do not fit together (EINVAL).
  */
 int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      uint16_t opcode,
-			      void *in, size_t in_size,
-			      void *ret, size_t ret_size);
+			      const void *in, size_t in_size,
+			      void *ret, size_t ret_min, size_t *ret_size);
 
 #ifdef __cplusplus
 }

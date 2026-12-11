@@ -103,7 +103,9 @@ accordingly.
 Naturally, `memdev` and `fmapi` corresponds to the respective command set,
 otherwise the command belongs to the Generic Component set. Vendor-specific
 commands can use `cxlmi_cmd_vendor_specific()` passing the opcode, along with
-any input and/or output buffers, with their respective sizes.
+any input and/or output buffers, with their respective sizes; the output
+payload may be of variable length (see
+[Vendor-Specific-Commands.md](docs/Vendor-Specific-Commands.md)).
 
 When sending any CXL command, the passed parameters, in addition to the
 corresponding endpoint and respective payload information, must indicate the
