@@ -115,6 +115,7 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 	static uint8_t msg_limit = 9;
 	static uint8_t event_policy[2];
 	static bool scan_media_called;
+	static uint8_t qos[4] = { 0x01, 50, 80, 4 };
 	uint64_t le64;
 
 	*rc = CXLMI_RET_SUCCESS;
@@ -233,6 +234,20 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 		memcpy(out, "RESPONDER-1.0", 13);
 		out[0x10] = 4;			/* total capacity */
 		return 0x45;
+	case 0x4700:	/* Get SLD QoS Control */
+		if (r->is_switch)
+			break;
+		memcpy(out, qos, sizeof(qos));
+		return sizeof(qos);
+	case 0x4701:	/* Set SLD QoS Control: no output payload */
+		if (r->is_switch)
+			break;
+		if (in_len != sizeof(qos)) {
+			*rc = CXLMI_RET_PAYLOADLEN;
+			return 0;
+		}
+		memcpy(qos, in, sizeof(qos));
+		return 0;
 	}
 
 	*rc = CXLMI_RET_UNSUPPORTED;
@@ -650,6 +665,27 @@ static void test_commands(bool is_switch)
 			       sizeof(md.fw_revision)),
 		      "identify memory device: %d, capacity %llu", rc,
 		      (unsigned long long)md.total_capacity);
+
+		/* a command with input and no output: a header-only response */
+		struct cxlmi_cmd_memdev_set_sld_qos_control_req set_qos = {
+			.qos_telemetry_control = 0x03,
+			.egress_moderate_percentage = 40,
+			.egress_severe_percentage = 70,
+			.backpressure_sample_interval = 8,
+		};
+		struct cxlmi_cmd_memdev_get_sld_qos_control_rsp qos = { 0 };
+
+		rc = cxlmi_cmd_memdev_set_sld_qos_control(ep, NULL, &set_qos);
+		CHECK(rc == 0, "set SLD QoS control: %d", rc);
+		rc = cxlmi_cmd_memdev_get_sld_qos_control(ep, NULL, &qos);
+		CHECK(rc == 0 && qos.qos_telemetry_control == 0x03 &&
+		      qos.egress_moderate_percentage == 40 &&
+		      qos.egress_severe_percentage == 70 &&
+		      qos.backpressure_sample_interval == 8,
+		      "SLD QoS control read back: %d, %x %d %d %d", rc,
+		      qos.qos_telemetry_control, qos.egress_moderate_percentage,
+		      qos.egress_severe_percentage,
+		      qos.backpressure_sample_interval);
 
 		/* responses as long as the records they hold, not their most */
 		poison = calloc(1, sizeof(*poison) + CXLMI_MAX_POISON_RECORDS *

@@ -303,6 +303,21 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		}
 	}
 
+	/*
+	 * Every response has a CCI header, which carries the return code, even
+	 * for a command with no output payload. The MCTP transport fails a
+	 * command that leaves no room for it ("Too short to read error code"),
+	 * and over the ioctl the output size is computed from it; so does the
+	 * mock.
+	 */
+	if (!rsp_msg || rsp_msg_sz < sizeof(*rsp_msg)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "mock: cmd %02x:%02x has no room for a response header\n",
+			  req_msg->command_set, req_msg->command);
+		errno = EPROTO;
+		return -1;
+	}
+
 	/* Find matching response */
 	resp = mock_find_response(mock, req_msg->command_set, req_msg->command);
 	if (!resp) {
