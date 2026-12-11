@@ -874,6 +874,13 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 				  cmd.retval);
 		return cmd.retval;
 	}
+	/*
+	 * The ioctl returns the output payload alone: give the response the
+	 * length of the payload the kernel copied, as the other transports
+	 * do, for callers that take variable-length replies.
+	 */
+	cci_msg_set_pl_length(rsp_msg, cmd.out.size);
+
 	/* To make it compatible with CXL2.0, do not impose size check */
 	if (cmd.out.size < rsp_msg_sz_min - sizeof(*rsp_msg)) {
 		cxlmi_msg(ctx, LOG_WARNING, "ioctl returned too little data\n");
