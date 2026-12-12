@@ -556,7 +556,7 @@ static int build_tunnel_req(struct cxlmi_endpoint *ep, int port_or_ld,
 		.target_type = port_or_ld == -1 ?
 		TUNNEL_TARGET_TYPE_LD_POOL_CCI : TUNNEL_TARGET_TYPE_PORT_OR_LD,
 		.id = port_or_ld, /* ignored if type=1 */
-		.command_size = payload_in_sz,
+		.command_size = cpu_to_le16(payload_in_sz),
 	};
 	if (payload_in_sz)
 		memcpy(t_req->message, payload_in, payload_in_sz);
@@ -922,7 +922,7 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	*t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
 		.target_type = TUNNEL_TARGET_TYPE_PORT_OR_LD,
 		.id = ti->ld == -1 ? ti->port : ti->ld,
-		.command_size = req_msg_sz,
+		.command_size = cpu_to_le16(req_msg_sz),
 	};
 	memcpy(t_req->message, req_msg, req_msg_sz);
 	/* These will be updated to reflect current parsing state */
@@ -1053,7 +1053,7 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	*outer_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
 		.target_type = TUNNEL_TARGET_TYPE_PORT_OR_LD,
 		.id = ti->port,
-		.command_size = inner_req_sz,
+		.command_size = cpu_to_le16(inner_req_sz),
 	};
 	memcpy(outer_t_req->message, inner_req, inner_req_sz);
 
