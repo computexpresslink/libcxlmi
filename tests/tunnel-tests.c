@@ -529,9 +529,11 @@ int main(void)
 	test_truncated(&e, T_MCTP);
 	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);
+	test_inner_error(&e, T_IOCTL);
 	test_tunnel_error(&e, T_MCTP, 0);
 	test_tunnel_error(&e, T_MCTP, 1);
 	test_tunnel_error(&e, T_IOCTL, 0);
+	test_tunnel_error(&e, T_IOCTL, 1);
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
 

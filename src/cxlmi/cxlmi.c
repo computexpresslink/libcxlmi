@@ -955,9 +955,14 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 	len = cmd.out.size;
 
-	if (len < len_min) {
+	/*
+	 * Only the tunnel header and the tunnelled CCI message header are
+	 * sure to be there: a failed command may have no payload, or a short
+	 * one. Its Return Code is checked before its length, below.
+	 */
+	if (len < (int)(sizeof(*t_rsp) + sizeof(*rsp_msg))) {
 		cxlmi_msg(ep->ctx, LOG_ERR, "IOCTL output too small %d < %zu\n",
-			  len, len_min);
+			  len, sizeof(*t_rsp) + sizeof(*rsp_msg));
 		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
@@ -975,12 +980,6 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
-	if (tunnel_len < len_min) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Got back too little data in the tunnel\n");
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
 	rc = sanity_check_mctp_rsp(ep, t_req->message, t_rsp->message, len,
 			      len_max == len_min, len_min);
 	if (rc) {
@@ -989,11 +988,6 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 
 	memcpy(rsp_msg, t_rsp->message, rsp_msg_sz);
-
-	if (rsp_msg->return_code) {
-		rc = -rsp_msg->return_code;
-		goto free_tunnel_rsp;
-	}
 
  free_tunnel_rsp:
 	free(t_rsp);
@@ -1097,10 +1091,15 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 	len = cmd.out.size;
 
-	/* Check overall message size */
-	if (len < len_min) {
+	/*
+	 * Check overall message size: only the outer tunnel header and the
+	 * header of the inner 5300h's reply are sure to be there. As over
+	 * MCTP, each level's Return Code is checked before its length.
+	 */
+	if (len < (int)(sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message))) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
-		       "IOCTL output too small %d < %zu\n", len, len_min);
+		       "IOCTL output too small %d < %zu\n", len,
+		       sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message));
 		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
@@ -1119,17 +1118,14 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
-	if (outer_tunnel_len < len_min) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Got back too little data in the tunnel overall %d %zu %d\n",
-		       outer_tunnel_len, len_min, cmd.out.size);
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
 
-	/* Check the outer tunnel */
+	/*
+	 * Check the outer tunnel: the inner 5300h's reply, which carries its
+	 * own tunnel header unless it failed.
+	 */
 	rc = sanity_check_mctp_rsp(ep, outer_t_req->message, outer_t_rsp->message, len,
-			      len_max == len_min, len_min);
+			      false, sizeof(*inner_t_rsp->message) +
+			      sizeof(*inner_t_rsp));
 	if (rc) {
 		cxlmi_msg(ep->ctx, LOG_ERR, "Outer tunnel response failed\n");
 		goto free_tunnel_rsp;
