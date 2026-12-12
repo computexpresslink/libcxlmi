@@ -379,6 +379,7 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			 size_t len, bool fixed_length, size_t min_length)
 {
 	uint32_t pl_length;
+	uint16_t return_code;
 	struct cxlmi_ctx *ctx = ep->ctx;
 
 	if (len < sizeof(*rsp)) {
@@ -405,11 +406,12 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		return -1;
 	}
 
-	if (rsp->return_code != 0) {
-		if (rsp->return_code != CXLMI_RET_BACKGROUND)
+	return_code = le16_to_cpu(rsp->return_code);
+	if (return_code != 0) {
+		if (return_code != CXLMI_RET_BACKGROUND)
 			cxlmi_msg(ctx, LOG_ERR, "Error code in response: %d\n",
-				  rsp->return_code);
-		return rsp->return_code;
+				  return_code);
+		return return_code;
 	}
 
 	if (fixed_length) {
