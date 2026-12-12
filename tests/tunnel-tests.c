@@ -18,6 +18,10 @@
 #include <libcxlmi.h>
 
 #include "fake-transport.h"
+#include "test-common.h"
+
+/* the cxl-test-* programs' -p, -l and -m options */
+TEST_DECLARE_TUNNEL_CONFIG;
 
 #define SENTINEL 9999	/* not an errno value: errno was not set */
 
@@ -623,6 +627,37 @@ static void test_logging(struct env *e)
 }
 
 /*
+ * cxl-test-* -m: "Tunnel to MHD LD Pool CCI (DEFINE_CXLMI_TUNNEL_MHD)".
+ * The LD Pool CCI is targeted with Target Type 1 (Table 7-39).
+ */
+static void test_cxl_test_mhd_option(struct env *e)
+{
+	DEFINE_CXLMI_TUNNEL_MHD(mhd);
+	char *argv[] = { "cxl-test", "-m", NULL };
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_tunnel_info *ti;
+	int rc, err;
+
+	(void)print_tunnel_config;
+	check(parse_tunnel_arg(2, argv, 1) == 1, "-m not parsed");
+	ti = get_tunnel_info();
+	check(ti && ti->port == mhd.port && ti->ld == mhd.ld &&
+	      ti->level == mhd.level && ti->mhd == mhd.mhd,
+	      "-m gives {port %d, ld %d, level %d, mhd %d}, not DEFINE_CXLMI_TUNNEL_MHD's {%d, %d, %d, %d}",
+	      ti ? ti->port : 0, ti ? ti->ld : 0, ti ? ti->level : 0,
+	      ti ? ti->mhd : 0, mhd.port, mhd.ld, mhd.level, mhd.mhd);
+	if (!ti)
+		return;
+
+	fake_reset();
+	rc = identify(e->ep[T_MCTP], ti, &id, &err);
+	check(rc == 0 && fake.hop[0].seen && fake.hop[0].target_type == 1 &&
+	      !fake.hop[1].seen && identify_parsed(&id) && !fake.bad_request,
+	      "mctp -m: rc=%d, sent Target Type %u ID %u",
+	      rc, fake.hop[0].target_type, fake.hop[0].id);
+}
+
+/*
  * A log FILE whose every write fails (ENOSPC): an errno the library sets
  * must survive its own logging.
  */
@@ -666,6 +701,7 @@ int main(void)
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
 	test_logging(&e);
+	test_cxl_test_mhd_option(&e);
 
 	env_close(&e);
 

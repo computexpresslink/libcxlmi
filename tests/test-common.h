@@ -55,7 +55,7 @@
 		/* MHD tunneling (DEFINE_CXLMI_TUNNEL_MHD) */ \
 		if (tunnel_mhd) { \
 			ti.level = 1; \
-			ti.port = 0; \
+			ti.port = -1; \
 			ti.ld = -1; \
 			ti.mhd = true; \
 			return &ti; \
