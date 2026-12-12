@@ -979,8 +979,19 @@ static void test_claim_ownership(struct cxlmi_endpoint *ep)
 static void test_read_cdat(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0, .num_bytes = 64 };
+	struct cxlmi_cmd_identify_pbr_component_rsp id;
 	struct cxlmi_cmd_read_cdat_rsp *rsp;
+	bool pbr;
 	int rc;
+
+	/*
+	 * Target PID is valid only for PBR switches (CXL r4.0 Table 8-306).
+	 * On a PBR component, ask for the component's own PID; elsewhere the
+	 * field is unused and stays 0.
+	 */
+	pbr = cxlmi_cmd_identify_pbr_component(ep, get_tunnel_info(), &id) == 0;
+	if (pbr)
+		req.target_pid = id.pid;
 
 	rsp = calloc(1, sizeof(*rsp) + req.num_bytes);
 	if (!rsp) {
@@ -996,6 +1007,14 @@ static void test_read_cdat(struct cxlmi_endpoint *ep)
 	}
 	if (is_unsupported(rc)) {
 		TEST_SKIP("read_cdat", "not supported");
+		goto out;
+	}
+	/*
+	 * The spec does not say which Target PID names a PBR component itself,
+	 * and a read-only test cannot assign one.
+	 */
+	if (pbr && rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("read_cdat", "no CDAT for the component's own PID");
 		goto out;
 	}
 	if (rc) {
