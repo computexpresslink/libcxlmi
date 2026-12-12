@@ -2702,6 +2702,51 @@ static int test_mock_bad_tunnel_level(void)
 	return 0;
 }
 
+/*
+ * FM-API can be disabled and enabled again on a mock endpoint: it has no
+ * socket to close or open, and while disabled an FM-API command is
+ * refused before it is sent.
+ */
+static int test_mock_fmapi_disable(void)
+{
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp rsp = {0}, sw;
+	struct cxlmi_cmd_identify_rsp id_rsp = {0}, id;
+	unsigned int sent, returned;
+	int rc, err;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&id_rsp, sizeof(id_rsp));
+	cxlmi_mock_set_response(test_ep, 0x51, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+
+	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "disable failed");
+	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "FM-API still on");
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(rc, -1, "an FM-API command without FM-API should fail");
+	ASSERT_EQ(err, EOPNOTSUPP, "errno");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+
+	/* the queued responses are intact */
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "Identify without FM-API");
+
+	ASSERT_TRUE(cxlmi_endpoint_enable_fmapi(test_ep), "enable failed");
+	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API still off");
+	rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "FM-API command with FM-API");
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	ASSERT_EQ(sent, 2, "sent");
+	ASSERT_EQ(returned, 2, "returned");
+
+	cxlmi_mock_clear_responses(test_ep);
+	teardown();
+	return 0;
+}
+
 static int test_cmd_event_notification(void)
 {
 	struct cxlmi_cmd_event_notification_req req = {0};
@@ -14300,6 +14345,7 @@ int main(void)
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy_payload);
 	RUN_TEST(test_mock_last_tunnel);
 	RUN_TEST(test_mock_bad_tunnel_level);
+	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_cmd_event_notification);
 

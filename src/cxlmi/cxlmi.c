@@ -286,7 +286,8 @@ CXLMI_EXPORT bool cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 	if (cxlmi_endpoint_has_fmapi(ep)) /* nop */
 		return true;
 
-	if (ep->transport_data) {
+	/* a mock endpoint has no socket: only MCTP ones do */
+	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
 		struct cxlmi_transport_mctp *mctp = ep->transport_data;
 		struct sockaddr_mctp fmapi_addr = {
 			.smctp_family = AF_MCTP,
@@ -318,7 +319,7 @@ CXLMI_EXPORT bool cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep)
 	if (!cxlmi_endpoint_has_fmapi(ep)) /* nop */
 		return true;
 
-	if (ep->transport_data) {
+	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
 		struct cxlmi_transport_mctp *mctp = ep->transport_data;
 
 		close(mctp->fmapi_sd);
