@@ -696,18 +696,6 @@ int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 
 ## Perform Maintenance (0600h)
 
-Requests the operation given by its Maintenance Operation Class and
-Subclass (CXL r4.0 Table 8-292), followed by `params_sz` bytes of that
-operation's parameters, for example the sPPR (Table 8-285), hPPR
-(Table 8-286), Memory Sparing (Table 8-287) or Device Built-in Test
-(Table 8-288) input payloads from offset 02h. The parameters are sent as
-given, so multi-byte fields must already be little-endian. There is no
-output payload. An operation the device starts in the background returns
-`CXLMI_RET_BACKGROUND` over MCTP; through the kernel's mailbox ioctl, the
-kernel handles a background operation itself and does not report it
-started. Parameters that do not fit in a request fail with -1 and errno
-`EINVAL`.
-
 Input payload:
 
    ```C
@@ -730,16 +718,6 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 # PBR Components (07h)
 
 ## Read CDAT (0702h)
-
-Reads `num_bytes` bytes of the CDAT from `start_byte`. `target_pid` (bits
-11:0; bits 15:12 are reserved and sent as 0) is valid only for PBR
-switches. `ret` must have room for `num_bytes` bytes of `cdat_data`. The
-device may return fewer bytes than asked for: `ret->num_bytes` is the
-number returned and the rest are zeroed. Read a larger CDAT in pieces,
-advancing `start_byte`, until `total_cdat_size` bytes have been read. A
-`num_bytes` that does not fit in a response fails with -1 and errno
-`EINVAL`; a reply reporting more bytes than it carries fails with errno
-`EPROTO`.
 
 Input payload:
 

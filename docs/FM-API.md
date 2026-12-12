@@ -357,13 +357,6 @@ int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 
 ## Generate AER Event (5203h)
 
-Generates an AER event on a vPPB of a VCS: `vppb_instance` 0 is the USP,
-1 and above are the DSP vPPBs. In `aer_error`, bits 4:0 are the bit
-position of the error type in the AER Correctable (Severity 0) or
-Uncorrectable (Severity 1) Error Status register, and bit 31 is the
-Severity. `aer_header` is the TLP header to place in the AER registers,
-sent as given with no byte swapping. There is no output payload.
-
 Input payload:
 
    ```C
