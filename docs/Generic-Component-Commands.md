@@ -33,6 +33,8 @@ command set, as per the latest specification.
 	* [Get Supported Features (0500h)](#get-supported-features-0500h)
 	* [Get Feature (0501h)](#get-feature-0501h)
 	* [Set Feature (0502h)](#set-feature-0502h)
+* [Maintenance (06h)](#maintenance-06h)
+	* [Perform Maintenance (0600h)](#perform-maintenance-0600h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue May 21 04:42:32 PM PDT 2024 -->
@@ -686,4 +688,39 @@ int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_set_feature_req *in,
 	size_t feature_data_sz);
+   ```
+
+# Maintenance (06h)
+
+## Perform Maintenance (0600h)
+
+Requests the operation given by its Maintenance Operation Class and
+Subclass (CXL r4.0 Table 8-292), followed by `params_sz` bytes of that
+operation's parameters, for example the sPPR (Table 8-285), hPPR
+(Table 8-286), Memory Sparing (Table 8-287) or Device Built-in Test
+(Table 8-288) input payloads from offset 02h. The parameters are sent as
+given, so multi-byte fields must already be little-endian. There is no
+output payload. An operation the device starts in the background returns
+`CXLMI_RET_BACKGROUND` over MCTP; through the kernel's mailbox ioctl, the
+kernel handles a background operation itself and does not report it
+started. Parameters that do not fit in a request fail with -1 and errno
+`EINVAL`.
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_perform_maintenance_req {
+	uint8_t maint_op_class;
+	uint8_t maint_op_subclass;
+	uint8_t params[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_perform_maintenance_req *in,
+	size_t params_sz);
    ```

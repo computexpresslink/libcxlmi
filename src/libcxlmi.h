@@ -575,6 +575,26 @@ int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_set_feature_req *in,
 	size_t feature_data_sz);
 
+/**
+ * cxlmi_cmd_perform_maintenance() - Perform Maintenance (0600h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Maintenance Operation Class and Subclass, followed by @params_sz
+ *	bytes of the operation's parameters (for example Table 8-285 for
+ *	sPPR), sent as given: multi-byte fields must already be little-endian.
+ * @params_sz: size of @in->params, 0 for an operation without parameters.
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device starts the
+ * operation in the background, over MCTP (through the kernel's mailbox
+ * ioctl, the kernel handles a background operation itself and does not
+ * report it started); another CXL return code; or -1 with errno set,
+ * EINVAL if the parameters do not fit in a request.
+ */
+int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_perform_maintenance_req *in,
+	size_t params_sz);
+
 /*
  * Definitions for Memory Device Commands, per CXL r3.1 Table 8-126.
  */

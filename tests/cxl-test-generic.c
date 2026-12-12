@@ -886,6 +886,42 @@ static void test_set_feature(struct cxlmi_endpoint *ep)
 	free(sf_rsp);
 }
 
+/*
+ * Maintenance Commands
+ */
+
+/* Class 00h Subclass 00h is the spec's No operation (Table 8-292) */
+static void test_perform_maintenance(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_perform_maintenance_req req = {
+		.maint_op_class = 0x00,
+		.maint_op_subclass = 0x00,
+	};
+	int rc;
+
+	rc = cxlmi_cmd_perform_maintenance(ep, get_tunnel_info(), &req, 0);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("perform_maintenance", "not supported");
+		return;
+	}
+	/* an operation the device does not support is Invalid Input */
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("perform_maintenance", "no operation not supported");
+		return;
+	}
+	/* another background operation is running, possibly the kernel's */
+	if (rc == CXLMI_RET_BUSY) {
+		TEST_SKIP("perform_maintenance", "device busy");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("perform_maintenance", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("perform_maintenance");
+}
+
 static void test_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = {0};
@@ -1059,6 +1095,9 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_supported_features(ep);
 	test_get_feature(ep);
 	test_set_feature(ep);
+
+	/* Maintenance */
+	test_perform_maintenance(ep);
 }
 
 static void usage(const char *progname)

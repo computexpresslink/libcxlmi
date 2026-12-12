@@ -1376,6 +1376,106 @@ static int test_cmd_get_feature_shorter_reply(void)
 	return 0;
 }
 
+/* Perform Maintenance (0600h): an sPPR request (Table 8-285) sent as given */
+static int test_cmd_perform_maintenance(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_perform_maintenance_req) + 12];
+	struct cxlmi_cmd_perform_maintenance_req *req = (void *)buf;
+	uint8_t params[12] = {
+		0x01,					/* Flags: Query Resources */
+		0x00, 0x10, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, /* DPA */
+		0xff, 0xff, 0xff,			/* Nibble Mask */
+	};
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req->maint_op_class = 0x01;		/* PPR */
+	req->maint_op_subclass = 0x00;		/* sPPR */
+	memcpy(req->params, params, sizeof(params));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x06, 0x00, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, req, sizeof(params));
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x06, "command set should be 0x06");
+	ASSERT_EQ(cmd, 0x00, "command should be 0x00");
+	ASSERT_EQ(payload_size, 0x0e, "sPPR payload is 0Eh bytes");
+	ASSERT_EQ(payload[0], 0x01, "class mismatch");
+	ASSERT_EQ(payload[1], 0x00, "subclass mismatch");
+	ASSERT_TRUE(memcmp(&payload[2], params, sizeof(params)) == 0,
+		    "parameters mismatch");
+	return 0;
+}
+
+/* No operation (Table 8-292) has no parameters: class and subclass alone */
+static int test_cmd_perform_maintenance_no_params(void)
+{
+	struct cxlmi_cmd_perform_maintenance_req req = {
+		.maint_op_class = 0x00,
+		.maint_op_subclass = 0x00,
+	};
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x06, 0x00, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, &req, 0);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, 2, "payload should be class and subclass");
+	ASSERT_EQ(payload[0], 0x00, "class mismatch");
+	ASSERT_EQ(payload[1], 0x00, "subclass mismatch");
+	return 0;
+}
+
+/* An hPPR request (Table 8-286) the device runs in the background */
+static int test_cmd_perform_maintenance_background(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_perform_maintenance_req) + 12] = {
+		0x01, 0x01,				/* PPR, hPPR */
+		0x00,					/* Flags */
+		0x00, 0x20, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, /* DPA */
+		0xff, 0xff, 0xff,			/* Nibble Mask */
+	};
+	struct cxlmi_cmd_perform_maintenance_req *req = (void *)buf;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x06, 0x00, CXLMI_RET_BACKGROUND, NULL, 0);
+	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, req, 12);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_BACKGROUND, "expected Background Command Started");
+	return 0;
+}
+
+/* Parameters larger than a request can carry are refused before sending */
+static int test_cmd_perform_maintenance_too_large(void)
+{
+	struct cxlmi_cmd_perform_maintenance_req req = { .maint_op_class = 1 };
+	unsigned int sent, returned;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, &req, 0xfffff - 1);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "oversized parameters must fail");
+	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
 static int test_cmd_set_feature(void)
 {
 	struct cxlmi_cmd_set_feature_req req = {0};
@@ -10845,6 +10945,12 @@ int main(void)
 	RUN_TEST(test_cmd_get_feature_longer_reply);
 	RUN_TEST(test_cmd_get_feature_shorter_reply);
 	RUN_TEST(test_cmd_set_feature);
+
+	TEST_SUITE("Maintenance Commands");
+	RUN_TEST(test_cmd_perform_maintenance);
+	RUN_TEST(test_cmd_perform_maintenance_no_params);
+	RUN_TEST(test_cmd_perform_maintenance_background);
+	RUN_TEST(test_cmd_perform_maintenance_too_large);
 
 	TEST_SUITE("Memory Device Commands");
 	RUN_TEST(test_cmd_memdev_identify);

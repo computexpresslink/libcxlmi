@@ -1,10 +1,10 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 3.2 Specification. Overall the library supports approximately **58%** (95 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 3.2 Specification. Overall the library supports approximately **58%** (96 of 165) across all CCI commands listed in the specification.
 
 ---
 
-## Generic Component Commands (~76% supported)
+## Generic Component Commands (~79% supported)
 
 | Command Set         | Combined Opcode   | Command Name                               |
 | :------------------ | :---------------- | :----------------------------------------- |
@@ -45,7 +45,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                     | ✅ `0501h`        | [Get Feature](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#get-feature-0501h) |
 |                     | ✅ `0502h`        | [Set Feature](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#set-feature-0502h) |
 | **Maintenance** |                   |                                            |
-|                     | `0600h`           | Perform Maintenance                        |
+|                     | ✅ `0600h`        | [Perform Maintenance](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#perform-maintenance-0600h) |
 | **PBR Components** |                   |                                            |
 |                     | `0700h`           | Identify PBR Component                     |
 |                     | `0701h`           | Claim Ownership                            |

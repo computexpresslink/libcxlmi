@@ -1039,6 +1039,43 @@ CXLMI_EXPORT int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
 }
 
+CXLMI_EXPORT int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_perform_maintenance_req *in,
+	size_t params_sz)
+{
+	struct cxlmi_cmd_perform_maintenance_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+
+	if (params_sz > CCI_MAX_PAYLOAD - sizeof(*req_pl)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Perform Maintenance: %zu bytes of parameters do not fit in a request\n",
+			  params_sz);
+		errno = EINVAL;
+		return -1;
+	}
+
+	req_sz = sizeof(*req) + sizeof(*req_pl) + params_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl) + params_sz,
+			MAINTENANCE, PERFORM_MAINTENANCE);
+
+	req_pl = (struct cxlmi_cmd_perform_maintenance_req *)req->payload;
+	req_pl->maint_op_class = in->maint_op_class;
+	req_pl->maint_op_subclass = in->maint_op_subclass;
+	if (params_sz)
+		memcpy(req_pl->params, in->params, params_sz);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_identify_rsp *ret)

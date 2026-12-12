@@ -650,6 +650,7 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_get_supported_features()` - Get supported features
 - `cxlmi_cmd_get_feature()` - Get feature
 - `cxlmi_cmd_set_feature()` - Set feature
+- `cxlmi_cmd_perform_maintenance()` - Perform maintenance
 - `cxlmi_cmd_vendor_specific()` - Vendor-specific command
 
 #### Memory Device Commands

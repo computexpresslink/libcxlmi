@@ -287,6 +287,13 @@ struct cxlmi_cmd_set_feature_req {
 	uint8_t feature_data[];
 } __attribute__((packed));
 
+/* CXL r4.0 Section 8.2.10.7.1: Perform Maintenance (Opcode 0600h) */
+struct cxlmi_cmd_perform_maintenance_req {
+	uint8_t maint_op_class;
+	uint8_t maint_op_subclass;
+	uint8_t params[];
+} __attribute__((packed));
+
 /* CXL r3.1 Section 8.2.9.9.1.1: Identify Memory Device (Opcode 4000h) */
 struct cxlmi_cmd_memdev_identify_rsp {
 	char fw_revision[0x10];
