@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 3.2 Specification. Overall the library supports approximately **59%** (97 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 3.2 Specification. Overall the library supports approximately **59%** (98 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~46% supported)
+## FM-API Commands (~47% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -142,7 +142,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5200h`        | [Get Virtual CXL Switch Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-virtual-cxl-switch-info-5200h) |
 |                                       | ✅ `5201h`        | [Bind vPPB](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#bind-vppb-5201h) |
 |                                       | ✅ `5202h`        | [Unbind vPPB](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#unbind-vppb-5202h) |
-|                                       | `5203h`           | Generate AER Event                       |
+|                                       | ✅ `5203h`        | [Generate AER Event](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#generate-aer-event-5203h) |
 | **MLD Port** |                   |                                            |
 |                                       | ✅ `5300h`        | [Tunnel Management Command](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#tunnel-management-command-5300h) |
 |                                       | ✅ `5301h`        | [Send LD CXL.io Configuration Request](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#send-ld-cxlio-configuration-request-5301h) |

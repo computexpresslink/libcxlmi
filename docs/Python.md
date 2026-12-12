@@ -703,6 +703,7 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_fmapi_get_vcs_info()` - Get Virtual CXL Switch info
 - `cxlmi_cmd_fmapi_bind_vppb()` - Bind virtual PPB
 - `cxlmi_cmd_fmapi_unbind_vppb()` - Unbind virtual PPB
+- `cxlmi_cmd_fmapi_generate_aer_event()` - Generate AER event
 - `cxlmi_cmd_fmapi_send_ld_cxlio_config_request()` - Send LD CXL.io config request
 - `cxlmi_cmd_fmapi_send_ld_cxlio_mem_request()` - Send LD CXL.io mem request
 - `cxlmi_cmd_fmapi_get_ld_info()` - Get Logical Device info

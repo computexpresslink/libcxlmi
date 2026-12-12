@@ -76,7 +76,7 @@ Tests 35 memory device commands including:
 Tests 34 Fabric Manager API commands including:
 
 - **Physical Switch**: identify switch, physical port state/control
-- **Virtual Switch**: get/bind/unbind vPPB
+- **Virtual Switch**: get/bind/unbind vPPB, generate AER event
 - **MLD Port**: tunnel management command, MLD port operations
 - **Multi-headed Device**: get MHD info
 - **Dynamic Capacity**: DCD info, region config, DC operations

@@ -319,6 +319,29 @@ static void test_unbind_vppb(struct cxlmi_endpoint *ep)
 	TEST_PASS("unbind_vppb");
 }
 
+/* A Correctable Receiver Error (bit 0) on the USP of VCS 0 */
+static void test_generate_aer_event(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_generate_aer_event_req req = {0};
+	int rc;
+
+	req.vcs_id = 0;
+	req.vppb_instance = 0;
+	req.aer_error = 0;	/* Severity 0, Correctable Error Status bit 0 */
+
+	rc = cxlmi_cmd_fmapi_generate_aer_event(ep, get_tunnel_info(), &req);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("generate_aer_event", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("generate_aer_event", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("generate_aer_event");
+}
+
 /*
  * MLD Port Commands
  */
@@ -1376,6 +1399,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	/* Virtual Switch Commands */
 	test_bind_vppb(ep);
 	test_unbind_vppb(ep);
+	test_generate_aer_event(ep);
 
 	/* MLD Port Commands */
 	test_send_ld_cxlio_config_request(ep);

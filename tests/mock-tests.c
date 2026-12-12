@@ -1714,6 +1714,44 @@ static int test_cmd_read_cdat_error(void)
 	return 0;
 }
 
+/* Generate AER Event (5203h): the request encoding, Table 7-37 */
+static int test_cmd_fmapi_generate_aer_event(void)
+{
+	struct cxlmi_cmd_fmapi_generate_aer_event_req req = {
+		.vcs_id = 0x01,
+		.vppb_instance = 0x02,
+		.rsvd = { 0xaa, 0xbb },		/* must not be sent */
+		.aer_error = 0x80000005,	/* Uncorrectable, bit 5 */
+	};
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	for (i = 0; i < 0x20; i++)
+		req.aer_header[i] = (uint8_t)(0x10 + i);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x52, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_generate_aer_event(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x52, "command set should be 0x52");
+	ASSERT_EQ(cmd, 0x03, "command should be 0x03");
+	ASSERT_EQ(payload_size, 0x28, "request payload is 28h bytes");
+	ASSERT_EQ(payload[0], 0x01, "Virtual CXL Switch ID mismatch");
+	ASSERT_EQ(payload[1], 0x02, "vPPB Instance mismatch");
+	ASSERT_EQ(payload[2], 0, "reserved");
+	ASSERT_EQ(payload[3], 0, "reserved");
+	ASSERT_EQ(payload[4], 0x05, "AER Error byte 0");
+	ASSERT_EQ(payload[7], 0x80, "AER Error byte 3 (Severity)");
+	ASSERT_EQ(payload[8], 0x10, "AER Header first byte");
+	ASSERT_EQ(payload[0x27], 0x2f, "AER Header last byte");
+	return 0;
+}
+
 static int test_cmd_set_feature(void)
 {
 	struct cxlmi_cmd_set_feature_req req = {0};
@@ -11262,6 +11300,7 @@ int main(void)
 	TEST_SUITE("FM-API Virtual Switch Commands");
 	RUN_TEST(test_cmd_fmapi_bind_vppb);
 	RUN_TEST(test_cmd_fmapi_unbind_vppb);
+	RUN_TEST(test_cmd_fmapi_generate_aer_event);
 
 	TEST_SUITE("FM-API MLD Port Commands");
 	RUN_TEST(test_cmd_fmapi_send_ld_cxlio_config_request);

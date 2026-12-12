@@ -803,6 +803,16 @@ int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_unbind_vppb_req *in);
+/*
+ * Generate AER Event (5203h): aer_error bits 4:0 are the bit position of
+ * the error in the AER Correctable (Severity 0) or Uncorrectable (Severity
+ * 1) Error Status register, bit 31 is the Severity; aer_header is the TLP
+ * header to place in the AER registers, sent as given with no byte
+ * swapping.
+ */
+int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
+			struct cxlmi_tunnel_info *ti,
+			struct cxlmi_cmd_fmapi_generate_aer_event_req *in);
 
 int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,

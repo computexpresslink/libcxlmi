@@ -1,0 +1,3 @@
+[codespell]
+# AER: PCIe Advanced Error Reporting
+ignore-words-list = aer

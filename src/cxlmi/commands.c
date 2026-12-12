@@ -2760,6 +2760,34 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+CXLMI_EXPORT int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
+			    struct cxlmi_tunnel_info *ti,
+			    struct cxlmi_cmd_fmapi_generate_aer_event_req *in)
+{
+	struct cxlmi_cmd_fmapi_generate_aer_event_req *req_pl;
+	struct cxlmi_cci_msg rsp;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x28);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), VIRTUAL_SWITCH,
+			GENERATE_AER_EVENT);
+
+	req_pl = (struct cxlmi_cmd_fmapi_generate_aer_event_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+	req_pl->vppb_instance = in->vppb_instance;
+	req_pl->aer_error = cpu_to_le32(in->aer_error);
+	memcpy(req_pl->aer_header, in->aer_header, sizeof(req_pl->aer_header));
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT
 int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,

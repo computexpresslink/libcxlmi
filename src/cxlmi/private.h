@@ -274,6 +274,7 @@ enum {
 	#define GET_VCS_INFO  0x0
 	#define BIND_VPPB     0x1
 	#define UNBIND_VPPB   0x2
+	#define GENERATE_AER_EVENT 0x3
     MLD_PORT = 0x53,
 	#define TUNNEL_MANAGEMENT_COMMAND     0x0
 	#define SEND_LD_CXLIO_CONFIG_REQ      0x1

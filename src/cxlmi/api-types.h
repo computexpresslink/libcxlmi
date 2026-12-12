@@ -779,6 +779,15 @@ struct cxlmi_cmd_fmapi_unbind_vppb_req {
 	uint8_t option;
 } __attribute__((packed));
 
+/* CXL r4.0 Section 7.6.7.2.4: Generate AER Event (Opcode 5203h) */
+struct cxlmi_cmd_fmapi_generate_aer_event_req {
+	uint8_t vcs_id;
+	uint8_t vppb_instance;
+	uint8_t rsvd[2];
+	uint32_t aer_error;
+	uint8_t aer_header[0x20];
+} __attribute__((packed));
+
 /* CXL r3.2 Section 7.6.7.3.2: Send LD CXL.io Configuration Request (Opcode 5301h) */
 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req {
 	uint8_t ppb_id;
