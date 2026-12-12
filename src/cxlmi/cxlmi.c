@@ -567,7 +567,6 @@ static int build_tunnel_req(struct cxlmi_endpoint *ep, int port_or_ld,
 		.tag = mctp ? mctp->tag++ : tag,
 		.command = TUNNEL_MANAGEMENT_COMMAND,
 		.command_set = MLD_PORT,
-		.vendor_ext_status = 0xabcd,
 	};
 	cci_msg_set_pl_length(req, t_req_sz);
 
@@ -1966,7 +1965,6 @@ void arm_cci_request(struct cxlmi_endpoint *ep, struct cxlmi_cci_msg *req,
 			.tag = mctp->tag++,
 			.command = cmd,
 			.command_set = cmdset,
-			.vendor_ext_status = 0xabcd,
 		};
 
 		if (req_pl_sz)
@@ -1976,7 +1974,6 @@ void arm_cci_request(struct cxlmi_endpoint *ep, struct cxlmi_cci_msg *req,
 		*req = (struct cxlmi_cci_msg) {
 			.command = cmd,
 			.command_set = cmdset,
-			.vendor_ext_status = 0xabcd,
 		};
 
 		if (req_pl_sz)

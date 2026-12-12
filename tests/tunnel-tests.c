@@ -778,6 +778,10 @@ int main(void)
 	test_wrong_tag(&e);
 	env_close(&e);
 
+	check(!fake.bad_header_hits,
+	      "%d requests had a Message Category, Return Code or Vendor Specific Extended Status that must be 0",
+	      fake.bad_header_hits);
+
 	/* the library must have reached the fake through each entry point */
 	check(fake.open_hits && fake.ioctl_hits && fake.socket_hits &&
 	      fake.sendto_hits,

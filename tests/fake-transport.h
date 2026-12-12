@@ -28,6 +28,8 @@ struct fake_cxl {
 	int ioctl_hits;
 	int socket_hits;
 	int sendto_hits;
+	/* requests with a header field set that must be 0 in a request */
+	int bad_header_hits;
 
 	/* script, cleared by fake_reset() */
 	int ioctl_errno;	/* the ioctl fails with this errno */
@@ -49,7 +51,10 @@ struct fake_cxl {
 	struct fake_hop hop[FAKE_MAX_DEPTH];
 	int inner_opcode;
 	int inner_depth;
-	/* a request whose lengths did not add up, e.g. a 5300h Command Size */
+	/*
+	 * a request whose lengths did not add up, e.g. a 5300h Command Size,
+	 * or with a header field set that must be 0 in a request
+	 */
 	int bad_request;
 };
 

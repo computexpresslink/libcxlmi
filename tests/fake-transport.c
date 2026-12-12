@@ -89,12 +89,14 @@ void fake_reset(void)
 {
 	int oh = fake.open_hits, ih = fake.ioctl_hits;
 	int sh = fake.socket_hits, th = fake.sendto_hits;
+	int bh = fake.bad_header_hits;
 
 	memset(&fake, 0, sizeof(fake));
 	fake.open_hits = oh;
 	fake.ioctl_hits = ih;
 	fake.socket_hits = sh;
 	fake.sendto_hits = th;
+	fake.bad_header_hits = bh;
 	fake.inner_opcode = -1;
 	fake.inner_depth = -1;
 	fake.reply_len = -1;
@@ -169,6 +171,16 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		fake.bad_request++;
 		rc = CXLMI_RET_PAYLOADLEN;
 		goto out;
+	}
+
+	/*
+	 * Table 7-16: Message Category "0h = Request"; Return Code and
+	 * Vendor Specific Extended Status "Must be 0 for Request messages."
+	 * Counted, and otherwise answered as usual.
+	 */
+	if ((req[0] & 0xf) != 0 || get16(req + 8) || get16(req + 10)) {
+		fake.bad_request++;
+		fake.bad_header_hits++;
 	}
 
 	if (req[4] == 0x53 && req[3] == 0x00 && depth < FAKE_MAX_DEPTH - 1) {
