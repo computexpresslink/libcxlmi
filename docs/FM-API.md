@@ -437,7 +437,7 @@ DEFINE_CXLMI_TUNNEL_SWITCH(name, port)
  * Tunneling Commands to an LD in an MLD through a CXL Switch.
  *
  * @name: tunnel variable name
- * @port: switch downstream port number (outter tunnel)
+ * @port: switch downstream port number (outer tunnel)
  * @ld: Logical Device (LD) id within an MLD (inner tunnel)
  */
 DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)
@@ -448,6 +448,21 @@ DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)
  * @name: tunnel variable name
  */
 DEFINE_CXLMI_TUNNEL_MHD(name)
+
+/**
+ * Inline tunnel specifiers for use directly in function calls.
+ *
+ * Usage:
+ *   cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &rsp);
+ *   cxlmi_cmd_memdev_identify(ep, CXLMI_TUNNEL_MLD(ld), &rsp);
+ *   cxlmi_cmd_fmapi_get_ld_info(ep, CXLMI_TUNNEL_SWITCH(port), &rsp);
+ *   cxlmi_cmd_memdev_identify(ep, CXLMI_TUNNEL_SWITCH_MLD(port, ld), &rsp);
+ */
+CXLMI_NO_TUNNEL
+CXLMI_TUNNEL_MLD(ld)
+CXLMI_TUNNEL_SWITCH(port)
+CXLMI_TUNNEL_SWITCH_MLD(port, ld)
+CXLMI_TUNNEL_MHD
    ```
 
 ## Send LD CXL.io Configuration Request (5301h)
@@ -882,7 +897,7 @@ Command name:
 int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_fmapi_get_head_info_req *in,
-				  struct cxlmi_cmd_fmapi_get_head_info_rsp *ret)
+				  struct cxlmi_cmd_fmapi_get_head_info_rsp *ret);
   ```
 
 # DCD Management (56h)

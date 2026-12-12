@@ -25,6 +25,7 @@ command set, as per the latest specification.
    * [Set Timestamp (Opcode 0301h)](#set-timestamp-opcode-0301h)
 * [Logs (04h)](#logs-04h)
    * [Get Supported Logs (0400h)](#get-supported-logs-0400h)
+   * [Get Log (0401h)](#get-log-0401h)
    * [Get Log Capabilities (0402h)](#get-log-capabilities-0402h)
    * [Clear Log (0403h)](#clear-log-0403h)
    * [Populate Log (0404h)](#populate-log-0404h)
@@ -66,7 +67,7 @@ struct cxlmi_cmd_identify_rsp {
 Command name:
 
    ```C
-int cxlmi_cmd_identify(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti, struct cxlmi_cmd_identify_rsp *ret)
+int cxlmi_cmd_identify(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti, struct cxlmi_cmd_identify_rsp *ret);
    ```
 
 ## Background Operation Status (0002h)
@@ -242,7 +243,9 @@ struct cxlmi_cmd_get_event_interrupt_policy_rsp {
 	uint8_t warning_settings;
 	uint8_t failure_settings;
 	uint8_t fatal_settings;
+#ifndef SUPPORT_CXL_2_0
 	uint8_t dcd_settings;
+#endif
 };
    ```
 
@@ -264,7 +267,9 @@ struct cxlmi_cmd_set_event_interrupt_policy_req {
 	uint8_t warning_settings;
 	uint8_t failure_settings;
 	uint8_t fatal_settings;
+#ifndef SUPPORT_CXL_2_0
 	uint8_t dcd_settings;
+#endif
 };
    ```
 
@@ -354,7 +359,7 @@ Command Name:
    ```C
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
-			  struct cxlmi_cmd_get_fw_info_rsp *ret);
+			  struct cxlmi_cmd_get_fw_info_rsp *out);
    ```
 
 ## Transfer FW (0201h)
@@ -480,6 +485,25 @@ int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
    ```
 
 ## Get Log (0401h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_get_log_req {
+	uint8_t uuid[0x10];
+	uint32_t offset;
+	uint32_t length;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_get_log_cel_rsp {
+	uint16_t opcode;
+	uint16_t command_effect;
+};
+   ```
 
 General command name:
 

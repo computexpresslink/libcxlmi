@@ -73,7 +73,9 @@ struct cxlmi_cmd_memdev_identify_rsp {
 	uint16_t inject_poison_limit;
 	uint8_t poison_caps;
 	uint8_t qos_telemetry_caps;
+#ifndef SUPPORT_CXL_2_0
 	uint16_t dc_event_log_size;
+#endif
 };
    ```
 
