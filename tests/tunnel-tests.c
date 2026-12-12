@@ -265,6 +265,28 @@ static void test_transport_errno(struct env *e)
 }
 
 /*
+ * sendto() takes only part of the request: nothing was sent, as far as
+ * the caller can tell, and errno must say so.
+ */
+static void test_short_send(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err;
+	size_t i;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		fake_reset();
+		fake.sendto_short = 5;
+		rc = identify(e->ep[T_MCTP], &ti, &id, &err);
+		check(rc == -1 && err == EIO,
+		      "mctp %s, sendto() sends 5 bytes: rc=%d errno=%d",
+		      tunnels[i].name, rc, err);
+	}
+}
+
+/*
  * A reply with another tag at any level the library parses is malformed
  * (Table 7-16: "Response messages shall use the tag number from the
  * corresponding Request message"). The kernel builds and checks the
@@ -752,6 +774,7 @@ int main(void)
 	test_variable_length(&e);
 	test_tunnel_success(&e);
 	test_transport_errno(&e);
+	test_short_send(&e);
 	test_wrong_tag(&e);
 	test_response_length(&e, T_MCTP);
 	test_response_length(&e, T_IOCTL);
@@ -775,6 +798,7 @@ int main(void)
 
 	env_open(&e, full_log(), 9);
 	test_transport_errno(&e);
+	test_short_send(&e);
 	test_wrong_tag(&e);
 	env_close(&e);
 

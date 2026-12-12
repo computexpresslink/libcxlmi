@@ -625,6 +625,8 @@ static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
 		     (struct sockaddr *)&mctp->fmapi_addr,
 		     sizeof(mctp->fmapi_addr));
 	if (len != t_req_msg_sz) {
+		if (len >= 0)	/* sent in part: no errno from sendto() */
+			errno = EIO;
 		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request\n");
 		rc = -1;
 		goto free_rsp;
@@ -755,6 +757,8 @@ static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
 		     (struct sockaddr *)&mctp->fmapi_addr,
 		     sizeof(mctp->fmapi_addr));
 	if (len != outer_req_sz) {
+		if (len >= 0)	/* sent in part: no errno from sendto() */
+			errno = EIO;
 		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request\n");
 		rc = -1;
 		goto free_outer_rsp;

@@ -34,6 +34,8 @@ struct fake_cxl {
 	/* script, cleared by fake_reset() */
 	int ioctl_errno;	/* the ioctl fails with this errno */
 	int sendto_errno;	/* sendto() on a fake MCTP socket fails */
+	/* if > 0, sendto() sends only this many bytes, and gets no reply */
+	size_t sendto_short;
 	/* the 5300h at this depth fails with this return code, no payload */
 	uint16_t rc_at_depth[FAKE_MAX_DEPTH];
 	/* added to the Response Length of the 5300h at this depth */

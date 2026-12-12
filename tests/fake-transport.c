@@ -285,6 +285,8 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len)
 		errno = EMSGSIZE;
 		return -1;
 	}
+	if (fake.sendto_short && fake.sendto_short < len)
+		return fake.sendto_short;
 	memcpy(reqbuf, buf, len);
 	fake.top_opcode = len > 4 ? reqbuf[4] << 8 | reqbuf[3] : 0;
 	n = respond(reqbuf, len, rspbuf, 0);
