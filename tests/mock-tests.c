@@ -5362,10 +5362,13 @@ static int test_payload_media_operations_sanitize_max_ranges(void)
 
 	req = sanitize_req_alloc(SANITIZE_MAX_RANGES);
 	payload = malloc(payload_size);
-	ASSERT_TRUE(req && payload, "alloc failed");
+	if (!req || !payload || setup()) {
+		free(req);
+		free(payload);
+		ASSERT_TRUE(0, "alloc or setup failed");
+	}
 	req->dpa_range_list[SANITIZE_MAX_RANGES - 1].starting_dpa = 0x1234000;
 
-	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
 	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
@@ -5394,7 +5397,10 @@ static int test_payload_media_operations_sanitize_too_many_ranges(void)
 	req = sanitize_req_alloc(SANITIZE_MAX_RANGES + 1);
 	ASSERT_TRUE(req, "alloc failed");
 
-	ASSERT_EQ(setup(), 0, "setup failed");
+	if (setup()) {
+		free(req);
+		ASSERT_TRUE(0, "setup failed");
+	}
 	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
 	errno = 0;
 	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
@@ -5422,7 +5428,10 @@ static int test_payload_media_operations_sanitize_wrapping_count(void)
 	ASSERT_TRUE(req, "alloc failed");
 	req->dpa_range_count = 0x10000000;
 
-	ASSERT_EQ(setup(), 0, "setup failed");
+	if (setup()) {
+		free(req);
+		ASSERT_TRUE(0, "setup failed");
+	}
 	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
 	errno = 0;
 	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
