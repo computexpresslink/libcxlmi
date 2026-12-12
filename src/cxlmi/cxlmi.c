@@ -958,6 +958,7 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (len < len_min) {
 		cxlmi_msg(ep->ctx, LOG_ERR, "IOCTL output too small %d < %zu\n",
 			  len, len_min);
+		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
@@ -970,6 +971,7 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (tunnel_len != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length not consistent with ioctl data returned\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
@@ -1099,6 +1101,7 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (len < len_min) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		       "IOCTL output too small %d < %zu\n", len, len_min);
+		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
@@ -1112,6 +1115,7 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (outer_tunnel_len != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length not consistent with ioctl data returned\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
 	}
@@ -1141,6 +1145,7 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (le16_to_cpu(inner_t_rsp->length) != len) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 		  "Tunnel length not consistent with ioctl data returned\n");
+		errno = EPROTO;
 		rc = -1;
 		goto free_tunnel_rsp;
 	}

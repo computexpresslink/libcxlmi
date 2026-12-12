@@ -253,7 +253,10 @@ Over MCTP, a command that gets no reply within the endpoint's timeout returns
 `-1` with `errno` set to `ETIMEDOUT`, and one whose reply fails the library's
 checks (it is not a response, has another tag or command, or its length does
 not match the command's or its own payload length field) returns `-1` with
-`errno` set to `EPROTO`. A command that is refused before anything is sent
+`errno` set to `EPROTO`. So does a command tunnelled over the Linux mailbox
+ioctl whose reply fails those checks, or the check of a Tunnel Management
+Command's Response Length against the reply it carries. A command that is
+refused before anything is sent
 returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
 has a `level` other than 0, 1 or 2, or to `EOPNOTSUPP` if the endpoint does
 not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`) and the command is

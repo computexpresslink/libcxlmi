@@ -312,6 +312,28 @@ static void test_response_length(struct env *e, int t)
 	}
 }
 
+/* a reply cut short, inside the headers */
+static void test_truncated(struct env *e, int t)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err;
+	size_t i;
+	long cut;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		for (cut = 2; cut <= 15; cut += 13) {
+			fake_reset();
+			fake.reply_len = cut;
+			rc = identify(e->ep[t], &ti, &id, &err);
+			check(rc == -1 && err == EPROTO,
+			      "%s %s, reply cut to %ld bytes: rc=%d errno=%d",
+			      tname[t], tunnels[i].name, cut, rc, err);
+		}
+	}
+}
+
 /* a successful Identify with a payload shorter than its 18 bytes */
 static void test_short_payload(struct env *e, int t)
 {
@@ -501,7 +523,11 @@ int main(void)
 	test_transport_errno(&e);
 	test_wrong_tag(&e);
 	test_response_length(&e, T_MCTP);
+	test_response_length(&e, T_IOCTL);
 	test_short_payload(&e, T_MCTP);
+	test_short_payload(&e, T_IOCTL);
+	test_truncated(&e, T_MCTP);
+	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);
 	test_tunnel_error(&e, T_MCTP, 0);
 	test_tunnel_error(&e, T_MCTP, 1);
