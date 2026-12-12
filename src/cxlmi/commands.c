@@ -15,7 +15,12 @@
 
 #define CXL_CAPACITY_MULTIPLIER   (256 * 1024 * 1024)
 
-/* The payload length of a CCI message is a 20-bit field */
+/*
+ * The largest payload the library sends or asks for: just under 1 MiB, the
+ * largest mailbox payload (the kernel caps it there too). The CCI message's
+ * Message Payload Length is a 21-bit field (CXL r4.0 Table 7-16), so this
+ * is not the field's limit.
+ */
 #define CCI_MAX_PAYLOAD 0xfffff
 
 CXLMI_EXPORT int cxlmi_cmd_identify(struct cxlmi_endpoint *ep,
