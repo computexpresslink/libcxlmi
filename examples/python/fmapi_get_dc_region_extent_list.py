@@ -15,46 +15,38 @@ import ctypes
 from cxlmi import *
 
 def send_fmapi_commands(ep):
-    try:
-        # Create the request and response structures
-        req = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_req()
+    rsp_t = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp
+    # the extents[] element is an anonymous struct; take its type from the field
+    ext_t = type(rsp_t().extents)._type_
 
-        # Set request parameters
-        req.host_id = 0
-        req.extent_count = 5
-        req.start_ext_index = 0
+    req = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_req()
+    req.host_id = 0
+    req.extent_count = 5
+    req.start_ext_index = 0
 
-        # Allocate one contiguous buffer: header + N extents
-        total_size = ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) + \
-                    req.extent_count * ctypes.sizeof(struct_cxlmi_fmapi_dc_extent)
-        buf = ctypes.create_string_buffer(total_size)
+    # One contiguous buffer: header + N extents
+    buf = ctypes.create_string_buffer(ctypes.sizeof(rsp_t) +
+                                      req.extent_count * ctypes.sizeof(ext_t))
+    rsp = rsp_t.from_buffer(buf)
+    rsp_extents = (ext_t * req.extent_count).from_buffer(buf, ctypes.sizeof(rsp_t))
 
-        # Create typed views into the buffer
-        rsp = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp.from_buffer(buf)
-        extents = struct_cxlmi_fmapi_dc_extent * req.extent_count
-        rsp_extents = extents.from_buffer(buf, ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp))
+    ret = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, None, req, rsp)
+    if ret != 0:
+        print(f"Bad rc {ret}")
+        return ret
 
-        ret = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, None, req, rsp)
+    print(f"Total Extents: {rsp.total_extents}")
+    print(f"Extents Returned: {rsp.extents_returned}")
+    print(f"Extent Starting Index: {rsp.start_ext_index}")
 
-        if ret != 0:
-            print(f"Bad rc {ret}")
-            return ret
+    for i in range(rsp.extents_returned):
+        ext = rsp_extents[i]
+        print(f"Extent {i}:")
+        print(f"  Start DPA: {hex(ext.start_dpa)}")
+        print(f"  Length: {hex(ext.len)}")
 
-        print(f"Total Extents: {rsp.total_extents}")
-        print(f"Extents Returned: {rsp.extents_returned}")
-        print(f"Extent Starting Index: {rsp.start_ext_index}")
-
-        # Access extents directly from the response structure
-        for i in range(rsp.extents_returned):
-            ext = rsp_extents[i]
-            print(f"Extent {i}:")
-            print(f"  Start DPA: {hex(ext.start_dpa)}")
-            print(f"  Length: {hex(ext.len)}")
-
-        print("Done")
-
-    finally:
-        return 0
+    print("Done")
+    return 0
 
 def for_each_endpoint_safe(ctx):
     """Generator to safely iterate over endpoints"""
@@ -85,13 +77,16 @@ def main():
             print("no endpoints found")
         else:
             print(f"found {num_ep} endpoint(s)")
+            rc = 0
             try:
                 # Open MCTP EP
                 for ep in for_each_endpoint_safe(ctx):
-                    send_fmapi_commands(ep)
+                    if send_fmapi_commands(ep):
+                        rc = 1
                     cxlmi_close(ep)
             finally:
                 cxlmi_free_ctx(ctx)
+            return rc
     elif len(sys.argv) == 3:
         nid = int(sys.argv[1])
         eid = int(sys.argv[2])
@@ -102,10 +97,11 @@ def main():
             if not ep:
                 print(f"Failed to open MCTP ep: {nid}:{eid}")
                 return 1
-            send_fmapi_commands(ep)
+            rc = 1 if send_fmapi_commands(ep) else 0
             cxlmi_close(ep)
         finally:
             cxlmi_free_ctx(ctx)
+        return rc
     else:
         print(f"Usage: {sys.argv[0]} <nid> <eid>")
         print(f"Example: {sys.argv[0]} 12 8")
