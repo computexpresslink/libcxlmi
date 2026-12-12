@@ -736,6 +736,13 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_fmapi_configure_pid_assignment()` - Configure PID assignment
 - `cxlmi_cmd_fmapi_get_pid_binding()` - Get PID binding
 - `cxlmi_cmd_fmapi_configure_pid_binding()` - Configure PID binding
+- `cxlmi_cmd_fmapi_get_table_descriptors()` - Get table descriptors
+- `cxlmi_cmd_fmapi_get_drt()` - Get DRT
+- `cxlmi_cmd_fmapi_set_drt()` - Set DRT
+- `cxlmi_cmd_fmapi_get_rgt()` - Get RGT
+- `cxlmi_cmd_fmapi_set_rgt()` - Set RGT
+- `cxlmi_cmd_fmapi_get_ldst_idt_caps()` - Get LDST/IDT capabilities
+- `cxlmi_cmd_fmapi_set_ldst_idt_config()` - Set LDST/IDT configuration
 
 ## Compatibility
 

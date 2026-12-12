@@ -1363,6 +1363,206 @@ static void test_get_pid_binding(struct cxlmi_endpoint *ep)
 	}
 }
 
+/* Descriptors asked for per Get Table Descriptors: the test lists them all */
+#define TABLE_DESCS_PER_CALL 16
+
+static void test_get_table_descriptors(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *rsp;
+	unsigned int listed = 0;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     TABLE_DESCS_PER_CALL * sizeof(rsp->table_descriptors_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_table_descriptors", "allocation failed");
+		return;
+	}
+
+	/* the response carries no total: list until a short page */
+	do {
+		req.start_index = listed;
+		req.num_descriptors = TABLE_DESCS_PER_CALL;
+		rc = cxlmi_cmd_fmapi_get_table_descriptors(ep, get_tunnel_info(),
+							   &req, rsp);
+		if (is_unsupported(rc)) {
+			TEST_SKIP("get_table_descriptors", "not supported");
+			goto out;
+		}
+		/* a Start Index past the last descriptor */
+		if (rc == CXLMI_RET_INPUT && listed)
+			break;
+		if (rc) {
+			TEST_FAIL("get_table_descriptors", rc_str(rc));
+			goto out;
+		}
+
+		if (verbose) {
+			for (int i = 0; i < rsp->num_descriptors; i++) {
+				struct cxlmi_cmd_fmapi_table_descriptor *d =
+					&rsp->table_descriptors_list[i];
+
+				printf("             [%u] %s %u, active ports:",
+				       listed + i,
+				       d->table_type == 0 ? "DRT" :
+				       d->table_type == 1 ? "RGT" : "reserved",
+				       d->table_index);
+				for (int p = 0; p < 0x20 * 8; p++)
+					if (d->active_port_mask[p / 8] & (1 << (p % 8)))
+						printf(" %d", p);
+				printf("\n");
+			}
+		}
+		listed += rsp->num_descriptors;
+	} while (rsp->num_descriptors == TABLE_DESCS_PER_CALL &&
+		 listed < 0x10000);
+
+	TEST_PASS("get_table_descriptors");
+out:
+	free(rsp);
+}
+
+/* DRT and RGT entries read from the start of table 0 */
+#define ROUTING_ENTRIES_PER_CALL 16
+
+static void test_get_drt(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	struct cxlmi_cmd_fmapi_get_drt_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     ROUTING_ENTRIES_PER_CALL * sizeof(rsp->drt_entry_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_drt", "allocation failed");
+		return;
+	}
+
+	req.drt_index = 0;
+	req.num_entries = ROUTING_ENTRIES_PER_CALL;
+	req.start_entry = 0;
+
+	rc = cxlmi_cmd_fmapi_get_drt(ep, get_tunnel_info(), &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_drt", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_drt", "DRT 0 cannot be read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_drt", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_drt");
+	if (verbose) {
+		printf("           drt_index: %u, rgt_index: %u, start_entry: %u\n",
+		       rsp->drt_index, rsp->rgt_index, rsp->start_entry);
+		for (int i = 0; i < rsp->num_entries; i++)
+			printf("             [%u] type: %u, target: %u\n",
+			       rsp->start_entry + i,
+			       rsp->drt_entry_list[i].entry_type,
+			       rsp->drt_entry_list[i].routing_target);
+	}
+out:
+	free(rsp);
+}
+
+static void test_get_rgt(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     ROUTING_ENTRIES_PER_CALL * sizeof(rsp->rgt_entry_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_rgt", "allocation failed");
+		return;
+	}
+
+	req.rgt_index = 0;
+	req.num_entries = ROUTING_ENTRIES_PER_CALL;
+	req.start_entry = 0;
+
+	rc = cxlmi_cmd_fmapi_get_rgt(ep, get_tunnel_info(), &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_rgt", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_rgt", "RGT 0 cannot be read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_rgt", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_rgt");
+	if (verbose) {
+		printf("           rgt_index: %u, start_entry: %u\n",
+		       rsp->rgt_index, rsp->start_entry);
+		for (int i = 0; i < rsp->num_entries; i++) {
+			struct cxlmi_cmd_fmapi_rgt_entry *e = &rsp->rgt_entry_list[i];
+
+			printf("             [%u] ports: %u %u %u %u %u %u %u %u, valid: %u, primary: %u, mode: %u, mix: %u\n",
+			       rsp->start_entry + i,
+			       e->egress_port[0], e->egress_port[1],
+			       e->egress_port[2], e->egress_port[3],
+			       e->egress_port[4], e->egress_port[5],
+			       e->egress_port[6], e->egress_port[7],
+			       e->highest_entry & 0x7,
+			       (e->highest_entry >> 3) & 0x7,
+			       e->dynamic_routing & 0x7,
+			       (e->dynamic_routing >> 3) & 0x7);
+		}
+	}
+out:
+	free(rsp);
+}
+
+static void test_get_ldst_idt_caps(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp rsp = {0};
+	int rc;
+
+	/* the USP */
+	req.vppb_instance = 0;
+
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_caps(ep, get_tunnel_info(), &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_ldst_idt_caps", "not supported");
+		return;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_ldst_idt_caps", "vPPB 0 cannot be queried");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_ldst_idt_caps", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_ldst_idt_caps");
+	if (verbose) {
+		printf("           vppb_instance: %u\n", rsp.vppb_instance);
+		printf("           num_segments: %u\n", rsp.num_segments);
+		printf("           ldst_segment_size: %u\n", rsp.ldst_segment_size);
+		printf("           num_idt: %u\n", rsp.num_idt);
+		printf("           num_cid_rerouters: %u\n", rsp.num_cid_rerouters);
+		printf("           local_pid: 0x%03x\n", rsp.local_pid);
+		printf("           fabric_base: 0x%llx\n",
+		       (unsigned long long)rsp.fabric_base);
+		printf("           fabric_limit: 0x%llx\n",
+		       (unsigned long long)rsp.fabric_limit);
+	}
+}
+
 /*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
@@ -1649,6 +1849,10 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_pbr_link_partner_info(ep);
 	test_get_pid_target_list(ep);
 	test_get_pid_binding(ep);
+	test_get_table_descriptors(ep);
+	test_get_drt(ep);
+	test_get_rgt(ep);
+	test_get_ldst_idt_caps(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

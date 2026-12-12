@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **65%** (107 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **69%** (114 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~57% supported)
+## FM-API Commands (~66% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -179,13 +179,13 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5704h`        | [Configure PID Assignment](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-pid-assignment-5704h) |
 |                                       | ✅ `5705h`        | [Get PID Binding](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-binding-5705h) |
 |                                       | ✅ `5706h`        | [Configure PID Binding](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-pid-binding-5706h) |
-|                                       | `5707h`           | Get Table Descriptors                    |
-|                                       | `5708h`           | Get DRT                                  |
-|                                       | `5709h`           | Set DRT                                  |
-|                                       | `570Ah`           | Get RGT                                  |
-|                                       | `570Bh`           | Set RGT                                  |
-|                                       | `570Ch`           | Get LDST/IDT Capabilities                |
-|                                       | `570Dh`           | Set LDST/IDT Configuration               |
+|                                       | ✅ `5707h`        | [Get Table Descriptors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-table-descriptors-5707h) |
+|                                       | ✅ `5708h`        | [Get DRT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-drt-5708h) |
+|                                       | ✅ `5709h`        | [Set DRT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-drt-5709h) |
+|                                       | ✅ `570Ah`        | [Get RGT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-rgt-570ah) |
+|                                       | ✅ `570Bh`        | [Set RGT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-rgt-570bh) |
+|                                       | ✅ `570Ch`        | [Get LDST/IDT Capabilities](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldstidt-capabilities-570ch) |
+|                                       | ✅ `570Dh`        | [Set LDST/IDT Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-ldstidt-configuration-570dh) |
 |                                       | `570Eh`           | Get LDST Segment Entries                 |
 |                                       | `570Fh`           | Set LDST Segment Entries                 |
 |                                       | `5710h`           | Get LDST IDT DPID Entries                |

@@ -313,6 +313,13 @@ enum {
 	#define CONFIGURE_PID_ASSIGNMENT    0x4
 	#define GET_PID_BINDING             0x5
 	#define CONFIGURE_PID_BINDING       0x6
+	#define GET_TABLE_DESCRIPTORS       0x7
+	#define GET_DRT                     0x8
+	#define SET_DRT                     0x9
+	#define GET_RGT                     0xa
+	#define SET_RGT                     0xb
+	#define GET_LDST_IDT_CAPS           0xc
+	#define SET_LDST_IDT_CONFIG         0xd
 };
 
 struct cxlmi_ctx {

@@ -4443,6 +4443,428 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+/* CXL r4.0 Tables 7-130 and 7-133: Table Type and Entry Type are bits 1:0 */
+#define CXLMI_TABLE_TYPE_MASK		0x03
+#define CXLMI_DRT_ENTRY_TYPE_MASK	0x03
+#define CXLMI_DRT_ENTRY_TYPE_RSVD	0x03
+/*
+ * CXL r4.0 Table 7-137: bytes 8h and 9h each carry two 3-bit fields in
+ * bits 5:0
+ */
+#define CXLMI_RGT_ENTRY_FIELDS_MASK	0x3f
+/* CXL r4.0 Tables 7-140 and 7-141: LDST Segment Size is bits 2:0 */
+#define CXLMI_LDST_SEG_SIZE_MASK	0x07
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req *in,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *rsp_pl;
+	struct cxlmi_cmd_fmapi_table_descriptor *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, count, num_descriptors;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 0x27);
+
+	/* 0xffff descriptors do not fit in a message: ask for no more than do */
+	count = in->num_descriptors;
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = cci_rsp_size(sizeof(*rsp_pl), sizeof(rsp_pl->table_descriptors_list[0]),
+			      &count);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_TABLE_DESCRIPTORS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_table_descriptors_req *)req->payload;
+	req_pl->start_index = cpu_to_le16(in->start_index);
+	req_pl->num_descriptors = cpu_to_le16(count);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_descriptors = le16_to_cpu(rsp_pl->num_descriptors);
+
+	/* neither the response nor the caller has room for more */
+	if (num_descriptors > count) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u descriptors returned, %u requested\n",
+			  num_descriptors, count);
+		ret->num_descriptors = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(*src) < num_descriptors) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u descriptors reported in a %zu byte reply\n",
+			  num_descriptors, pl_len);
+		ret->num_descriptors = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	ret->start_index = le16_to_cpu(rsp_pl->start_index);
+	ret->num_descriptors = num_descriptors;
+	for (i = 0; i < num_descriptors; i++) {
+		src = &rsp_pl->table_descriptors_list[i];
+		dst = &ret->table_descriptors_list[i];
+
+		dst->table_type = src->table_type & CXLMI_TABLE_TYPE_MASK;
+		dst->table_index = le16_to_cpu(src->table_index);
+		memcpy(dst->active_port_mask, src->active_port_mask,
+		       sizeof(dst->active_port_mask));
+		memset(dst->rsvd, 0, sizeof(dst->rsvd));
+	}
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_drt_req *in,
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_drt_rsp *rsp_pl;
+	struct cxlmi_cmd_fmapi_drt_entry *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, count, num_entries;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 2);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_DRT);
+	req_pl = (struct cxlmi_cmd_fmapi_get_drt_req *)req->payload;
+	req_pl->drt_index = in->drt_index;
+	req_pl->num_entries = cpu_to_le16(in->num_entries);
+	req_pl->start_entry = cpu_to_le16(in->start_entry);
+
+	count = in->num_entries;
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = cci_rsp_size(sizeof(*rsp_pl), sizeof(rsp_pl->drt_entry_list[0]),
+			      &count);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_drt_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_entries = le16_to_cpu(rsp_pl->num_entries);
+
+	/* neither the response nor the caller has room for more */
+	if (num_entries > count) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "%u DRT entries returned, %u requested\n",
+			  num_entries, count);
+		ret->num_entries = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(*src) < num_entries) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u DRT entries reported in a %zu byte reply\n",
+			  num_entries, pl_len);
+		ret->num_entries = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	ret->drt_index = rsp_pl->drt_index;
+	ret->rsvd = 0;
+	ret->num_entries = num_entries;
+	ret->start_entry = le16_to_cpu(rsp_pl->start_entry);
+	ret->rgt_index = rsp_pl->rgt_index;
+	ret->rsvd2 = 0;
+	for (i = 0; i < num_entries; i++) {
+		src = &rsp_pl->drt_entry_list[i];
+		dst = &ret->drt_entry_list[i];
+
+		dst->entry_type = src->entry_type & CXLMI_DRT_ENTRY_TYPE_MASK;
+		dst->routing_target = src->routing_target;
+	}
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_drt_req *in)
+{
+	struct cxlmi_cmd_fmapi_set_drt_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, list_sz;
+	uint8_t entry_type;
+	uint32_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(in->drt_entry_list[0]) != 2);
+	/* a 16-bit Number of Entries always fits under CCI_MAX_PAYLOAD */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->drt_entry_list[0]) >
+			   CCI_MAX_PAYLOAD);
+
+	for (i = 0; i < in->num_entries; i++) {
+		entry_type = in->drt_entry_list[i].entry_type &
+			     CXLMI_DRT_ENTRY_TYPE_MASK;
+		if (entry_type == CXLMI_DRT_ENTRY_TYPE_RSVD) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Set DRT: entry %u Entry Type %xh is reserved\n",
+				  i, entry_type);
+			errno = EINVAL;
+			return -1;
+		}
+	}
+
+	list_sz = (size_t)in->num_entries * sizeof(in->drt_entry_list[0]);
+	req_sz = sizeof(*req) + sizeof(*req_pl) + list_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl) + list_sz, PBR_SWITCH, SET_DRT);
+	req_pl = (struct cxlmi_cmd_fmapi_set_drt_req *)req->payload;
+	req_pl->drt_index = in->drt_index;
+	req_pl->num_entries = cpu_to_le16(in->num_entries);
+	req_pl->start_entry = cpu_to_le16(in->start_entry);
+	for (i = 0; i < in->num_entries; i++) {
+		req_pl->drt_entry_list[i].entry_type =
+			in->drt_entry_list[i].entry_type & CXLMI_DRT_ENTRY_TYPE_MASK;
+		req_pl->drt_entry_list[i].routing_target =
+			in->drt_entry_list[i].routing_target;
+	}
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_rgt_req *in,
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *rsp_pl;
+	struct cxlmi_cmd_fmapi_rgt_entry *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, count, num_entries;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 0x0c);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_RGT);
+	req_pl = (struct cxlmi_cmd_fmapi_get_rgt_req *)req->payload;
+	req_pl->rgt_index = in->rgt_index;
+	req_pl->num_entries = cpu_to_le16(in->num_entries);
+	req_pl->start_entry = cpu_to_le16(in->start_entry);
+
+	count = in->num_entries;
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = cci_rsp_size(sizeof(*rsp_pl), sizeof(rsp_pl->rgt_entry_list[0]),
+			      &count);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_rgt_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_entries = le16_to_cpu(rsp_pl->num_entries);
+
+	/* neither the response nor the caller has room for more */
+	if (num_entries > count) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "%u RGT entries returned, %u requested\n",
+			  num_entries, count);
+		ret->num_entries = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(*src) < num_entries) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u RGT entries reported in a %zu byte reply\n",
+			  num_entries, pl_len);
+		ret->num_entries = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	ret->rgt_index = rsp_pl->rgt_index;
+	ret->rsvd = 0;
+	ret->num_entries = num_entries;
+	ret->start_entry = le16_to_cpu(rsp_pl->start_entry);
+	for (i = 0; i < num_entries; i++) {
+		src = &rsp_pl->rgt_entry_list[i];
+		dst = &ret->rgt_entry_list[i];
+
+		memcpy(dst->egress_port, src->egress_port, sizeof(dst->egress_port));
+		dst->highest_entry = src->highest_entry & CXLMI_RGT_ENTRY_FIELDS_MASK;
+		dst->dynamic_routing = src->dynamic_routing &
+				       CXLMI_RGT_ENTRY_FIELDS_MASK;
+		memset(dst->rsvd, 0, sizeof(dst->rsvd));
+	}
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_rgt_req *in)
+{
+	struct cxlmi_cmd_fmapi_set_rgt_req *req_pl;
+	struct cxlmi_cmd_fmapi_rgt_entry *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, list_sz;
+	uint32_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(in->rgt_entry_list[0]) != 0x0c);
+	/* a 16-bit Number of Entries always fits under CCI_MAX_PAYLOAD */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->rgt_entry_list[0]) >
+			   CCI_MAX_PAYLOAD);
+
+	list_sz = (size_t)in->num_entries * sizeof(in->rgt_entry_list[0]);
+	req_sz = sizeof(*req) + sizeof(*req_pl) + list_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl) + list_sz, PBR_SWITCH, SET_RGT);
+	req_pl = (struct cxlmi_cmd_fmapi_set_rgt_req *)req->payload;
+	req_pl->rgt_index = in->rgt_index;
+	req_pl->num_entries = cpu_to_le16(in->num_entries);
+	req_pl->start_entry = cpu_to_le16(in->start_entry);
+	for (i = 0; i < in->num_entries; i++) {
+		src = &in->rgt_entry_list[i];
+		dst = &req_pl->rgt_entry_list[i];
+
+		memcpy(dst->egress_port, src->egress_port, sizeof(dst->egress_port));
+		dst->highest_entry = src->highest_entry & CXLMI_RGT_ENTRY_FIELDS_MASK;
+		/* the reserved Dynamic Routing Modes are left to the switch */
+		dst->dynamic_routing = src->dynamic_routing &
+				       CXLMI_RGT_ENTRY_FIELDS_MASK;
+	}
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x1a);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_LDST_IDT_CAPS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *)req->payload;
+	req_pl->vppb_instance = in->vppb_instance;
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *)rsp->payload;
+	ret->vppb_instance = rsp_pl->vppb_instance;
+	ret->num_segments = le16_to_cpu(rsp_pl->num_segments);
+	ret->ldst_segment_size = rsp_pl->ldst_segment_size & CXLMI_LDST_SEG_SIZE_MASK;
+	ret->num_idt = le16_to_cpu(rsp_pl->num_idt);
+	ret->num_cid_rerouters = le16_to_cpu(rsp_pl->num_cid_rerouters);
+	ret->local_pid = le16_to_cpu(rsp_pl->local_pid) & CXLMI_PBR_PID_MASK;
+	ret->fabric_base = le64_to_cpu(rsp_pl->fabric_base);
+	ret->fabric_limit = le64_to_cpu(rsp_pl->fabric_limit);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in)
+{
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x12);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, SET_LDST_IDT_CONFIG);
+	req_pl = (struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *)req->payload;
+	req_pl->vppb_instance = in->vppb_instance;
+	req_pl->ldst_segment_size = in->ldst_segment_size & CXLMI_LDST_SEG_SIZE_MASK;
+	/* alignment and FabricLimit > FabricBase are left to the switch */
+	req_pl->fabric_base = cpu_to_le64(in->fabric_base);
+	req_pl->fabric_limit = cpu_to_le64(in->fabric_limit);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 		struct cxlmi_tunnel_info *ti,
 		struct cxlmi_cmd_memdev_get_dc_config_req *in,

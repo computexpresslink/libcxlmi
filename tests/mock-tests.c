@@ -4282,6 +4282,896 @@ static int test_cmd_fmapi_configure_pid_binding_bad_op(void)
 	return 0;
 }
 
+#define TABLE_DESC_SZ 0x27
+
+/* A Get Table Descriptors result with room for @n descriptors */
+#define TABLE_DESC_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_table_descriptors_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_table_descriptor))
+
+/* A table descriptor (Table 7-130) numbered @n, at @e */
+static void table_desc_entry(uint8_t *e, uint8_t n, uint8_t type)
+{
+	int i;
+
+	e[0x00] = type;						/* Table Type */
+	write_le16(&e[0x01], 0x0a00 + n);	/* Table Index */
+	for (i = 0; i < 0x20; i++)				/* Active Port Mask */
+		e[0x03 + i] = (uint8_t)(n * 0x40 + i);
+	memset(&e[0x23], 0xff, 4);				/* Reserved */
+}
+
+/*
+ * Get Table Descriptors (5707h): the request of Table 7-128, Start Index
+ * before the count, and the response of Tables 7-129 and 7-130 decoded,
+ * with the reserved bits of Table Type and the reserved bytes cleared.
+ */
+static int test_cmd_fmapi_get_table_descriptors(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_table_descriptor *d;
+	uint8_t rsp[4 + 2 * TABLE_DESC_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, i, rc;
+
+	req.start_index = 0x0102;
+	req.num_descriptors = 3;
+
+	write_le16(&rsp[0], 0x0102);	/* Start Index */
+	write_le16(&rsp[2], 2);		/* Number of Descriptors */
+	table_desc_entry(&rsp[4], 0, 0xfd);		/* RGT, reserved bits set */
+	table_desc_entry(&rsp[4 + TABLE_DESC_SZ], 1, 0x00);	/* DRT */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x07, "command should be 0x07");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0], 0x02, "Start Index low byte");
+	ASSERT_EQ(payload[1], 0x01, "Start Index high byte");
+	ASSERT_EQ(payload[2], 0x03, "Number of Descriptors low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Descriptors high byte");
+
+	ASSERT_EQ(sizeof(*d), TABLE_DESC_SZ, "a descriptor is 27h bytes");
+	ASSERT_EQ(ret->start_index, 0x0102, "Start Index mismatch");
+	ASSERT_EQ(ret->num_descriptors, 2, "Number of Descriptors mismatch");
+	for (n = 0; n < 2; n++) {
+		d = &ret->table_descriptors_list[n];
+		ASSERT_EQ(d->table_index, 0x0a00 + n, "Table Index mismatch");
+		for (i = 0; i < 0x20; i++)
+			ASSERT_EQ(d->active_port_mask[i], n * 0x40 + i,
+				  "Active Port Mask mismatch");
+		for (i = 0; i < 4; i++)
+			ASSERT_EQ(d->rsvd[i], 0, "reserved bytes must be cleared");
+	}
+	ASSERT_EQ(ret->table_descriptors_list[0].table_type, 0x01,
+		  "Table Type bits 7:2 must be cleared");
+	ASSERT_EQ(ret->table_descriptors_list[1].table_type, 0x00,
+		  "Table Type mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. a Start Index past the list: nothing returned */
+static int test_cmd_fmapi_get_table_descriptors_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.start_index = 0x100;
+	req.num_descriptors = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_descriptors, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More descriptors than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_table_descriptors_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * TABLE_DESC_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.num_descriptors = 1;
+
+	write_le16(&rsp[2], 2);
+	table_desc_entry(&rsp[4], 0, 0x00);
+	table_desc_entry(&rsp[4 + TABLE_DESC_SZ], 1, 0x01);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more descriptors than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
+	for (i = TABLE_DESC_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Descriptors larger than the descriptors the response carries */
+static int test_cmd_fmapi_get_table_descriptors_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + TABLE_DESC_SZ] = {0};
+	int rc;
+
+	req.num_descriptors = 2;
+
+	write_le16(&rsp[2], 2);
+	table_desc_entry(&rsp[4], 0, 0x00);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "descriptors missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
+	return 0;
+}
+
+/* A Success response too short for the 4-byte Get Table Descriptors header */
+static int test_cmd_fmapi_get_table_descriptors_no_header(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[2] = { 0x01, 0x02 };
+	int rc;
+
+	req.num_descriptors = 2;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "response without a header not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
+	return 0;
+}
+
+/*
+ * 0xffff descriptors do not fit in one CCI message: no more are asked for
+ * than do, (0xfffff - 4) / 27h.
+ */
+static int test_cmd_fmapi_get_table_descriptors_max(void)
+{
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req req = {0};
+	uint8_t ret_buf[TABLE_DESC_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret = (void *)ret_buf;
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	req.num_descriptors = 0xffff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(read_le16(&payload[2]),
+		  (0xfffff - 4) / TABLE_DESC_SZ,
+		  "Number of Descriptors not limited to one message");
+	return 0;
+}
+
+#define DRT_ENTRY_SZ 2
+
+/* A Get DRT result with room for @n entries */
+#define DRT_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_drt_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_drt_entry))
+
+/*
+ * Get DRT (5708h): the request of Table 7-131, the count before Start
+ * Entry, and the response of Tables 7-132 and 7-133 decoded, entries at
+ * 8h, with the reserved bits of Entry Type and the reserved bytes cleared.
+ */
+static int test_cmd_fmapi_get_drt(void)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	uint8_t ret_buf[DRT_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[8 + 2 * DRT_ENTRY_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.drt_index = 5;
+	req.rsvd = 0xff;
+	req.num_entries = 3;
+	req.start_entry = 0x0201;
+
+	rsp[0] = 5;					/* DRT Index */
+	rsp[1] = 0xff;					/* Reserved */
+	write_le16(&rsp[2], 2);		/* Number of Entries */
+	write_le16(&rsp[4], 0x0201);	/* Start Entry */
+	rsp[6] = 7;					/* Associated RGT Index */
+	rsp[7] = 0xff;					/* Reserved */
+	rsp[8] = 0xfd;		/* Physical Port number, reserved bits set */
+	rsp[9] = 0x11;
+	rsp[10] = 0x02;		/* RGT index */
+	rsp[11] = 0x22;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x08, "command should be 0x08");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 5, "DRT Index");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x03, "Number of Entries low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Entries high byte");
+	ASSERT_EQ(payload[4], 0x01, "Start Entry low byte");
+	ASSERT_EQ(payload[5], 0x02, "Start Entry high byte");
+
+	ASSERT_EQ(sizeof(ret->drt_entry_list[0]), DRT_ENTRY_SZ, "an entry is 2 bytes");
+	ASSERT_EQ(ret->drt_index, 5, "DRT Index mismatch");
+	ASSERT_EQ(ret->rsvd, 0, "byte 1h must be cleared");
+	ASSERT_EQ(ret->num_entries, 2, "Number of Entries mismatch");
+	ASSERT_EQ(ret->start_entry, 0x0201, "Start Entry mismatch");
+	ASSERT_EQ(ret->rgt_index, 7, "Associated RGT Index mismatch");
+	ASSERT_EQ(ret->rsvd2, 0, "byte 7h must be cleared");
+	ASSERT_EQ(ret->drt_entry_list[0].entry_type, 0x01,
+		  "Entry Type bits 7:2 must be cleared");
+	ASSERT_EQ(ret->drt_entry_list[0].routing_target, 0x11, "Routing Target mismatch");
+	ASSERT_EQ(ret->drt_entry_list[1].entry_type, 0x02, "Entry Type mismatch");
+	ASSERT_EQ(ret->drt_entry_list[1].routing_target, 0x22, "Routing Target mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. a DRT Index that does not exist */
+static int test_cmd_fmapi_get_drt_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	uint8_t ret_buf[DRT_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.drt_index = 0xff;
+	req.num_entries = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_entries, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More entries than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_drt_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	uint8_t ret_buf[DRT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[8 + 2 * DRT_ENTRY_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.num_entries = 1;
+
+	write_le16(&rsp[2], 2);
+	rsp[8] = 0x01;
+	rsp[10] = 0x01;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	for (i = DRT_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Entries larger than the entries the response carries */
+static int test_cmd_fmapi_get_drt_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	uint8_t ret_buf[DRT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[8 + DRT_ENTRY_SZ] = {0};
+	int rc;
+
+	req.num_entries = 2;
+
+	write_le16(&rsp[2], 2);
+	rsp[8] = 0x01;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Success response too short for the 8-byte Get DRT header */
+static int test_cmd_fmapi_get_drt_no_header(void)
+{
+	struct cxlmi_cmd_fmapi_get_drt_req req = {0};
+	uint8_t ret_buf[DRT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[2] = { 0x01, 0x02 };
+	int rc;
+
+	req.num_entries = 2;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "response without a header not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Set DRT request with room for @n entries */
+#define SET_DRT_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_set_drt_req) +	\
+			  (n) * sizeof(struct cxlmi_cmd_fmapi_drt_entry)] = {0}; \
+	struct cxlmi_cmd_fmapi_set_drt_req *req =			\
+		(struct cxlmi_cmd_fmapi_set_drt_req *)req##_buf
+
+/*
+ * Set DRT (5709h): the request of Tables 7-134 and 7-133, entries at 6h,
+ * with the reserved bits of Entry Type, and byte 1h, sent as 0.
+ */
+static int test_cmd_fmapi_set_drt(void)
+{
+	SET_DRT_REQ(req, 2);
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req->drt_index = 4;
+	req->rsvd = 0xff;
+	req->num_entries = 2;
+	req->start_entry = 0x0304;
+	req->drt_entry_list[0].entry_type = 0xfe;	/* RGT index, reserved bits set */
+	req->drt_entry_list[0].routing_target = 0x09;
+	req->drt_entry_list[1].entry_type = 0x00;	/* Invalid */
+	req->drt_entry_list[1].routing_target = 0xff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x09, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_drt(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x09, "command should be 0x09");
+	ASSERT_EQ(payload_size, 6 + 2 * DRT_ENTRY_SZ, "request payload is 6 + 2 per entry");
+	ASSERT_EQ(payload[0], 4, "DRT Index");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "Number of Entries low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Entries high byte");
+	ASSERT_EQ(payload[4], 0x04, "Start Entry low byte");
+	ASSERT_EQ(payload[5], 0x03, "Start Entry high byte");
+	ASSERT_EQ(payload[6], 0x02, "first Entry Type bits 7:2 must be 0");
+	ASSERT_EQ(payload[7], 0x09, "first Routing Target");
+	ASSERT_EQ(payload[8], 0x00, "second Entry Type");
+	ASSERT_EQ(payload[9], 0xff, "second Routing Target");
+	return 0;
+}
+
+/* Invalid Input, e.g. a DRT Index that does not exist */
+static int test_cmd_fmapi_set_drt_error(void)
+{
+	SET_DRT_REQ(req, 1);
+	int rc;
+
+	req->drt_index = 0xff;
+	req->num_entries = 1;
+	req->drt_entry_list[0].entry_type = 0x01;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x09, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_drt(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A reserved Entry Type is refused before sending */
+static int test_cmd_fmapi_set_drt_bad_type(void)
+{
+	SET_DRT_REQ(req, 2);
+	unsigned int sent, returned;
+	int rc, err;
+
+	req->num_entries = 2;
+	req->drt_entry_list[0].entry_type = 0x01;
+	req->drt_entry_list[1].entry_type = 0x03;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_set_drt(test_ep, NULL, req);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "reserved Entry Type must fail");
+	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+#define RGT_ENTRY_SZ 0x0c
+
+/* A Get RGT result with room for @n entries */
+#define RGT_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_rgt_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_rgt_entry))
+
+/* An RGT entry (Table 7-137) numbered @n, at @e, reserved bits set */
+static void rgt_entry(uint8_t *e, uint8_t n)
+{
+	int i;
+
+	for (i = 0; i < 8; i++)			/* Egress Port[0..7] */
+		e[i] = (uint8_t)(n * 0x10 + i);
+	e[0x08] = 0xc0 | (n << 3) | 0x07;	/* Highest Primary n, Valid 7 */
+	e[0x09] = 0xc0 | (n << 3) | 0x02;	/* Mix Setting n, ACA */
+	e[0x0a] = 0xff;				/* Reserved */
+	e[0x0b] = 0xff;
+}
+
+/*
+ * Get RGT (570Ah): the request of Table 7-135, and the response of Tables
+ * 7-136 and 7-137 decoded, entries at 6h, with the reserved bits and
+ * bytes cleared.
+ */
+static int test_cmd_fmapi_get_rgt(void)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	uint8_t ret_buf[RGT_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_rgt_entry *e;
+	uint8_t rsp[6 + 2 * RGT_ENTRY_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, i, rc;
+
+	req.rgt_index = 6;
+	req.rsvd = 0xff;
+	req.num_entries = 3;
+	req.start_entry = 0x0405;
+
+	rsp[0] = 6;					/* RGT Index */
+	rsp[1] = 0xff;					/* Reserved */
+	write_le16(&rsp[2], 2);		/* Number of Entries */
+	write_le16(&rsp[4], 0x0405);	/* Start Entry */
+	rgt_entry(&rsp[6], 1);
+	rgt_entry(&rsp[6 + RGT_ENTRY_SZ], 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0a, "command should be 0x0a");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 6, "RGT Index");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x03, "Number of Entries low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Entries high byte");
+	ASSERT_EQ(payload[4], 0x05, "Start Entry low byte");
+	ASSERT_EQ(payload[5], 0x04, "Start Entry high byte");
+
+	ASSERT_EQ(sizeof(*e), RGT_ENTRY_SZ, "an entry is 0Ch bytes");
+	ASSERT_EQ(ret->rgt_index, 6, "RGT Index mismatch");
+	ASSERT_EQ(ret->rsvd, 0, "byte 1h must be cleared");
+	ASSERT_EQ(ret->num_entries, 2, "Number of Entries mismatch");
+	ASSERT_EQ(ret->start_entry, 0x0405, "Start Entry mismatch");
+	for (n = 0; n < 2; n++) {
+		e = &ret->rgt_entry_list[n];
+		for (i = 0; i < 8; i++)
+			ASSERT_EQ(e->egress_port[i], (n + 1) * 0x10 + i,
+				  "Egress Port mismatch");
+		ASSERT_EQ(e->highest_entry, ((n + 1) << 3) | 0x07,
+			  "Highest Valid/Primary Entry, bits 7:6 cleared");
+		ASSERT_EQ(e->dynamic_routing, ((n + 1) << 3) | 0x02,
+			  "Dynamic Routing Mode/Mix Setting, bits 7:6 cleared");
+		ASSERT_EQ(e->rsvd[0], 0, "byte Ah must be cleared");
+		ASSERT_EQ(e->rsvd[1], 0, "byte Bh must be cleared");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. an RGT Index that does not exist */
+static int test_cmd_fmapi_get_rgt_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	uint8_t ret_buf[RGT_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.rgt_index = 0xff;
+	req.num_entries = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_entries, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More entries than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_rgt_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	uint8_t ret_buf[RGT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[6 + 2 * RGT_ENTRY_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.num_entries = 1;
+
+	write_le16(&rsp[2], 2);
+	rgt_entry(&rsp[6], 0);
+	rgt_entry(&rsp[6 + RGT_ENTRY_SZ], 1);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	for (i = RGT_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Entries larger than the entries the response carries */
+static int test_cmd_fmapi_get_rgt_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	uint8_t ret_buf[RGT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[6 + RGT_ENTRY_SZ] = {0};
+	int rc;
+
+	req.num_entries = 2;
+
+	write_le16(&rsp[2], 2);
+	rgt_entry(&rsp[6], 0);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Success response too short for the 6-byte Get RGT header */
+static int test_cmd_fmapi_get_rgt_no_header(void)
+{
+	struct cxlmi_cmd_fmapi_get_rgt_req req = {0};
+	uint8_t ret_buf[RGT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[2] = { 0x01, 0x02 };
+	int rc;
+
+	req.num_entries = 2;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "response without a header not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Set RGT request with room for @n entries */
+#define SET_RGT_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_set_rgt_req) +	\
+			  (n) * sizeof(struct cxlmi_cmd_fmapi_rgt_entry)] = {0}; \
+	struct cxlmi_cmd_fmapi_set_rgt_req *req =			\
+		(struct cxlmi_cmd_fmapi_set_rgt_req *)req##_buf
+
+/*
+ * Set RGT (570Bh): the request of Tables 7-138 and 7-137, entries at 6h,
+ * with the reserved bits and bytes sent as 0 and the Dynamic Routing Mode
+ * as given.
+ */
+static int test_cmd_fmapi_set_rgt(void)
+{
+	SET_RGT_REQ(req, 2);
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, i, rc;
+
+	req->rgt_index = 3;
+	req->rsvd = 0xff;
+	req->num_entries = 2;
+	req->start_entry = 0x0607;
+	for (n = 0; n < 2; n++) {
+		for (i = 0; i < 8; i++)
+			req->rgt_entry_list[n].egress_port[i] = n * 0x10 + i;
+		req->rgt_entry_list[n].highest_entry = 0xc0 | (n << 3) | 0x05;
+		req->rgt_entry_list[n].dynamic_routing = 0xc0 | (n << 3) | 0x04;
+		req->rgt_entry_list[n].rsvd[0] = 0xff;
+		req->rgt_entry_list[n].rsvd[1] = 0xff;
+	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0b, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_rgt(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0b, "command should be 0x0b");
+	ASSERT_EQ(payload_size, 6 + 2 * RGT_ENTRY_SZ,
+		  "request payload is 6 + 0Ch per entry");
+	ASSERT_EQ(payload[0], 3, "RGT Index");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "Number of Entries low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Entries high byte");
+	ASSERT_EQ(payload[4], 0x07, "Start Entry low byte");
+	ASSERT_EQ(payload[5], 0x06, "Start Entry high byte");
+	for (n = 0; n < 2; n++) {
+		uint8_t *e = &payload[6 + n * RGT_ENTRY_SZ];
+
+		for (i = 0; i < 8; i++)
+			ASSERT_EQ(e[i], n * 0x10 + i, "Egress Port");
+		ASSERT_EQ(e[8], (n << 3) | 0x05, "byte 8h bits 7:6 must be 0");
+		ASSERT_EQ(e[9], (n << 3) | 0x04, "byte 9h bits 7:6 must be 0");
+		ASSERT_EQ(e[10], 0, "byte Ah must be 0");
+		ASSERT_EQ(e[11], 0, "byte Bh must be 0");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. an RGT Index that does not exist */
+static int test_cmd_fmapi_set_rgt_error(void)
+{
+	SET_RGT_REQ(req, 1);
+	int rc;
+
+	req->rgt_index = 0xff;
+	req->num_entries = 1;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0b, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_rgt(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/*
+ * Get LDST/IDT Capabilities (570Ch): the request of Table 7-139, and the
+ * 1Ah-byte response of Table 7-140 decoded, with its unaligned fields and
+ * the reserved bits of LDST Segment Size and Local PID cleared.
+ */
+static int test_cmd_fmapi_get_ldst_idt_caps(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp ret;
+	uint8_t rsp[0x1a] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.vppb_instance = 2;
+
+	rsp[0x00] = 2;						/* vPPB Instance */
+	write_le16(&rsp[0x01], 0x0400);		/* Number of Segments */
+	rsp[0x03] = 0xfb;					/* LDST Segment Size */
+	write_le16(&rsp[0x04], 0x1234);		/* Number of IDT */
+	write_le16(&rsp[0x06], 0x5678);		/* Number of CID Re-Routers */
+	write_le16(&rsp[0x08], 0xf9ab);		/* Local PID */
+	write_le64(&rsp[0x0a], 0x1122334455667788ULL);	/* Fabric Base */
+	write_le64(&rsp[0x12], 0x99aabbccddeeff00ULL);	/* Fabric Limit */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_caps(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0c, "command should be 0x0c");
+	ASSERT_EQ(payload_size, 1, "request payload is 1 byte");
+	ASSERT_EQ(payload[0], 2, "vPPB Instance");
+
+	ASSERT_EQ(sizeof(ret), 0x1a, "response is 1Ah bytes");
+	ASSERT_EQ(ret.vppb_instance, 2, "vPPB Instance mismatch");
+	ASSERT_EQ(ret.num_segments, 0x0400, "Number of Segments mismatch");
+	ASSERT_EQ(ret.ldst_segment_size, 0x03,
+		  "LDST Segment Size bits 7:3 must be cleared");
+	ASSERT_EQ(ret.num_idt, 0x1234, "Number of IDT mismatch");
+	ASSERT_EQ(ret.num_cid_rerouters, 0x5678,
+		  "Number of Completer ID-Based Re-Routers mismatch");
+	ASSERT_EQ(ret.local_pid, 0x09ab, "Local PID bits 15:12 must be cleared");
+	ASSERT_TRUE(ret.fabric_base == 0x1122334455667788ULL, "Fabric Base mismatch");
+	ASSERT_TRUE(ret.fabric_limit == 0x99aabbccddeeff00ULL, "Fabric Limit mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. a vPPB Instance that does not exist */
+static int test_cmd_fmapi_get_ldst_idt_caps_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp ret;
+	int rc;
+
+	req.vppb_instance = 0xff;
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0c, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_caps(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret.num_segments, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * Set LDST/IDT Configuration (570Dh): the 12h-byte request of Table 7-141,
+ * with the reserved bits of LDST Segment Size sent as 0.
+ */
+static int test_cmd_fmapi_set_ldst_idt_config(void)
+{
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req req;
+	uint8_t payload[0x20];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.vppb_instance = 1;
+	req.ldst_segment_size = 0xfd;
+	req.fabric_base = 0x0000010000000000ULL;
+	req.fabric_limit = 0x0000020000000000ULL;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0d, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_idt_config(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0d, "command should be 0x0d");
+	ASSERT_EQ(payload_size, 0x12, "request payload is 12h bytes");
+	ASSERT_EQ(payload[0x00], 1, "vPPB Instance");
+	ASSERT_EQ(payload[0x01], 0x05, "LDST Segment Size bits 7:3 must be 0");
+	ASSERT_TRUE(read_le64(&payload[0x02]) == 0x0000010000000000ULL,
+		    "FabricBase at 2h");
+	ASSERT_TRUE(read_le64(&payload[0x0a]) == 0x0000020000000000ULL,
+		    "FabricLimit at Ah");
+	return 0;
+}
+
+/* Invalid Input, e.g. a FabricBase not aligned to the segment size */
+static int test_cmd_fmapi_set_ldst_idt_config_error(void)
+{
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req req = {0};
+	int rc;
+
+	req.fabric_base = 0x1000;
+	req.fabric_limit = 0x2000;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0d, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_idt_config(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 static int test_cmd_memdev_security_receive(void)
 {
 	struct cxlmi_cmd_memdev_security_receive_req req = {0};
@@ -12527,6 +13417,31 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding_error);
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding_background);
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding_bad_op);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors_error);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors_too_many);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors_short);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors_no_header);
+	RUN_TEST(test_cmd_fmapi_get_table_descriptors_max);
+	RUN_TEST(test_cmd_fmapi_get_drt);
+	RUN_TEST(test_cmd_fmapi_get_drt_error);
+	RUN_TEST(test_cmd_fmapi_get_drt_too_many);
+	RUN_TEST(test_cmd_fmapi_get_drt_short);
+	RUN_TEST(test_cmd_fmapi_get_drt_no_header);
+	RUN_TEST(test_cmd_fmapi_set_drt);
+	RUN_TEST(test_cmd_fmapi_set_drt_error);
+	RUN_TEST(test_cmd_fmapi_set_drt_bad_type);
+	RUN_TEST(test_cmd_fmapi_get_rgt);
+	RUN_TEST(test_cmd_fmapi_get_rgt_error);
+	RUN_TEST(test_cmd_fmapi_get_rgt_too_many);
+	RUN_TEST(test_cmd_fmapi_get_rgt_short);
+	RUN_TEST(test_cmd_fmapi_get_rgt_no_header);
+	RUN_TEST(test_cmd_fmapi_set_rgt);
+	RUN_TEST(test_cmd_fmapi_set_rgt_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_caps);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_caps_error);
+	RUN_TEST(test_cmd_fmapi_set_ldst_idt_config);
+	RUN_TEST(test_cmd_fmapi_set_ldst_idt_config_error);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

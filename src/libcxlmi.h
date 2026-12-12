@@ -1095,6 +1095,140 @@ int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in);
 
+/**
+ * cxlmi_cmd_fmapi_get_table_descriptors() - Get Table Descriptors (5707h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Start Index of the first descriptor to return, and Number of
+ *	Descriptors, the most descriptors to return. No more are asked for
+ *	than fit in one CCI message.
+ * @ret: Start Index, Number of Descriptors returned, and a descriptor of
+ *	each DPID Routing Table or Routing Group Table: Table Type (bits 1:0:
+ *	0h DRT, 1h RGT), Table Index, and the Active Port Mask, a bit per
+ *	physical port that uses the table. Reserved bits and bytes are
+ *	returned as 0. It must have room for @in->num_descriptors entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more descriptors than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req *in,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_drt() - Get DRT (5708h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: DRT Index of the DPID Routing Table to read, Number of Entries, the
+ *	most entries to return, and Start Entry, the first to return.
+ *	Reserved bytes are sent as 0.
+ * @ret: DRT Index, Number of Entries returned, Start Entry, the Associated
+ *	RGT Index, and each DRT entry: Entry Type (bits 1:0: 0h Invalid, 1h
+ *	Physical Port number, 2h RGT index) and Routing Target, the physical
+ *	port or RGT entry index. Reserved bits and bytes are returned as 0.
+ *	It must have room for @in->num_entries entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more entries than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_drt_req *in,
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_drt() - Set DRT (5709h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: DRT Index of the DPID Routing Table to configure, Number of
+ *	Entries, Start Entry, and a DRT Entry List of that many entries, in
+ *	the format of Get DRT. Reserved bits and bytes are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if an
+ * Entry Type is reserved (3h).
+ */
+int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_drt_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_rgt() - Get RGT (570Ah).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: RGT Index of the Routing Group Table to read, Number of Entries,
+ *	the most entries to return, and Start Entry, the first to return.
+ *	Reserved bytes are sent as 0.
+ * @ret: RGT Index, Number of Entries returned, Start Entry, and each RGT
+ *	entry: eight Egress Port physical port numbers; highest_entry, with
+ *	the Highest Valid Entry (bits 2:0) and Highest Primary Entry (bits
+ *	5:3) indices into them; and dynamic_routing, with the Dynamic Routing
+ *	Mode (bits 2:0: 0h Random, 1h Congestion Avoidance, 2h Advanced
+ *	Congestion Avoidance, 6h-7h vendor specific) and the Mix Setting
+ *	(bits 5:3). Reserved bits and bytes are returned as 0. It must have
+ *	room for @in->num_entries entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more entries than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_rgt_req *in,
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_rgt() - Set RGT (570Bh).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: RGT Index of the Routing Group Table to configure, Number of
+ *	Entries, Start Entry, and an RGT Entry List of that many entries, in
+ *	the format of Get RGT. Reserved bits and bytes are sent as 0; the
+ *	Dynamic Routing Mode is sent as given.
+ *
+ * Return: 0 on success; a CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_rgt_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_ldst_idt_caps() - Get LDST/IDT Capabilities (570Ch).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance: 0 for the USP, 1 and above for the DSP vPPBs in
+ *	increasing Device Number, Function Number order.
+ * @ret: vPPB Instance, Number of Segments (0 or a power of 2), LDST Segment
+ *	Size (bits 2:0, LSegSz in the FSegSz encoding), Number of IDT
+ *	entries, Number of Completer ID-Based Re-Router entries, the Local
+ *	PID of the vPPB (bits 11:0, FFFh if unassigned), and the Fabric Base
+ *	and Fabric Limit HPAs of the LDST. Reserved bits are returned as 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_ldst_idt_config() - Set LDST/IDT Configuration
+ *	(570Dh).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, LDST Segment Size (bits 2:0, LSegSz in the FSegSz
+ *	encoding), and the FabricBase and FabricLimit HPAs of the LDST, both
+ *	aligned to the segment size; a value of 0 disables the LDST/IDT
+ *	decoder. Reserved bits are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

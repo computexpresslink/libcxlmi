@@ -52,6 +52,13 @@ command set, as per the latest specification.
    * [Configure PID Assignment (5704h)](#configure-pid-assignment-5704h)
    * [Get PID Binding (5705h)](#get-pid-binding-5705h)
    * [Configure PID Binding (5706h)](#configure-pid-binding-5706h)
+   * [Get Table Descriptors (5707h)](#get-table-descriptors-5707h)
+   * [Get DRT (5708h)](#get-drt-5708h)
+   * [Set DRT (5709h)](#set-drt-5709h)
+   * [Get RGT (570Ah)](#get-rgt-570ah)
+   * [Set RGT (570Bh)](#set-rgt-570bh)
+   * [Get LDST/IDT Capabilities (570Ch)](#get-ldstidt-capabilities-570ch)
+   * [Set LDST/IDT Configuration (570Dh)](#set-ldstidt-configuration-570dh)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1359,4 +1366,234 @@ Command name:
 int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in);
+   ```
+
+## Get Table Descriptors (5707h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_table_descriptors_req {
+	uint16_t start_index;
+	uint16_t num_descriptors;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_table_descriptor {
+	uint8_t table_type;
+	uint16_t table_index;
+	uint8_t active_port_mask[0x20];
+	uint8_t rsvd[4];
+};
+
+struct cxlmi_cmd_fmapi_get_table_descriptors_rsp {
+	uint16_t start_index;
+	uint16_t num_descriptors;
+	struct cxlmi_cmd_fmapi_table_descriptor table_descriptors_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_req *in,
+	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret);
+   ```
+
+## Get DRT (5708h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_drt_req {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_drt_entry {
+	uint8_t entry_type;
+	uint8_t routing_target;
+};
+
+struct cxlmi_cmd_fmapi_get_drt_rsp {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	uint8_t rgt_index;
+	uint8_t rsvd2;
+	struct cxlmi_cmd_fmapi_drt_entry drt_entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_drt_req *in,
+	struct cxlmi_cmd_fmapi_get_drt_rsp *ret);
+   ```
+
+## Set DRT (5709h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_drt_entry {
+	uint8_t entry_type;
+	uint8_t routing_target;
+};
+
+struct cxlmi_cmd_fmapi_set_drt_req {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_drt_entry drt_entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_drt_req *in);
+   ```
+
+## Get RGT (570Ah)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_rgt_req {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_rgt_entry {
+	uint8_t egress_port[8];
+	uint8_t highest_entry;
+	uint8_t dynamic_routing;
+	uint8_t rsvd[2];
+};
+
+struct cxlmi_cmd_fmapi_get_rgt_rsp {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_rgt_entry rgt_entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_rgt_req *in,
+	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret);
+   ```
+
+## Set RGT (570Bh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_rgt_entry {
+	uint8_t egress_port[8];
+	uint8_t highest_entry;
+	uint8_t dynamic_routing;
+	uint8_t rsvd[2];
+};
+
+struct cxlmi_cmd_fmapi_set_rgt_req {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_rgt_entry rgt_entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_rgt_req *in);
+   ```
+
+## Get LDST/IDT Capabilities (570Ch)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req {
+	uint8_t vppb_instance;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp {
+	uint8_t vppb_instance;
+	uint16_t num_segments;
+	uint8_t ldst_segment_size;
+	uint16_t num_idt;
+	uint16_t num_cid_rerouters;
+	uint16_t local_pid;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *ret);
+   ```
+
+## Set LDST/IDT Configuration (570Dh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_set_ldst_idt_config_req {
+	uint8_t vppb_instance;
+	uint8_t ldst_segment_size;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in);
    ```

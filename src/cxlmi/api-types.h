@@ -1267,4 +1267,111 @@ struct cxlmi_cmd_fmapi_configure_pid_binding_req {
 	uint16_t bw_entry;
 } __attribute__((packed));
 
+/* CXL r4.0 Section 7.7.13.8: Get Table Descriptors (Opcode 5707h) */
+struct cxlmi_cmd_fmapi_get_table_descriptors_req {
+	uint16_t start_index;
+	uint16_t num_descriptors;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_table_descriptor {
+	uint8_t table_type;
+	uint16_t table_index;
+	uint8_t active_port_mask[0x20];
+	uint8_t rsvd[4];
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_table_descriptors_rsp {
+	uint16_t start_index;
+	uint16_t num_descriptors;
+	struct cxlmi_cmd_fmapi_table_descriptor table_descriptors_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.9: Get DRT (Opcode 5708h) */
+struct cxlmi_cmd_fmapi_get_drt_req {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_drt_entry {
+	uint8_t entry_type;
+	uint8_t routing_target;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_drt_rsp {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	uint8_t rgt_index;
+	uint8_t rsvd2;
+	struct cxlmi_cmd_fmapi_drt_entry drt_entry_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.10: Set DRT (Opcode 5709h) */
+struct cxlmi_cmd_fmapi_set_drt_req {
+	uint8_t drt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_drt_entry drt_entry_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.11: Get RGT (Opcode 570Ah) */
+struct cxlmi_cmd_fmapi_get_rgt_req {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_rgt_entry {
+	uint8_t egress_port[8];
+	uint8_t highest_entry;
+	uint8_t dynamic_routing;
+	uint8_t rsvd[2];
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_rgt_rsp {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_rgt_entry rgt_entry_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.12: Set RGT (Opcode 570Bh) */
+struct cxlmi_cmd_fmapi_set_rgt_req {
+	uint8_t rgt_index;
+	uint8_t rsvd;
+	uint16_t num_entries;
+	uint16_t start_entry;
+	struct cxlmi_cmd_fmapi_rgt_entry rgt_entry_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.13: Get LDST/IDT Capabilities (Opcode 570Ch) */
+struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req {
+	uint8_t vppb_instance;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp {
+	uint8_t vppb_instance;
+	uint16_t num_segments;
+	uint8_t ldst_segment_size;
+	uint16_t num_idt;
+	uint16_t num_cid_rerouters;
+	uint16_t local_pid;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.14: Set LDST/IDT Configuration (Opcode 570Dh) */
+struct cxlmi_cmd_fmapi_set_ldst_idt_config_req {
+	uint8_t vppb_instance;
+	uint8_t ldst_segment_size;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+} __attribute__((packed));
+
 #endif
