@@ -2671,6 +2671,37 @@ static int test_mock_last_tunnel(void)
 	return 0;
 }
 
+/*
+ * A tunnel level other than 0, 1 or 2 is refused before the command is
+ * sent, on a mock endpoint as on the others.
+ */
+static int test_mock_bad_tunnel_level(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
+	unsigned int sent, returned;
+	int level, rc, err;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	for (level = -1; level <= 3; level += 4) {
+		struct cxlmi_tunnel_info ti = {
+			.port = 1, .ld = 1, .level = level,
+		};
+
+		cxlmi_mock_clear_responses(test_ep);
+		cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+					&rsp, sizeof(rsp));
+		errno = 0;
+		rc = cxlmi_cmd_identify(test_ep, &ti, &id);
+		err = errno;
+		cxlmi_mock_get_stats(test_ep, &sent, &returned);
+		ASSERT_EQ(rc, -1, "a bad tunnel level should fail");
+		ASSERT_EQ(err, EINVAL, "errno");
+		ASSERT_EQ(sent, 0, "nothing should be sent");
+	}
+	teardown();
+	return 0;
+}
+
 static int test_cmd_event_notification(void)
 {
 	struct cxlmi_cmd_event_notification_req req = {0};
@@ -14268,6 +14299,7 @@ int main(void)
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy_payload);
 	RUN_TEST(test_mock_last_tunnel);
+	RUN_TEST(test_mock_bad_tunnel_level);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_cmd_event_notification);
 

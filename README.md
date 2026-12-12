@@ -253,7 +253,12 @@ Over MCTP, a command that gets no reply within the endpoint's timeout returns
 `-1` with `errno` set to `ETIMEDOUT`, and one whose reply fails the library's
 checks (it is not a response, has another tag or command, or its length does
 not match the command's or its own payload length field) returns `-1` with
-`errno` set to `EPROTO`.
+`errno` set to `EPROTO`. A command that is refused before anything is sent
+returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
+has a `level` other than 0, 1 or 2, or to `EOPNOTSUPP` if the endpoint does
+not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`) and the command is
+an FM-API command or, over MCTP, is sent through a tunnel (each level of a
+tunnel is a Tunnel Management Command, which is an FM-API command).
 
    ```C
    err = cxlmi_cmd_fmapi_identify_switch_device(ep, NULL, &ret);

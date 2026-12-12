@@ -379,6 +379,86 @@ static void test_tunnel_error(struct env *e, int t)
 	}
 }
 
+/* send_cmd_cci() refuses, before sending anything, and says why */
+static void test_refused(struct env *e)
+{
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err, level, hits;
+
+	for (t = 0; t < T_NR; t++) {
+		for (level = -1; level <= 3; level += 4) {
+			struct cxlmi_tunnel_info ti = {
+				.port = 1, .ld = 1, .level = level,
+			};
+
+			fake_reset();
+			hits = fake.ioctl_hits + fake.sendto_hits;
+			rc = identify(e->ep[t], &ti, &id, &err);
+			check(rc == -1 && err == EINVAL &&
+			      fake.ioctl_hits + fake.sendto_hits == hits,
+			      "%s tunnel level %d: rc=%d errno=%d, %d sent",
+			      tname[t], level, rc, err,
+			      fake.ioctl_hits + fake.sendto_hits - hits);
+		}
+
+		/* an FM-API command (5100h) without FM-API */
+		cxlmi_endpoint_disable_fmapi(e->ep[t]);
+		fake_reset();
+		hits = fake.ioctl_hits + fake.sendto_hits;
+		errno = SENTINEL;
+		rc = cxlmi_cmd_fmapi_identify_sw_device(e->ep[t], NULL, &sw);
+		err = errno;
+		check(rc == -1 && err == EOPNOTSUPP &&
+		      fake.ioctl_hits + fake.sendto_hits == hits,
+		      "%s FM-API command, endpoint without FM-API: rc=%d errno=%d",
+		      tname[t], rc, err);
+		if (t == T_MCTP)
+			cxlmi_endpoint_enable_fmapi(e->ep[t]);
+	}
+}
+
+/*
+ * Over MCTP a tunnel is a Tunnel Management Command (5300h), an FM-API
+ * command, whatever it carries: without FM-API there is nothing to send
+ * it on. Try an endpoint that never had FM-API, and one that had it
+ * disabled.
+ */
+static void test_refused_mctp_tunnel(struct env *e)
+{
+	struct cxlmi_endpoint *eps[2];
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err, hits, n;
+	size_t i;
+
+	eps[0] = cxlmi_open_mctp(e->ctx, 1, 10);
+	eps[1] = e->ep[T_MCTP];
+	if (!eps[0]) {
+		check(false, "cannot open a second MCTP endpoint");
+		return;
+	}
+	cxlmi_endpoint_disable_fmapi(eps[1]);
+
+	for (n = 0; n < 2; n++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			fake_reset();
+			hits = fake.sendto_hits;
+			rc = identify(eps[n], &ti, &id, &err);
+			check(rc == -1 && err == EOPNOTSUPP &&
+			      fake.sendto_hits == hits,
+			      "mctp %s, endpoint %s FM-API: rc=%d errno=%d, %d sent",
+			      tunnels[i].name,
+			      n ? "with disabled" : "never with", rc, err,
+			      fake.sendto_hits - hits);
+		}
+	}
+
+	cxlmi_endpoint_enable_fmapi(eps[1]);
+	cxlmi_close(eps[0]);
+}
+
 /*
  * A log FILE whose every write fails (ENOSPC): an errno the library sets
  * must survive its own logging.
@@ -412,6 +492,8 @@ int main(void)
 	test_short_payload(&e, T_MCTP);
 	test_inner_error(&e, T_MCTP);
 	test_tunnel_error(&e, T_MCTP);
+	test_refused(&e);
+	test_refused_mctp_tunnel(&e);
 
 	env_close(&e);
 

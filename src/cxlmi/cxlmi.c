@@ -1190,13 +1190,27 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	int rc = -1;
 	bool fmapi_cmd = cxlmi_cmd_is_fmapi(req_msg->command_set);
 
-	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep))
+	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep)) {
+		errno = EOPNOTSUPP;
 		return -1;
+	}
 
 	/* ensure valid tunnel info before anything else */
 	if (ti) {
-		if (ti->level > 2)
+		if (ti->level < 0 || ti->level > 2) {
+			errno = EINVAL;
 			return -1;
+		}
+	}
+
+	/*
+	 * Over MCTP every level of tunnel is a Tunnel Management Command
+	 * (5300h), sent on the FM-API socket whatever it carries.
+	 */
+	if (ti && ti->level > 0 && ep->transport_data &&
+	    !cxlmi_is_mock_endpoint(ep) && !cxlmi_endpoint_has_fmapi(ep)) {
+		errno = EOPNOTSUPP;
+		return -1;
 	}
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
@@ -1358,6 +1372,7 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
 		errno_save = errno;
 		goto err_close_ep;
 	}
+	mctp->fmapi_sd = -1;	/* until the probe or enable_fmapi() opens it */
 
 	mctp->sd = socket(AF_MCTP, SOCK_DGRAM, 0);
 	if (mctp->sd < 0) {
