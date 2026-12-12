@@ -7,6 +7,7 @@
  * This file implements basic logging functionality.
  */
 #include <sys/types.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -22,12 +23,11 @@
 #define LOG_CLOCK CLOCK_MONOTONIC
 #endif
 
-void __attribute__((format(printf, 4, 5)))
-__cxlmi_msg(struct cxlmi_ctx *c, int lvl,
-	   const char *func, const char *format, ...)
+static void __attribute__((format(printf, 4, 0)))
+cxlmi_vmsg(struct cxlmi_ctx *c, int lvl,
+	   const char *func, const char *format, va_list ap)
 {
 	FILE *fp = stderr;
-	va_list ap;
 	char pidbuf[16];
 	char timebuf[32];
 	static const char *const formats[] = {
@@ -71,12 +71,27 @@ __cxlmi_msg(struct cxlmi_ctx *c, int lvl,
 		     timebuf, pidbuf, func ? func : "") == -1)
 		header = NULL;
 
-	va_start(ap, format);
 	if (vasprintf(&message, format, ap) == -1)
 		message = NULL;
-	va_end(ap);
 
 	fprintf(fp, "libcxlmi: %s%s",
 		header ? header : "<error>",
 		message ? message : "<error>");
+}
+
+/*
+ * Callers log on their error paths, after setting errno for their own
+ * caller: a failing write to the log must not change it.
+ */
+void __attribute__((format(printf, 4, 5)))
+__cxlmi_msg(struct cxlmi_ctx *c, int lvl,
+	   const char *func, const char *format, ...)
+{
+	int errno_save = errno;
+	va_list ap;
+
+	va_start(ap, format);
+	cxlmi_vmsg(c, lvl, func, format, ap);
+	va_end(ap);
+	errno = errno_save;
 }

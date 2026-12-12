@@ -379,6 +379,22 @@ static void test_tunnel_error(struct env *e, int t)
 	}
 }
 
+/*
+ * A log FILE whose every write fails (ENOSPC): an errno the library sets
+ * must survive its own logging.
+ */
+static FILE *full_log(void)
+{
+	FILE *fp = fopen("/dev/full", "w");
+
+	if (!fp) {
+		perror("/dev/full");
+		exit(1);
+	}
+	setvbuf(fp, NULL, _IONBF, 0);
+	return fp;
+}
+
 int main(void)
 {
 	struct env e;
@@ -397,6 +413,11 @@ int main(void)
 	test_inner_error(&e, T_MCTP);
 	test_tunnel_error(&e, T_MCTP);
 
+	env_close(&e);
+
+	env_open(&e, full_log(), 9);
+	test_transport_errno(&e);
+	test_wrong_tag(&e);
 	env_close(&e);
 
 	/* the library must have reached the fake through each entry point */
