@@ -610,6 +610,27 @@ int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_identify_pbr_component_rsp *ret);
 
 /**
+ * cxlmi_cmd_claim_ownership() - Claim Ownership (0701h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Operation (00h Register Primary FM and assign PID, 01h Register
+ *	Secondary FM, 02h Update PID, 03h Promote Secondary FM; 04h-FFh are
+ *	reserved), sent as given; the PID and UUID of the requesting FM, used
+ *	by operations 00h and 01h; and the PID to assign to the device, used
+ *	by operations 00h and 02h. Each PID is bits 11:0 of its field; bits
+ *	15:12 are sent as 0.
+ * @ret: the PIDs and UUIDs of the primary and secondary FMs. Each PID is
+ *	bits 11:0 of its field, FFFh if no FM is registered.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the device
+ * refuses the operation; or -1 on failure.
+ */
+int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_claim_ownership_req *in,
+	struct cxlmi_cmd_claim_ownership_rsp *ret);
+
+/**
  * cxlmi_cmd_read_cdat() - Read CDAT (0702h).
  * @ep: endpoint
  * @ti: tunnel information, or NULL

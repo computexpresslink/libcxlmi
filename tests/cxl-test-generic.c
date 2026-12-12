@@ -948,6 +948,34 @@ static void test_identify_pbr_component(struct cxlmi_endpoint *ep)
 		       rsp.pid, rsp.primary_fm_pid, rsp.secondary_fm_pid);
 }
 
+/*
+ * Claim Ownership changes who owns the device, so only send what a device
+ * must refuse: registering with a PID of FFFh "shall result in an Invalid
+ * Input failure return code" (CXL r4.0 8.2.10.8.2).
+ */
+static void test_claim_ownership(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_claim_ownership_req req = {
+		.operation = 0x00,	/* Register Primary FM and assign PID */
+		.fm_pid = 0xfff,
+		.assigned_pid = 0xfff,
+	};
+	struct cxlmi_cmd_claim_ownership_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_claim_ownership(ep, get_tunnel_info(), &req, &rsp);
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_PASS("claim_ownership");
+		return;
+	}
+	if (is_unsupported(rc)) {
+		TEST_SKIP("claim_ownership", "not supported");
+		return;
+	}
+	TEST_FAIL("claim_ownership", rc ? rc_str(rc) :
+		  "a PID of FFFh was accepted");
+}
+
 static void test_read_cdat(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0, .num_bytes = 64 };
@@ -1168,6 +1196,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 
 	/* PBR Components */
 	test_identify_pbr_component(ep);
+	test_claim_ownership(ep);
 	test_read_cdat(ep);
 }
 

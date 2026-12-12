@@ -1559,6 +1559,80 @@ static int test_cmd_identify_pbr_component_error(void)
 	return 0;
 }
 
+/*
+ * Claim Ownership (0701h): the 15h-byte request of Table 8-304, with the
+ * reserved bits 15:12 of each PID sent as 0, and the 24h-byte response of
+ * Table 8-305 decoded with those bits dropped.
+ */
+static int test_cmd_claim_ownership(void)
+{
+	struct cxlmi_cmd_claim_ownership_req req = {
+		.operation = 0x00,	/* Register Primary FM and assign PID */
+		.fm_pid = 0xf456,
+		.assigned_pid = 0xe123,
+	};
+	struct cxlmi_cmd_claim_ownership_rsp ret;
+	uint8_t rsp[0x24], payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	for (i = 0; i < 0x10; i++)
+		req.uuid[i] = 0xc0 + i;
+
+	*(leint16_t *)&rsp[0x00] = cpu_to_le16(0xf456);	/* Primary FM PID */
+	*(leint16_t *)&rsp[0x12] = cpu_to_le16(0x0fff);	/* no secondary FM */
+	for (i = 0; i < 0x10; i++) {
+		rsp[0x02 + i] = 0xc0 + i;		/* Primary FM UUID */
+		rsp[0x14 + i] = 0;			/* Secondary FM UUID */
+	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x01, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_claim_ownership(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x07, "command set should be 0x07");
+	ASSERT_EQ(cmd, 0x01, "command should be 0x01");
+	ASSERT_EQ(payload_size, 0x15, "request payload is 15h bytes");
+	ASSERT_EQ(payload[0x00], 0x00, "Operation mismatch");
+	ASSERT_EQ(payload[0x01], 0x56, "FM PID low byte");
+	ASSERT_EQ(payload[0x02], 0x04, "FM PID bits 15:12 must be 0");
+	for (i = 0; i < 0x10; i++)
+		ASSERT_EQ(payload[0x03 + i], 0xc0 + i, "UUID mismatch");
+	ASSERT_EQ(payload[0x13], 0x23, "Assigned PID low byte");
+	ASSERT_EQ(payload[0x14], 0x01, "Assigned PID bits 15:12 must be 0");
+
+	ASSERT_EQ(ret.primary_fm_pid, 0x456, "Primary FM PID mismatch, or bits 15:12 kept");
+	ASSERT_EQ(ret.secondary_fm_pid, 0xfff, "Secondary FM PID mismatch");
+	for (i = 0; i < 0x10; i++) {
+		ASSERT_EQ(ret.primary_fm_uuid[i], 0xc0 + i, "Primary FM UUID mismatch");
+		ASSERT_EQ(ret.secondary_fm_uuid[i], 0, "Secondary FM UUID mismatch");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a primary FM already registered: no payload */
+static int test_cmd_claim_ownership_rejected(void)
+{
+	struct cxlmi_cmd_claim_ownership_req req = { .operation = 0x00,
+						     .fm_pid = 0x1, .assigned_pid = 0x2 };
+	struct cxlmi_cmd_claim_ownership_rsp ret;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x01, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_claim_ownership(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 /* Read CDAT (0702h): the request encoding, Table 8-306 */
 static int test_payload_read_cdat(void)
 {
@@ -11291,6 +11365,8 @@ int main(void)
 	TEST_SUITE("PBR Component Commands");
 	RUN_TEST(test_cmd_identify_pbr_component);
 	RUN_TEST(test_cmd_identify_pbr_component_error);
+	RUN_TEST(test_cmd_claim_ownership);
+	RUN_TEST(test_cmd_claim_ownership_rejected);
 	RUN_TEST(test_payload_read_cdat);
 	RUN_TEST(test_cmd_read_cdat);
 	RUN_TEST(test_cmd_read_cdat_short);

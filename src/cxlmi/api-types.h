@@ -303,6 +303,21 @@ struct cxlmi_cmd_identify_pbr_component_rsp {
 	uint8_t secondary_fm_uuid[0x10];
 } __attribute__((packed));
 
+/* CXL r4.0 Section 8.2.10.8.2: Claim Ownership (Opcode 0701h) */
+struct cxlmi_cmd_claim_ownership_req {
+	uint8_t operation;
+	uint16_t fm_pid;
+	uint8_t uuid[0x10];
+	uint16_t assigned_pid;
+} __attribute__((packed));
+
+struct cxlmi_cmd_claim_ownership_rsp {
+	uint16_t primary_fm_pid;
+	uint8_t primary_fm_uuid[0x10];
+	uint16_t secondary_fm_pid;
+	uint8_t secondary_fm_uuid[0x10];
+} __attribute__((packed));
+
 /* CXL r4.0 Section 8.2.10.8.3: Read CDAT (Opcode 0702h) */
 struct cxlmi_cmd_read_cdat_req {
 	uint16_t target_pid;

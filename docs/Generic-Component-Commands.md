@@ -37,6 +37,7 @@ command set, as per the latest specification.
 	* [Perform Maintenance (0600h)](#perform-maintenance-0600h)
 * [PBR Components (07h)](#pbr-components-07h)
 	* [Identify PBR Component (0700h)](#identify-pbr-component-0700h)
+	* [Claim Ownership (0701h)](#claim-ownership-0701h)
 	* [Read CDAT (0702h)](#read-cdat-0702h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
@@ -738,6 +739,39 @@ Command name:
 int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_identify_pbr_component_rsp *ret);
+   ```
+
+## Claim Ownership (0701h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_claim_ownership_req {
+	uint8_t operation;
+	uint16_t fm_pid;
+	uint8_t uuid[0x10];
+	uint16_t assigned_pid;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_claim_ownership_rsp {
+	uint16_t primary_fm_pid;
+	uint8_t primary_fm_uuid[0x10];
+	uint16_t secondary_fm_pid;
+	uint8_t secondary_fm_uuid[0x10];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_claim_ownership_req *in,
+	struct cxlmi_cmd_claim_ownership_rsp *ret);
    ```
 
 ## Read CDAT (0702h)

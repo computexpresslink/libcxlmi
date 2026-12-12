@@ -1121,6 +1121,55 @@ CXLMI_EXPORT int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+CXLMI_EXPORT int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_claim_ownership_req *in,
+	struct cxlmi_cmd_claim_ownership_rsp *ret)
+{
+	struct cxlmi_cmd_claim_ownership_req *req_pl;
+	struct cxlmi_cmd_claim_ownership_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x15);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x24);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_COMPONENT, CLAIM_OWNERSHIP);
+	req_pl = (struct cxlmi_cmd_claim_ownership_req *)req->payload;
+	req_pl->operation = in->operation;
+	req_pl->fm_pid = cpu_to_le16(in->fm_pid & CXLMI_PBR_PID_MASK);
+	memcpy(req_pl->uuid, in->uuid, sizeof(req_pl->uuid));
+	req_pl->assigned_pid = cpu_to_le16(in->assigned_pid & CXLMI_PBR_PID_MASK);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_claim_ownership_rsp *)rsp->payload;
+	ret->primary_fm_pid = le16_to_cpu(rsp_pl->primary_fm_pid) &
+			      CXLMI_PBR_PID_MASK;
+	memcpy(ret->primary_fm_uuid, rsp_pl->primary_fm_uuid,
+	       sizeof(ret->primary_fm_uuid));
+	ret->secondary_fm_pid = le16_to_cpu(rsp_pl->secondary_fm_pid) &
+				CXLMI_PBR_PID_MASK;
+	memcpy(ret->secondary_fm_uuid, rsp_pl->secondary_fm_uuid,
+	       sizeof(ret->secondary_fm_uuid));
+
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_read_cdat_req *in,

@@ -1,10 +1,10 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **60%** (99 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **61%** (100 of 165) across all CCI commands listed in the specification.
 
 ---
 
-## Generic Component Commands (~85% supported)
+## Generic Component Commands (~88% supported)
 
 | Command Set         | Combined Opcode   | Command Name                               |
 | :------------------ | :---------------- | :----------------------------------------- |
@@ -48,7 +48,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                     | ✅ `0600h`        | [Perform Maintenance](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#perform-maintenance-0600h) |
 | **PBR Components** |                   |                                            |
 |                     | ✅ `0700h`        | [Identify PBR Component](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#identify-pbr-component-0700h) |
-|                     | `0701h`           | Claim Ownership                            |
+|                     | ✅ `0701h`        | [Claim Ownership](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#claim-ownership-0701h) |
 |                     | ✅ `0702h`        | [Read CDAT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#read-cdat-0702h) |
 
 ---
