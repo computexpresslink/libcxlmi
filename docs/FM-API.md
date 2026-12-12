@@ -44,6 +44,10 @@ command set, as per the latest specification.
    * [DC Add Reference (5606h)](#dc-add-reference-5606h)
    * [DC Remove Reference (5607h)](#dc-remove-reference-5607h)
    * [DC List Tags (5608h)](#dc-list-tags-5608h)
+* [PBR Switch (57h)](#pbr-switch-57h)
+   * [Identify PBR Switch (5700h)](#identify-pbr-switch-5700h)
+   * [Fabric Crawl Out (5701h)](#fabric-crawl-out-5701h)
+   * [Get PBR Link Partner Info (5702h)](#get-pbr-link-partner-info-5702h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1126,4 +1130,103 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_dc_list_tags_req *in,
 			struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret);
+   ```
+
+# PBR Switch (57h)
+
+## Identify PBR Switch (5700h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp {
+	uint64_t gae_support_map;
+	uint8_t num_drts;
+	uint8_t num_rgts;
+	uint8_t rsvd;
+	uint8_t routing_modes_supported;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp *ret);
+   ```
+
+## Fabric Crawl Out (5701h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_fabric_crawl_out_req {
+	uint16_t target;
+	uint8_t target_type;
+	uint8_t rsvd;
+	uint16_t command_size;
+	uint8_t management_command[];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp {
+	uint16_t response_length;
+	uint8_t rsvd[2];
+	uint8_t response_message[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_req *in,
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *ret,
+	size_t ret_msg_size);
+   ```
+
+## Get PBR Link Partner Info (5702h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req {
+	uint8_t num_ports;
+	uint8_t port_id_list[];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_link_partner_info_block {
+	uint8_t port_id;
+	uint8_t far_end_port_id;
+	uint16_t pid_device_type; /* PID bits 11:0, Device Type bits 15:12 */
+	uint8_t link_partner_id[0x10];
+	uint8_t std_fc_vc_list;
+	uint8_t uio_fc_vc_list;
+	uint8_t primary_fm_uuid[0x10];
+	uint8_t secondary_fm_uuid[0x10];
+};
+
+struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp {
+	uint8_t num_ports;
+	uint8_t rsvd[3];
+	struct cxlmi_cmd_fmapi_link_partner_info_block link_partner_info_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *in,
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret);
    ```

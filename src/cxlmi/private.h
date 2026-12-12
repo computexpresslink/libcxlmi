@@ -305,6 +305,10 @@ enum {
 	#define DC_ADD_REFERENCE            0x6
 	#define DC_REMOVE_REFERENCE         0x7
 	#define DC_LIST_TAGS                0x8
+    PBR_SWITCH = 0x57,
+	#define IDENTIFY_PBR_SWITCH         0x0
+	#define FABRIC_CRAWL_OUT            0x1
+	#define GET_PBR_LINK_PARTNER_INFO   0x2
 };
 
 struct cxlmi_ctx {

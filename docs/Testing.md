@@ -75,13 +75,14 @@ Tests 34 memory device commands including:
 
 #### FM-API Command Set Tests (`cxl-test-fmapi`)
 
-Tests 34 Fabric Manager API commands including:
+Tests 36 Fabric Manager API commands including:
 
 - **Physical Switch**: identify switch, physical port state/control
 - **Virtual Switch**: get/bind/unbind vPPB, generate AER event
 - **MLD Port**: tunnel management command, MLD port operations
 - **Multi-headed Device**: get MHD info
 - **Dynamic Capacity**: DCD info, region config, DC operations
+- **PBR Switch**: identify PBR switch, get PBR link partner info
 
 ### Transport Options
 

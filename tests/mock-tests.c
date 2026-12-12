@@ -56,6 +56,25 @@ static const char *current_suite = NULL;
 static struct cxlmi_ctx *test_ctx;
 static struct cxlmi_endpoint *test_ep;
 
+/* Helper to write little-endian values to potentially unaligned buffer */
+static void write_le16(uint8_t *p, uint16_t v)
+{
+	leint16_t le = cpu_to_le16(v);
+	memcpy(p, &le, sizeof(le));
+}
+
+static void write_le32(uint8_t *p, uint32_t v)
+{
+	leint32_t le = cpu_to_le32(v);
+	memcpy(p, &le, sizeof(le));
+}
+
+static void write_le64(uint8_t *p, uint64_t v)
+{
+	leint64_t le = cpu_to_le64(v);
+	memcpy(p, &le, sizeof(le));
+}
+
 /* Helper: set multiple identical responses for retry testing */
 static int mock_set_response_n(struct cxlmi_endpoint *ep,
 			       uint8_t command_set, uint8_t command,
@@ -3248,6 +3267,540 @@ static int test_cmd_fmapi_dc_list_tags_error(void)
 	ASSERT_TRUE(ret->num_tags_returned == 0x5a5a5a5a,
 		    "output written for a failed command");
 
+	return 0;
+}
+
+/*
+ * Identify PBR Switch (5700h): no input payload, and the 0Ch-byte
+ * response of Table 7-114 decoded.
+ */
+static int test_cmd_fmapi_identify_pbr_switch(void)
+{
+	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp ret;
+	uint8_t rsp[0x0c] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	write_le64(&rsp[0x00], 0x8000000000000005ULL);
+	rsp[0x08] = 4;		/* Number of DRTs */
+	rsp[0x09] = 2;		/* Number of RGTs */
+	rsp[0x0b] = 0xc5;	/* Random, Advanced CA, vendor modes 1 and 2 */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_fmapi_identify_pbr_switch(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x00, "command should be 0x00");
+	ASSERT_EQ(payload_size, 0, "no input payload");
+	ASSERT_TRUE(ret.gae_support_map == 0x8000000000000005ULL,
+		    "GAE Support Map mismatch");
+	ASSERT_EQ(ret.num_drts, 4, "Number of DRTs mismatch");
+	ASSERT_EQ(ret.num_rgts, 2, "Number of RGTs mismatch");
+	ASSERT_EQ(ret.routing_modes_supported, 0xc5,
+		  "routing modes supported mismatch");
+	return 0;
+}
+
+/* An error response has no payload: its return code is returned */
+static int test_cmd_fmapi_identify_pbr_switch_error(void)
+{
+	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp ret;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x00, CXLMI_RET_INTERNAL,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_identify_pbr_switch(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INTERNAL, "expected Internal Error");
+	return 0;
+}
+
+/* A Fabric Crawl Out request with room for a 10h-byte management command */
+#define CRAWL_OUT_REQ(req)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_fabric_crawl_out_req) + \
+			  0x10] = {0};					\
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_req *req =		\
+		(struct cxlmi_cmd_fmapi_fabric_crawl_out_req *)req##_buf
+
+/*
+ * A Fabric Crawl Out result with room for 20h bytes of response message,
+ * and one guard byte past them; all set to 0x5a.
+ */
+#define CRAWL_OUT_RET(ret)						\
+	uint8_t ret##_buf[sizeof(struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp) + \
+			  0x20 + 1];					\
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *ret =		\
+		(struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *)memset(ret##_buf, \
+								  0x5a, \
+								  sizeof(ret##_buf))
+
+/* An Identify (0001h) request in the CCI Message Format, 0Ch bytes */
+static void crawl_out_identify_req(uint8_t *msg)
+{
+	memset(msg, 0, 0x0c);
+	msg[1] = 0x42;		/* Message Tag */
+	msg[3] = 0x01;		/* Command */
+	msg[4] = 0x00;		/* Command Set */
+}
+
+/*
+ * A Fabric Crawl Out response: Response Length of @len, and a response
+ * message of @msg_len bytes, numbered from 1.
+ */
+static size_t crawl_out_rsp(uint8_t *buf, uint16_t len, size_t msg_len)
+{
+	size_t i;
+
+	write_le16(&buf[0], len);
+	buf[2] = 0;
+	buf[3] = 0;
+	for (i = 0; i < msg_len; i++)
+		buf[4 + i] = (uint8_t)(i + 1);
+	return 4 + msg_len;
+}
+
+/*
+ * Fabric Crawl Out (5701h) to a PID: the request of Table 7-115, with the
+ * reserved bits 15:12 of the PID and 7:4 of Target Type sent as 0, and the
+ * management command at offset 6; the response of Table 7-116 returned.
+ */
+static int test_cmd_fmapi_fabric_crawl_out(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t rsp[0x40], payload[0x40];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	req->target = 0xf123;
+	req->target_type = 0xf1;	/* PBR-ID, reserved bits set */
+	req->rsvd = 0xff;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x1e, 0x1e));
+	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x01, "command should be 0x01");
+	ASSERT_EQ(payload_size, 6 + 0x0c, "request payload is 6 + Command Size");
+	ASSERT_EQ(payload[0], 0x23, "Target PID low byte");
+	ASSERT_EQ(payload[1], 0x01, "Target bits 15:12 must be 0");
+	ASSERT_EQ(payload[2], 0x01, "Target Type bits 7:4 must be 0");
+	ASSERT_EQ(payload[3], 0x00, "reserved byte must be 0");
+	ASSERT_EQ(payload[4], 0x0c, "Command Size low byte");
+	ASSERT_EQ(payload[5], 0x00, "Command Size high byte");
+	ASSERT_EQ(payload[6 + 1], 0x42, "management command tag");
+	ASSERT_EQ(payload[6 + 3], 0x01, "management command opcode");
+	for (i = 0; i < 0x0c; i++)
+		ASSERT_EQ(payload[6 + i], req->management_command[i],
+			  "management command mismatch");
+
+	ASSERT_EQ(ret->response_length, 0x1e, "Response Length mismatch");
+	for (i = 0; i < 0x1e; i++)
+		ASSERT_EQ(ret->response_message[i], i + 1,
+			  "response message mismatch");
+	ASSERT_EQ(ret->response_message[0x1e], 0, "unused byte not cleared");
+	ASSERT_EQ(ret->response_message[0x1f], 0, "unused byte not cleared");
+	ASSERT_EQ(ret->response_message[0x20], 0x5a,
+		  "wrote past the caller's buffer");
+	return 0;
+}
+
+/* Target Type 0h: the egress port in bits 7:0, bits 15:8 sent as 0 */
+static int test_cmd_fmapi_fabric_crawl_out_port(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t rsp[0x40], payload[0x40];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	req->target = 0x1234;
+	req->target_type = 0x00;
+	req->command_size = 0x10;
+	crawl_out_identify_req(req->management_command);
+	req->management_command[5] = 0x04;	/* a 4-byte payload */
+	req->management_command[0x0c] = 0xaa;
+	req->management_command[0x0f] = 0xbb;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x0c, 0x0c));
+	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, 6 + 0x10, "request payload is 6 + Command Size");
+	ASSERT_EQ(payload[0], 0x34, "Port Number");
+	ASSERT_EQ(payload[1], 0x00, "Target bits 15:8 must be 0");
+	ASSERT_EQ(payload[2], 0x00, "Target Type");
+	ASSERT_EQ(payload[4], 0x10, "Command Size");
+	ASSERT_EQ(payload[6 + 0x0c], 0xaa, "management command payload");
+	ASSERT_EQ(payload[6 + 0x0f], 0xbb, "management command payload end");
+	ASSERT_EQ(ret->response_length, 0x0c, "Response Length mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. no DRT entry for the PID: nothing is returned */
+static int test_cmd_fmapi_fabric_crawl_out_error(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	int rc;
+
+	req->target = 0x0123;
+	req->target_type = 0x01;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->response_length, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * Requests refused before sending: a reserved Target Type, a management
+ * command shorter than a CCI message header, and a response buffer larger
+ * than a response.
+ */
+static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	unsigned int sent, returned;
+	int rc_type, rc_size, rc_ret;
+	int errno_type, errno_size, errno_ret;
+
+	req->target = 0x0001;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	req->target_type = 0x02;
+	errno = 0;
+	rc_type = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	errno_type = errno;
+
+	req->target_type = 0x01;
+	req->command_size = 0x0b;
+	errno = 0;
+	rc_size = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	errno_size = errno;
+
+	req->command_size = 0x0c;
+	errno = 0;
+	rc_ret = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
+						  0xfffff - 3);
+	errno_ret = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc_type, -1, "reserved Target Type must fail");
+	ASSERT_EQ(errno_type, EINVAL, "expected EINVAL for the Target Type");
+	ASSERT_EQ(rc_size, -1, "a command shorter than a header must fail");
+	ASSERT_EQ(errno_size, EINVAL, "expected EINVAL for the Command Size");
+	ASSERT_EQ(rc_ret, -1, "a response larger than a message must fail");
+	ASSERT_EQ(errno_ret, EINVAL, "expected EINVAL for the response size");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+/* The largest response buffer that fits in a response is accepted */
+static int test_cmd_fmapi_fabric_crawl_out_max(void)
+{
+	CRAWL_OUT_REQ(req);
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *ret;
+	uint8_t rsp[0x40];
+	uint16_t len;
+	int rc;
+
+	req->target = 0x0001;
+	req->target_type = 0x01;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ret = calloc(1, sizeof(*ret) + 0xfffff - 4);
+	if (!ret) {
+		teardown();
+		ASSERT_TRUE(0, "allocation failed");
+	}
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x0c, 0x0c));
+	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
+					      0xfffff - 4);
+	len = ret->response_length;
+	free(ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(len, 0x0c, "Response Length mismatch");
+	return 0;
+}
+
+/*
+ * A Response Length past the end of the response, or past the caller's
+ * buffer (the response is cut to the buffer), is refused.
+ */
+static int test_cmd_fmapi_fabric_crawl_out_too_long(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t rsp[0x40];
+	int rc_len, rc_big, errno_len, errno_big;
+
+	req->target = 0x0001;
+	req->target_type = 0x01;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	/* says 20h bytes, carries 10h */
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x20, 0x10));
+	errno = 0;
+	rc_len = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	errno_len = errno;
+
+	/* 30h bytes, for a caller with room for 20h */
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x30, 0x30));
+	errno = 0;
+	rc_big = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	errno_big = errno;
+	teardown();
+
+	ASSERT_EQ(rc_len, -1, "Response Length past the response accepted");
+	ASSERT_EQ(errno_len, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc_big, -1, "Response Length past the buffer accepted");
+	ASSERT_EQ(errno_big, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->response_message[0x20], 0x5a,
+		  "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A response with no room for the 4-byte header is refused */
+static int test_cmd_fmapi_fabric_crawl_out_no_header(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t rsp[2] = { 0x0c, 0x00 };
+	int rc;
+
+	req->target = 0x0001;
+	req->target_type = 0x01;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "a response shorter than its header accepted");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	return 0;
+}
+
+#define LINK_PARTNER_BLOCK_SZ 0x36
+
+/* A Get PBR Link Partner Info result with room for @n blocks */
+#define LINK_PARTNER_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_link_partner_info_block))
+
+/* A Link Partner Info block (Table 7-119) for @port, at @blk */
+static void link_partner_block(uint8_t *blk, uint8_t port)
+{
+	int i;
+
+	blk[0x00] = port;				/* Port ID */
+	blk[0x01] = port + 0x10;			/* Far End Port ID */
+	write_le16(&blk[0x02], 0xa000 | (port << 4) | 3);
+	for (i = 0; i < 0x10; i++) {
+		blk[0x04 + i] = port + i;		/* Link Partner ID */
+		blk[0x16 + i] = 0xa0 + i;		/* Primary FM UUID */
+		blk[0x26 + i] = 0xb0 + i;		/* Secondary FM UUID */
+	}
+	blk[0x14] = 0x0f;				/* Standard FC VC List */
+	blk[0x15] = 0x03;				/* UIO FC VC List */
+}
+
+/*
+ * Get PBR Link Partner Info (5702h): the request of Table 7-117, and the
+ * response of Tables 7-118 and 7-119 decoded, Device Type kept in bits
+ * 15:12 of the PID field.
+ */
+static int test_cmd_fmapi_get_pbr_link_partner_info(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req) + 2];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *req = (void *)req_buf;
+	uint8_t ret_buf[LINK_PARTNER_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_link_partner_info_block *b;
+	uint8_t rsp[4 + 2 * LINK_PARTNER_BLOCK_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, n, rc;
+
+	req->num_ports = 2;
+	req->port_id_list[0] = 3;
+	req->port_id_list[1] = 7;
+
+	rsp[0] = 2;
+	rsp[1] = rsp[2] = rsp[3] = 0;
+	link_partner_block(&rsp[4], 3);
+	link_partner_block(&rsp[4 + LINK_PARTNER_BLOCK_SZ], 7);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x02, "command should be 0x02");
+	ASSERT_EQ(payload_size, 3, "request payload is 1 + Number of Ports");
+	ASSERT_EQ(payload[0], 2, "Number of Ports");
+	ASSERT_EQ(payload[1], 3, "first Port ID");
+	ASSERT_EQ(payload[2], 7, "second Port ID");
+
+	ASSERT_EQ(sizeof(*b), LINK_PARTNER_BLOCK_SZ, "a block is 36h bytes");
+	ASSERT_EQ(ret->num_ports, 2, "Number of Ports mismatch");
+	for (n = 0; n < 2; n++) {
+		uint8_t port = n ? 7 : 3;
+
+		b = &ret->link_partner_info_list[n];
+		ASSERT_EQ(b->port_id, port, "Port ID mismatch");
+		ASSERT_EQ(b->far_end_port_id, port + 0x10, "Far End Port ID mismatch");
+		ASSERT_EQ(b->pid_device_type, 0xa000 | (port << 4) | 3,
+			  "PID/Device Type mismatch, or Device Type dropped");
+		ASSERT_EQ(b->std_fc_vc_list, 0x0f, "Standard FC VC List mismatch");
+		ASSERT_EQ(b->uio_fc_vc_list, 0x03, "UIO FC VC List mismatch");
+		for (i = 0; i < 0x10; i++) {
+			ASSERT_EQ(b->link_partner_id[i], port + i,
+				  "Link Partner ID mismatch");
+			ASSERT_EQ(b->primary_fm_uuid[i], 0xa0 + i,
+				  "Primary FM UUID mismatch");
+			ASSERT_EQ(b->secondary_fm_uuid[i], 0xb0 + i,
+				  "Secondary FM UUID mismatch");
+		}
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a port that is not a PBR link: nothing returned */
+static int test_cmd_fmapi_get_pbr_link_partner_info_error(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req) + 1];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *req = (void *)req_buf;
+	uint8_t ret_buf[LINK_PARTNER_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req->num_ports = 1;
+	req->port_id_list[0] = 9;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_ports, 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* More blocks than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_pbr_link_partner_info_too_many(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req) + 1];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *req = (void *)req_buf;
+	uint8_t ret_buf[LINK_PARTNER_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * LINK_PARTNER_BLOCK_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req->num_ports = 1;
+	req->port_id_list[0] = 3;
+
+	rsp[0] = 2;
+	link_partner_block(&rsp[4], 3);
+	link_partner_block(&rsp[4 + LINK_PARTNER_BLOCK_SZ], 7);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more blocks than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
+	for (i = LINK_PARTNER_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Ports larger than the blocks the response carries */
+static int test_cmd_fmapi_get_pbr_link_partner_info_short(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req) + 2];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *req = (void *)req_buf;
+	uint8_t ret_buf[LINK_PARTNER_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + LINK_PARTNER_BLOCK_SZ] = {0};
+	int rc;
+
+	req->num_ports = 2;
+	req->port_id_list[0] = 3;
+	req->port_id_list[1] = 7;
+
+	rsp[0] = 2;
+	link_partner_block(&rsp[4], 3);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "blocks missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
 	return 0;
 }
 
@@ -8238,25 +8791,6 @@ static int test_response_fmapi_get_head_info(void)
 	return 0;
 }
 
-/* Helper to write little-endian values to potentially unaligned buffer */
-static void write_le16(uint8_t *p, uint16_t v)
-{
-	leint16_t le = cpu_to_le16(v);
-	memcpy(p, &le, sizeof(le));
-}
-
-static void write_le32(uint8_t *p, uint32_t v)
-{
-	leint32_t le = cpu_to_le32(v);
-	memcpy(p, &le, sizeof(le));
-}
-
-static void write_le64(uint8_t *p, uint64_t v)
-{
-	leint64_t le = cpu_to_le64(v);
-	memcpy(p, &le, sizeof(le));
-}
-
 static int test_response_fmapi_get_dc_reg_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
@@ -11486,6 +12020,21 @@ int main(void)
 	RUN_TEST(test_cmd_vendor_specific_no_output);
 	RUN_TEST(test_cmd_vendor_specific_device_error);
 	RUN_TEST(test_cmd_vendor_specific_bad_args);
+
+	TEST_SUITE("FM-API PBR Switch Commands");
+	RUN_TEST(test_cmd_fmapi_identify_pbr_switch);
+	RUN_TEST(test_cmd_fmapi_identify_pbr_switch_error);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_port);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_error);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_bad_args);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_max);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_too_long);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_no_header);
+	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info);
+	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_error);
+	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_too_many);
+	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_short);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

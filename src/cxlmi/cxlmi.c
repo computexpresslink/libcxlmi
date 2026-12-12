@@ -1175,6 +1175,7 @@ static bool cxlmi_cmd_is_fmapi(int cmdset)
 	case MLD_COMPONENTS:
 	case MHD:
 	case DCD_MANAGEMENT:
+	case PBR_SWITCH:
 		return true;
 	default:
 		return false;

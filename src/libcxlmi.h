@@ -936,6 +936,75 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_dc_list_tags_req *in,
 			struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret);
 
+/**
+ * cxlmi_cmd_fmapi_identify_pbr_switch() - Identify PBR Switch (5700h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: GAE Support Map (bit n set if VCS n has a GAE instance), Number of
+ *	DRTs, Number of RGTs, and the dynamic routing modes supported: bit 0
+ *	Random, bit 1 Congestion Avoidance, bit 2 Advanced Congestion
+ *	Avoidance, bit 6 Vendor-specific Routing Mode 1, bit 7 Vendor-specific
+ *	Routing Mode 2.
+ *
+ * Return: 0 on success; a CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_fabric_crawl_out() - Fabric Crawl Out (5701h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Target Type (0h Port Number, 1h PBR-ID), Target (the egress port
+ *	number in bits 7:0 for Target Type 0h, the target PID in bits 11:0
+ *	for Target Type 1h; the other bits are sent as 0), Command Size, and
+ *	the Management Command: Command Size bytes of a complete request
+ *	message in the CCI Message Format, header included, built by the
+ *	caller.
+ * @ret: Response Length, and the Response Message: the response in the
+ *	CCI Message Format, header included. It must have room for
+ *	@ret_msg_size bytes of response_message.
+ * @ret_msg_size: the longest Response Message accepted, in bytes.
+ *
+ * The response message is returned as is: its header holds the return
+ * code of the tunneled command, which may fail while Fabric Crawl Out
+ * succeeds. The bytes of @ret->response_message past Response Length are
+ * set to 0.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the target is
+ * a nonexistent switch port or a PID with no valid DRT entry; or -1, with
+ * errno EINVAL if Target Type is reserved, Command Size is less than a CCI
+ * message header or @ret_msg_size does not fit in a response, or EPROTO if
+ * the Response Length is more than the switch returned or than
+ * @ret_msg_size.
+ */
+int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_req *in,
+	struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *ret,
+	size_t ret_msg_size);
+
+/**
+ * cxlmi_cmd_fmapi_get_pbr_link_partner_info() - Get PBR Link Partner Info
+ *	(5702h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Number of Ports, and the Port ID List of that many ports.
+ * @ret: Number of Ports, and a Link Partner Info block for each, as
+ *	reported in the latest Link Partner Info VDM received on the port.
+ *	In each block, pid_device_type holds the PID in bits 11:0 and the
+ *	Device Type in bits 15:12. It must have room for @in->num_ports
+ *	blocks.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more blocks than were requested, or fewer than it reports.
+ */
+int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *in,
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

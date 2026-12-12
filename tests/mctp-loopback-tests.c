@@ -132,6 +132,13 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 			out[70] = 1;		/* bound vPPBs */
 			return 73;
 		}
+		if (opcode == 0x5700 && r->is_switch) {
+			/* Identify PBR Switch */
+			memset(out, 0, 12);
+			out[8] = 2;		/* DRTs */
+			out[9] = 1;		/* RGTs */
+			return 12;
+		}
 		*rc = CXLMI_RET_UNSUPPORTED;
 		return 0;
 	}
@@ -644,6 +651,14 @@ static void test_commands(bool is_switch)
 		      sw.num_total_vppb == 3,
 		      "identify switch: %d, %d ports, %d vPPBs", rc,
 		      sw.num_physical_ports, sw.num_total_vppb);
+
+		/* the PBR Switch set (57h) is FM-API too */
+		struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp pbr = { 0 };
+
+		rc = cxlmi_cmd_fmapi_identify_pbr_switch(ep, NULL, &pbr);
+		CHECK(rc == 0 && pbr.num_drts == 2 && pbr.num_rgts == 1,
+		      "identify PBR switch: %d, %d DRTs, %d RGTs", rc,
+		      pbr.num_drts, pbr.num_rgts);
 	} else {
 		struct cxlmi_cmd_memdev_identify_rsp md = { 0 };
 		struct cxlmi_cmd_memdev_get_poison_list_req poison_req = {

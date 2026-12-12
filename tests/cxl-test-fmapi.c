@@ -1154,6 +1154,117 @@ static void test_dc_list_tags(struct cxlmi_endpoint *ep)
 }
 
 /*
+ * PBR Switch Commands: only the read-only ones. Fabric Crawl Out and the
+ * Configure/Set commands change the fabric, and are not sent.
+ */
+
+static void test_identify_pbr_switch(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp rsp = {0};
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_identify_pbr_switch(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("identify_pbr_switch", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("identify_pbr_switch", rc_str(rc));
+		return;
+	}
+	/* "This value shall be greater than 0." (Table 7-114) */
+	if (rsp.num_drts == 0) {
+		TEST_FAIL("identify_pbr_switch", "Number of DRTs is 0");
+		return;
+	}
+
+	TEST_PASS("identify_pbr_switch");
+	if (verbose) {
+		printf("           gae_support_map: 0x%016llx\n",
+		       (unsigned long long)rsp.gae_support_map);
+		printf("           num_drts: %u\n", rsp.num_drts);
+		printf("           num_rgts: %u\n", rsp.num_rgts);
+		printf("           routing_modes_supported: 0x%02x\n",
+		       rsp.routing_modes_supported);
+	}
+}
+
+static void test_get_pbr_link_partner_info(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp id = {0};
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *req;
+	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *rsp;
+	int rc, num_active_ports = 0, port_idx = 0;
+
+	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, get_tunnel_info(), &id);
+	if (rc) {
+		TEST_SKIP("get_pbr_link_partner_info", "identify switch failed");
+		return;
+	}
+
+	for (int i = 0; i < 256; i++) {
+		if (id.active_port_bitmask[i / 8] & (1 << (i % 8)))
+			num_active_ports++;
+	}
+	if (num_active_ports == 0) {
+		TEST_SKIP("get_pbr_link_partner_info", "no active ports");
+		return;
+	}
+	/* Number of Ports is one byte */
+	if (num_active_ports > 255)
+		num_active_ports = 255;
+
+	req = calloc(1, sizeof(*req) + num_active_ports);
+	rsp = calloc(1, sizeof(*rsp) +
+		     num_active_ports * sizeof(rsp->link_partner_info_list[0]));
+	if (!req || !rsp) {
+		TEST_FAIL("get_pbr_link_partner_info", "allocation failed");
+		free(req);
+		free(rsp);
+		return;
+	}
+
+	req->num_ports = num_active_ports;
+	for (int i = 0; i < 256 && port_idx < num_active_ports; i++) {
+		if (id.active_port_bitmask[i / 8] & (1 << (i % 8)))
+			req->port_id_list[port_idx++] = i;
+	}
+
+	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(ep, get_tunnel_info(),
+						       req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_pbr_link_partner_info", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_pbr_link_partner_info",
+			  "an active port is not a PBR link");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_pbr_link_partner_info", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_pbr_link_partner_info");
+	if (verbose) {
+		printf("           num_ports: %u\n", rsp->num_ports);
+		for (int i = 0; i < rsp->num_ports; i++) {
+			struct cxlmi_cmd_fmapi_link_partner_info_block *b =
+				&rsp->link_partner_info_list[i];
+
+			printf("             [%d] port_id: %u, far_end_port_id: %u, pid: 0x%03x, device_type: %u\n",
+			       i, b->port_id, b->far_end_port_id,
+			       b->pid_device_type & 0xfff,
+			       b->pid_device_type >> 12);
+		}
+	}
+out:
+	free(req);
+	free(rsp);
+}
+
+/*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
  * These tests verify that commands can be properly tunneled:
@@ -1433,6 +1544,10 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_dc_add_reference(ep);
 	test_dc_remove_reference(ep);
 	test_dc_list_tags(ep);
+
+	/* PBR Switch Commands */
+	test_identify_pbr_switch(ep);
+	test_get_pbr_link_partner_info(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

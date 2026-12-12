@@ -729,6 +729,9 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_fmapi_dc_add_reference()` - DC add reference
 - `cxlmi_cmd_fmapi_dc_remove_reference()` - DC remove reference
 - `cxlmi_cmd_fmapi_dc_list_tags()` - DC list tags
+- `cxlmi_cmd_fmapi_identify_pbr_switch()` - Identify PBR switch
+- `cxlmi_cmd_fmapi_fabric_crawl_out()` - Fabric crawl out
+- `cxlmi_cmd_fmapi_get_pbr_link_partner_info()` - Get PBR link partner info
 
 ## Compatibility
 

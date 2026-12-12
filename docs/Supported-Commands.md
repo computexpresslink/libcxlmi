@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **61%** (100 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **62%** (103 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~47% supported)
+## FM-API Commands (~51% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -172,9 +172,9 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5607h`        | [DC Remove Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dc-remove-reference-5607h) |
 |                                       | ✅ `5608h`        | [DC List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dc-list-tags-5608h) |
 | **PBR Switch** |                   |                                            |
-|                                       | `5700h`           | Identify PBR Switch                      |
-|                                       | `5701h`           | Fabric Crawl Out                         |
-|                                       | `5702h`           | Get PBR Link Partner Info                |
+|                                       | ✅ `5700h`        | [Identify PBR Switch](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-pbr-switch-5700h) |
+|                                       | ✅ `5701h`        | [Fabric Crawl Out](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#fabric-crawl-out-5701h) |
+|                                       | ✅ `5702h`        | [Get PBR Link Partner Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pbr-link-partner-info-5702h) |
 |                                       | `5703h`           | Get PID Target List                      |
 |                                       | `5704h`           | Configure PID Assignment                 |
 |                                       | `5705h`           | Get PID Binding                          |
