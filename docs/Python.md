@@ -141,11 +141,11 @@ This is a limitation of ctypeslib2, which parses the clang AST to generate the b
 Pre-processor macros are not included in the AST, thus are not translated to Python.
 
     This includes all of the tunnel initialization helper macros:
-        - `cxlmi_tunnel_mld(ld)` - Create MLD tunnel info
-        - `cxlmi_tunnel_switch(port)` - Create switch tunnel info
-        - `cxlmi_tunnel_switch_mld(port, ld)` - Create switch→MLD tunnel info
-        - `cxlmi_tunnel_mhd()` - Create MHD tunnel info
-        - `cxlmi_tunnel_free(ti)` - Free tunnel info
+        - `DEFINE_CXLMI_TUNNEL_MLD(name, ld)`, `CXLMI_TUNNEL_MLD(ld)` - MLD tunnel info
+        - `DEFINE_CXLMI_TUNNEL_SWITCH(name, port)`, `CXLMI_TUNNEL_SWITCH(port)` - Switch tunnel info
+        - `DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)`, `CXLMI_TUNNEL_SWITCH_MLD(port, ld)` - Switch→MLD tunnel info
+        - `DEFINE_CXLMI_TUNNEL_MHD(name)`, `CXLMI_TUNNEL_MHD` - MHD tunnel info
+        - `CXLMI_NO_TUNNEL` - No tunneling (pass `None` instead)
 
     tunnel_info structs can still be manually initialized. See `examples/python/tunnel_example.py` for examples each of the tunneling situations above.
 
@@ -174,10 +174,10 @@ Unspecified fields default to zero / false / null.
 For example:
 ```python
 # Default initialize tunnel_info
-ti = struct_cxlmi_tunnel_info()
+ti = cxlmi.struct_cxlmi_tunnel_info()
 
 # Initialize all fields
-ti = struct_cxlmi_tunnel_info(
+ti = cxlmi.struct_cxlmi_tunnel_info(
     port=3,
     ld=2,
     level=0,
@@ -185,7 +185,7 @@ ti = struct_cxlmi_tunnel_info(
 )
 
 # Initialize some fields
-ti = struct_cxlmi_tunnel_info(
+ti = cxlmi.struct_cxlmi_tunnel_info(
     port=3,
     ld=2,
 )
@@ -194,7 +194,7 @@ ti = struct_cxlmi_tunnel_info(
 This applies to all structs.
 
 ### Opening IOCTL EPs
-To open a specific device, use the built-in `.endcode()` function to convert a
+To open a specific device, use the built-in `.encode()` function to convert a
 string to `ctypes.c_char_p` because Python `str` cannot be automatically cast to
 `char *`
 
@@ -291,19 +291,20 @@ Important notes and gotchas
 
 --------------------------------------------------------
 
-`examples/python/fmapi_get_dc_region_extent_list.py` demonstrates this pattern. It allocates a
-buffer for five `struct_cxlmi_fmapi_dc_extent` entries, sends the command to the device
+The following snippet demonstrates this pattern. It allocates a buffer for
+`req.extent_count` `struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0` entries (the element
+type of the response's `extents` flexible array), sends the command to the device
 and reads the extent information out of the returned list.
 
 ```python
 # Allocate one contiguous buffer: header + N extents
 total_size = ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) + \
-            req.extent_count * ctypes.sizeof(struct_cxlmi_fmapi_dc_extent)
+            req.extent_count * ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0)
 buf = ctypes.create_string_buffer(total_size)
 
 # Create typed views into the buffer
 rsp = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp.from_buffer(buf)
-extents = struct_cxlmi_fmapi_dc_extent * req.extent_count
+extents = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0 * req.extent_count
 rsp_extents = extents.from_buffer(buf, ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp))
 
 # Create array for extents in response
@@ -350,6 +351,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 #### Endpoint Configuration
 - `cxlmi.cxlmi_endpoint_get_timeout(ep)` - Get timeout in milliseconds
 - `cxlmi.cxlmi_endpoint_set_timeout(ep, timeout_ms)` - Set timeout
+- `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
 - `cxlmi.cxlmi_endpoint_has_fmapi(ep)` - Check FM-API support
 - `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set
 - `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set
@@ -357,7 +359,6 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 #### Endpoint Iteration
 - `cxlmi.cxlmi_first_endpoint(ctx)` - Get first endpoint
 - `cxlmi.cxlmi_next_endpoint(ctx, ep)` - Get next endpoint
-- `cxlmi.endpoints(ctx)` - Python generator for iteration
 
 ### Usage Examples
 
@@ -386,10 +387,10 @@ cxlmi.cxlmi_free_ctx(ctx)
 
 ```python
 # Open MCTP endpoint
-ep = cxlmi.cxlmi_open_mctp(ctx, net=0, eid=8)
+ep = cxlmi.cxlmi_open_mctp(ctx, 0, 8)  # net 0, EID 8
 
 # Open character device endpoint
-ep = cxlmi.cxlmi_open(ctx, "mem0")
+ep = cxlmi.cxlmi_open(ctx, b"mem0")
 
 # Get/set timeout
 timeout = cxlmi.cxlmi_endpoint_get_timeout(ep)
@@ -406,12 +407,6 @@ cxlmi.cxlmi_close(ep)
 #### Iterating Endpoints
 
 ```python
-# Use the helper generator function
-for ep in cxlmi.endpoints(ctx):
-    # Work with endpoint
-    pass
-
-# Or manually iterate
 ep = cxlmi.cxlmi_first_endpoint(ctx)
 while ep:
     # Work with endpoint
@@ -424,25 +419,28 @@ Commands follow the C API pattern with Python-friendly argument passing:
 
 ```python
 # Commands with output only
-ident = cxlmi.cxlmi_cmd_identify()
+ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
 cxlmi.cxlmi_cmd_identify(ep, None, ident)  # None = no tunneling
 print(f"Vendor ID: 0x{ident.vendor_id:04x}")
 print(f"Device ID: 0x{ident.device_id:04x}")
 
 # Commands with input and output
-req = cxlmi.cxlmi_cmd_get_event_records_req()
-req.event_log = cxlmi.CXLMI_EVENT_LOG_INFO
-rsp = cxlmi.cxlmi_cmd_get_event_records_rsp()
+req = cxlmi.struct_cxlmi_cmd_get_event_records_req()
+req.event_log = 0  # Informational Event Log
+# Room for up to 20 (CXLMI_MAX_SUPPORTED_EVENT_RECORDS) records: see Flexible Arrays
+buf = ctypes.create_string_buffer(ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_event_records_rsp) +
+                                  20 * ctypes.sizeof(cxlmi.struct_cxlmi_event_record))
+rsp = cxlmi.struct_cxlmi_cmd_get_event_records_rsp.from_buffer(buf)
 cxlmi.cxlmi_cmd_get_event_records(ep, None, req, rsp)
 print(f"Event record count: {rsp.record_count}")
 
 # Commands with input only
-req = cxlmi.cxlmi_cmd_set_timestamp()
+req = cxlmi.struct_cxlmi_cmd_set_timestamp_req()
 req.timestamp = 1234567890
 cxlmi.cxlmi_cmd_set_timestamp(ep, None, req)
 
 # Commands with no payload
-cxlmi.cxlmi_cmd_request_bg_operation_abort(ep, None)
+cxlmi.cxlmi_cmd_request_bg_op_abort(ep, None)
 ```
 
 Vendor-specific commands take the output buffer's size by reference: on
@@ -469,7 +467,7 @@ All CXL command structures are available as Python classes:
 
 ```python
 # Create and populate structures
-health = cxlmi.cxlmi_cmd_memdev_get_health_info()
+health = cxlmi.struct_cxlmi_cmd_memdev_get_health_info_rsp()
 cxlmi.cxlmi_cmd_memdev_get_health_info(ep, None, health)
 
 # Access fields
@@ -478,8 +476,9 @@ print(f"Dirty shutdown count: {health.dirty_shutdown_count}")
 print(f"Life used: {health.life_used}%")
 
 # Structures with flexible array members
-# The flexible array field is hidden, but all fixed fields work normally
-event_rsp = cxlmi.cxlmi_cmd_get_event_records_rsp()
+# The flexible array field is a zero-length array (records), but all fixed
+# fields work normally
+event_rsp = cxlmi.struct_cxlmi_cmd_get_event_records_rsp()
 event_rsp.overflow_err_count = 5
 event_rsp.record_count = 3
 print(f"Events: {event_rsp.record_count}")
@@ -502,7 +501,7 @@ cxlmi.CXLMI_RET_BACKGROUND     # Background operation started
 cxlmi.CXLMI_RET_INPUT          # Invalid input
 cxlmi.CXLMI_RET_UNSUPPORTED    # Unsupported command
 cxlmi.CXLMI_RET_INTERNAL       # Internal error
-# ... and 29 more return codes
+# ... and 28 more return codes
 ```
 
 ## Examples
@@ -529,8 +528,7 @@ python3 get_partition_info.py mem0
 ### Type Definitions
 
 The bindings include common C types mapped to Python:
-- `uint8_t`, `uint16_t`, `uint32_t`, `uint64_t`
-- `int8_t`, `int16_t`, `int32_t`, `int64_t`
+- `uint8_t`, `uint16_t`
 - Custom types like `c_int128` and `c_uint128`
 
 ## Testing
@@ -594,7 +592,7 @@ ti.mhd = False
 
 - Flexible-array members (C99 flexible arrays declared as `type name[]`) are represented in the generated bindings as
   a zero-length array type at the end of the structure. To use them you must allocate a contiguous buffer large enough
-  for the header plus N elements and create typed views with `.from_buffer()` (see the Flexible Array Members section
+  for the header plus N elements and create typed views with `.from_buffer()` (see the [Flexible Arrays](#flexible-arrays) section
   for an example). Importantly, keep the original buffer object alive for as long as you need the views to avoid
   use-after-free crashes.
 
@@ -620,7 +618,7 @@ provided string/utility helpers for safe conversions between C pointers and Pyth
 
 ## Command Reference
 
-The Python bindings expose all CXL commands across four command sets:
+The Python bindings expose all CXL commands across three command sets:
 
 #### Generic Component Commands
 - `cxlmi_cmd_identify()` - Device identification
@@ -757,7 +755,7 @@ The Python bindings expose all CXL commands across four command sets:
 
 - **Python versions**: 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12+
 - **Platforms**: Linux (MCTP and character device endpoints)
-- **CXL specifications**: CXL 2.0, 3.0, 3.1, 3.2
+- **CXL specifications**: CXL 2.0, 3.0, 3.1, 3.2, 4.0
 
 ## License
 
