@@ -212,5 +212,5 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | `5900h`           | Identify VCS GAE                         |
 |                                       | `5901h`           | Get VCS PID Access Vectors               |
 |                                       | `5902h`           | Configure VCS PID Access                 |
-|                                       | `5903h`           | Get VendPrefixLO State                   |
-|                                       | `5904h`           | Set VendPrefixLO State                   |
+|                                       | `5903h`           | Get VendPrefixL0 State                   |
+|                                       | `5904h`           | Set VendPrefixL0 State                   |
