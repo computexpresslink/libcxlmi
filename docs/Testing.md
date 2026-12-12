@@ -61,15 +61,17 @@ Tests 29 generic CXL commands including:
 
 #### Memory Device Command Set Tests (`cxl-test-memdev`)
 
-Tests 35 memory device commands including:
+Tests 34 memory device commands including:
 
 - **Identity/Capacity**: identify, partition info
 - **Label Storage Area**: get/set LSA
 - **Health**: health info, alert config, shutdown state
 - **Media**: poison list, inject/clear poison, scan media
-- **Sanitize**: sanitize, secure erase
+- **Sanitize**: sanitize, secure erase, media operations
+- **QoS**: SLD QoS control and status
 - **Dynamic Capacity**: DCD config, extent list, add/release DC
-- **Security**: get security state, passphrase operations, freeze security
+- **Security**: get security state, passphrase operations, freeze security,
+  security send/receive
 
 #### FM-API Command Set Tests (`cxl-test-fmapi`)
 
