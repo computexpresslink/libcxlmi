@@ -1005,6 +1005,96 @@ int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *in,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret);
 
+/**
+ * cxlmi_cmd_fmapi_get_pid_target_list() - Get PID Target List (5703h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Start Index of the first target to return, and Number of Targets,
+ *	the most targets to return.
+ * @ret: Total Number of Targets the switch supports, Number of Targets
+ *	returned, and a Target List entry for each: Target ID, Target Type
+ *	(bits 2:0: 0h Fabric Port, 1h Host Edge Port, 2h Downstream Edge
+ *	Port), Instance ID, VCS ID (valid only for a Host Edge Port),
+ *	Physical Port ID, and the PID currently assigned (bits 11:0, FFFh if
+ *	unassigned). Reserved bits are returned as 0. It must have room for
+ *	@in->num_targets entries.
+ *
+ * The list does not include the PID assigned to the switch itself with
+ * Claim Ownership.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more targets than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_configure_pid_assignment() - Configure PID Assignment
+ *	(5704h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Operation (bits 2:0: 0h Assign PID, 1h Clear PID), Number of
+ *	Targets, and a PID Assignment List of that many entries: the PID
+ *	(bits 11:0), the Target ID as reported by Get PID Target List, and
+ *	the Instance ID. Reserved bits are sent as 0.
+ *
+ * The switch does not update its DRT entries for the PIDs assigned or
+ * cleared: use Set DRT for that.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if a target is
+ * invalid or a PID is already assigned to another target in the switch;
+ * or -1, with errno EINVAL if Operation is reserved.
+ */
+int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_pid_binding() - Get PID Binding (5705h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Target VCS, and Target vPPB (reserved when the binding target is a
+ *	Host ES VCS).
+ * @ret: the PID of the remote binding target (bits 11:0, FFFh if unbound),
+ *	and the Latency Entry Base Unit, Latency Entry, BW Entry Base Unit
+ *	and BW Entry of the path between host and target device, as in the
+ *	ACPI HMAT System Locality Latency and Bandwidth Information
+ *	Structure, valid only when the binding target is a Downstream ES VCS.
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
+ * command in the background, in which case @ret is not written; another
+ * CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_binding_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_configure_pid_binding() - Configure PID Binding (5706h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: Operation (bits 2:0: 0h Bind, 1h Unbind), Target VCS, Target vPPB
+ *	(reserved when the binding target is a Downstream ES VCS), the PID of
+ *	the remote binding target (bits 11:0), and the Latency Entry Base
+ *	Unit, Latency Entry, BW Entry Base Unit and BW Entry of the path
+ *	between host and target device, as in the ACPI HMAT System Locality
+ *	Latency and Bandwidth Information Structure (reserved when the
+ *	binding target is a Host ES VCS). Reserved bits and bytes are sent
+ *	as 0; Target vPPB and the latency and bandwidth fields are sent as
+ *	given.
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
+ * command in the background; another CXL return code; or -1, with errno
+ * EINVAL if Operation is reserved.
+ */
+int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

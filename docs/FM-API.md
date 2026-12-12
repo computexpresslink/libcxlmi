@@ -48,6 +48,10 @@ command set, as per the latest specification.
    * [Identify PBR Switch (5700h)](#identify-pbr-switch-5700h)
    * [Fabric Crawl Out (5701h)](#fabric-crawl-out-5701h)
    * [Get PBR Link Partner Info (5702h)](#get-pbr-link-partner-info-5702h)
+   * [Get PID Target List (5703h)](#get-pid-target-list-5703h)
+   * [Configure PID Assignment (5704h)](#configure-pid-assignment-5704h)
+   * [Get PID Binding (5705h)](#get-pid-binding-5705h)
+   * [Configure PID Binding (5706h)](#configure-pid-binding-5706h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1229,4 +1233,130 @@ int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *in,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret);
+   ```
+
+## Get PID Target List (5703h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_target_list_req {
+	uint16_t start_index;
+	uint16_t num_targets;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_pid_target {
+	uint16_t target_id;
+	uint8_t target_type;
+	uint8_t instance_id;
+	uint8_t vcs_id;
+	uint8_t phys_port_id;
+	uint16_t pid;
+};
+
+struct cxlmi_cmd_fmapi_get_pid_target_list_rsp {
+	uint16_t total_num_targets;
+	uint16_t num_targets;
+	struct cxlmi_cmd_fmapi_pid_target target_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret);
+   ```
+
+## Configure PID Assignment (5704h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_pid_assignment {
+	uint16_t pid;
+	uint16_t target_id;
+	uint8_t instance_id;
+};
+
+struct cxlmi_cmd_fmapi_configure_pid_assignment_req {
+	uint8_t operation;
+	uint8_t rsvd;
+	uint16_t num_targets;
+	struct cxlmi_cmd_fmapi_pid_assignment pid_assignment_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *in);
+   ```
+
+## Get PID Binding (5705h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_binding_req {
+	uint8_t target_vcs;
+	uint8_t target_vppb;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_binding_rsp {
+	uint16_t pid;
+	uint8_t rsvd[2];
+	uint64_t latency_entry_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_entry_base_unit;
+	uint16_t bw_entry;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_binding_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp *ret);
+   ```
+
+## Configure PID Binding (5706h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_configure_pid_binding_req {
+	uint8_t operation;
+	uint8_t target_vcs;
+	uint8_t target_vppb;
+	uint8_t rsvd;
+	uint16_t pid;
+	uint8_t rsvd2[2];
+	uint64_t latency_entry_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_entry_base_unit;
+	uint16_t bw_entry;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in);
    ```

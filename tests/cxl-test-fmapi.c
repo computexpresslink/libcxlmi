@@ -1264,6 +1264,105 @@ out:
 	free(rsp);
 }
 
+/* Targets asked for per Get PID Target List: the test lists them all */
+#define PID_TARGETS_PER_CALL 16
+
+static void test_get_pid_target_list(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *rsp;
+	unsigned int listed = 0;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     PID_TARGETS_PER_CALL * sizeof(rsp->target_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_pid_target_list", "allocation failed");
+		return;
+	}
+
+	do {
+		req.start_index = listed;
+		req.num_targets = PID_TARGETS_PER_CALL;
+		rc = cxlmi_cmd_fmapi_get_pid_target_list(ep, get_tunnel_info(),
+							 &req, rsp);
+		if (is_unsupported(rc)) {
+			TEST_SKIP("get_pid_target_list", "not supported");
+			goto out;
+		}
+		if (rc) {
+			TEST_FAIL("get_pid_target_list", rc_str(rc));
+			goto out;
+		}
+
+		if (verbose) {
+			if (listed == 0)
+				printf("           total_num_targets: %u\n",
+				       rsp->total_num_targets);
+			for (int i = 0; i < rsp->num_targets; i++) {
+				struct cxlmi_cmd_fmapi_pid_target *t =
+					&rsp->target_list[i];
+
+				printf("             [%u] target_id: %u, type: %u, instance: %u, vcs: %u, port: %u, pid: 0x%03x\n",
+				       listed + i, t->target_id, t->target_type,
+				       t->instance_id, t->vcs_id,
+				       t->phys_port_id, t->pid);
+			}
+		}
+		listed += rsp->num_targets;
+	} while (rsp->num_targets && listed < rsp->total_num_targets);
+
+	if (listed > rsp->total_num_targets) {
+		TEST_FAIL("get_pid_target_list",
+			  "more targets listed than the total");
+		goto out;
+	}
+
+	TEST_PASS("get_pid_target_list");
+out:
+	free(rsp);
+}
+
+static void test_get_pid_binding(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_pid_binding_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp rsp = {0};
+	int rc;
+
+	/* the first vPPB of VCS 0 */
+	req.target_vcs = 0;
+	req.target_vppb = 0;
+
+	rc = cxlmi_cmd_fmapi_get_pid_binding(ep, get_tunnel_info(), &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_pid_binding", "not supported");
+		return;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_pid_binding", "VCS 0 vPPB 0 cannot be queried");
+		return;
+	}
+	if (rc == CXLMI_RET_BACKGROUND) {
+		TEST_SKIP("get_pid_binding", "run in the background");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_pid_binding", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_pid_binding");
+	if (verbose) {
+		printf("           pid: 0x%03x\n", rsp.pid);
+		printf("           latency_entry_base_unit: %llu\n",
+		       (unsigned long long)rsp.latency_entry_base_unit);
+		printf("           latency_entry: %u\n", rsp.latency_entry);
+		printf("           bw_entry_base_unit: %llu\n",
+		       (unsigned long long)rsp.bw_entry_base_unit);
+		printf("           bw_entry: %u\n", rsp.bw_entry);
+	}
+}
+
 /*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
@@ -1548,6 +1647,8 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	/* PBR Switch Commands */
 	test_identify_pbr_switch(ep);
 	test_get_pbr_link_partner_info(ep);
+	test_get_pid_target_list(ep);
+	test_get_pid_binding(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

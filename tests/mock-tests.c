@@ -75,6 +75,23 @@ static void write_le64(uint8_t *p, uint64_t v)
 	memcpy(p, &le, sizeof(le));
 }
 
+/* Helpers to read little-endian values from a potentially unaligned buffer */
+static uint16_t read_le16(const uint8_t *p)
+{
+	leint16_t le;
+
+	memcpy(&le, p, sizeof(le));
+	return le16_to_cpu(le);
+}
+
+static uint64_t read_le64(const uint8_t *p)
+{
+	leint64_t le;
+
+	memcpy(&le, p, sizeof(le));
+	return le64_to_cpu(le);
+}
+
 /* Helper: set multiple identical responses for retry testing */
 static int mock_set_response_n(struct cxlmi_endpoint *ep,
 			       uint8_t command_set, uint8_t command,
@@ -3801,6 +3818,467 @@ static int test_cmd_fmapi_get_pbr_link_partner_info_short(void)
 	ASSERT_EQ(rc, -1, "blocks missing from the response not rejected");
 	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
 	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
+	return 0;
+}
+
+#define PID_TARGET_SZ 8
+
+/* A Get PID Target List result with room for @n targets */
+#define PID_TARGET_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_pid_target_list_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_pid_target))
+
+/* A Target List entry (Table 7-122) numbered @n, at @e */
+static void pid_target_entry(uint8_t *e, uint8_t n, uint8_t type, uint16_t pid)
+{
+	write_le16(&e[0x00], 0x0100 + n);	/* Target ID */
+	e[0x02] = type;						/* Target Type */
+	e[0x03] = 0x10 + n;					/* Instance ID */
+	e[0x04] = 0x20 + n;					/* VCS ID */
+	e[0x05] = 0x30 + n;					/* Physical Port ID */
+	write_le16(&e[0x06], pid);		/* PID */
+}
+
+/*
+ * Get PID Target List (5703h): the request of Table 7-120, and the
+ * response of Tables 7-121 and 7-122 decoded, with the reserved bits of
+ * Target Type and PID cleared.
+ */
+static int test_cmd_fmapi_get_pid_target_list(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req req = {0};
+	uint8_t ret_buf[PID_TARGET_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_pid_target *t;
+	uint8_t rsp[4 + 2 * PID_TARGET_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, rc;
+
+	req.start_index = 0x0102;
+	req.num_targets = 3;
+
+	write_le16(&rsp[0], 0x0234);	/* Total Number of Targets */
+	write_le16(&rsp[2], 2);		/* Number of Targets */
+	pid_target_entry(&rsp[4], 0, 0xf9, 0xf123);	/* Host Edge Port */
+	pid_target_entry(&rsp[4 + PID_TARGET_SZ], 1, 0x02, 0x0fff);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x03, "command should be 0x03");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0], 0x02, "Start Index low byte");
+	ASSERT_EQ(payload[1], 0x01, "Start Index high byte");
+	ASSERT_EQ(payload[2], 0x03, "Number of Targets low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Targets high byte");
+
+	ASSERT_EQ(sizeof(*t), PID_TARGET_SZ, "a target is 8 bytes");
+	ASSERT_EQ(ret->total_num_targets, 0x0234, "Total Number of Targets mismatch");
+	ASSERT_EQ(ret->num_targets, 2, "Number of Targets mismatch");
+	for (n = 0; n < 2; n++) {
+		t = &ret->target_list[n];
+		ASSERT_EQ(t->target_id, 0x0100 + n, "Target ID mismatch");
+		ASSERT_EQ(t->instance_id, 0x10 + n, "Instance ID mismatch");
+		ASSERT_EQ(t->vcs_id, 0x20 + n, "VCS ID mismatch");
+		ASSERT_EQ(t->phys_port_id, 0x30 + n, "Physical Port ID mismatch");
+	}
+	ASSERT_EQ(ret->target_list[0].target_type, 0x01,
+		  "Target Type bits 7:3 must be cleared");
+	ASSERT_EQ(ret->target_list[0].pid, 0x123, "PID bits 15:12 must be cleared");
+	ASSERT_EQ(ret->target_list[1].target_type, 0x02, "Target Type mismatch");
+	ASSERT_EQ(ret->target_list[1].pid, 0xfff, "an unassigned PID is FFFh");
+	return 0;
+}
+
+/* Invalid Input, e.g. a Start Index past the list: nothing returned */
+static int test_cmd_fmapi_get_pid_target_list_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req req = {0};
+	uint8_t ret_buf[PID_TARGET_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.start_index = 0x100;
+	req.num_targets = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_targets, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More targets than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_pid_target_list_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req req = {0};
+	uint8_t ret_buf[PID_TARGET_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * PID_TARGET_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.num_targets = 1;
+
+	write_le16(&rsp[0], 2);
+	write_le16(&rsp[2], 2);
+	pid_target_entry(&rsp[4], 0, 0x00, 0x001);
+	pid_target_entry(&rsp[4 + PID_TARGET_SZ], 1, 0x00, 0x001);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more targets than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_targets, 0, "targets reported to the caller");
+	for (i = PID_TARGET_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Targets larger than the entries the response carries */
+static int test_cmd_fmapi_get_pid_target_list_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req req = {0};
+	uint8_t ret_buf[PID_TARGET_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + PID_TARGET_SZ] = {0};
+	int rc;
+
+	req.num_targets = 2;
+
+	write_le16(&rsp[0], 2);
+	write_le16(&rsp[2], 2);
+	pid_target_entry(&rsp[4], 0, 0x00, 0x001);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "targets missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_targets, 0, "targets reported to the caller");
+	return 0;
+}
+
+/* A Configure PID Assignment request with room for @n entries */
+#define PID_ASSIGN_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_configure_pid_assignment_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_fmapi_pid_assignment)] = {0}; \
+	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *req =	\
+		(struct cxlmi_cmd_fmapi_configure_pid_assignment_req *)req##_buf
+
+/*
+ * Configure PID Assignment (5704h): the request of Tables 7-123 and 7-124,
+ * PID before Target ID in each 5-byte entry, with the reserved bits of
+ * Operation and of each PID, and byte 1h, sent as 0.
+ */
+static int test_cmd_fmapi_configure_pid_assignment(void)
+{
+	PID_ASSIGN_REQ(req, 2);
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req->operation = 0xf9;		/* Clear PID, reserved bits set */
+	req->rsvd = 0xff;
+	req->num_targets = 2;
+	req->pid_assignment_list[0].pid = 0xf456;
+	req->pid_assignment_list[0].target_id = 0x0789;
+	req->pid_assignment_list[0].instance_id = 3;
+	req->pid_assignment_list[1].pid = 0x0abc;
+	req->pid_assignment_list[1].target_id = 0x0102;
+	req->pid_assignment_list[1].instance_id = 0;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x04, "command should be 0x04");
+	ASSERT_EQ(sizeof(req->pid_assignment_list[0]), 5, "an entry is 5 bytes");
+	ASSERT_EQ(payload_size, 4 + 2 * 5, "request payload is 4 + 5 per target");
+	ASSERT_EQ(payload[0], 0x01, "Operation bits 7:3 must be 0");
+	ASSERT_EQ(payload[1], 0x00, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "Number of Targets low byte");
+	ASSERT_EQ(payload[3], 0x00, "Number of Targets high byte");
+	ASSERT_EQ(payload[4], 0x56, "first PID low byte");
+	ASSERT_EQ(payload[5], 0x04, "first PID bits 15:12 must be 0");
+	ASSERT_EQ(payload[6], 0x89, "first Target ID low byte");
+	ASSERT_EQ(payload[7], 0x07, "first Target ID high byte");
+	ASSERT_EQ(payload[8], 0x03, "first Instance ID");
+	ASSERT_EQ(payload[9], 0xbc, "second PID low byte");
+	ASSERT_EQ(payload[10], 0x0a, "second PID high byte");
+	ASSERT_EQ(payload[11], 0x02, "second Target ID low byte");
+	ASSERT_EQ(payload[12], 0x01, "second Target ID high byte");
+	ASSERT_EQ(payload[13], 0x00, "second Instance ID");
+	return 0;
+}
+
+/* Invalid Input, e.g. a PID already assigned to another target */
+static int test_cmd_fmapi_configure_pid_assignment_error(void)
+{
+	PID_ASSIGN_REQ(req, 1);
+	int rc;
+
+	req->operation = 0x00;
+	req->num_targets = 1;
+	req->pid_assignment_list[0].pid = 0x0010;
+	req->pid_assignment_list[0].target_id = 1;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x04, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A reserved Operation is refused before sending */
+static int test_cmd_fmapi_configure_pid_assignment_bad_op(void)
+{
+	PID_ASSIGN_REQ(req, 1);
+	unsigned int sent, returned;
+	int rc, err;
+
+	req->operation = 0x02;
+	req->num_targets = 1;
+	req->pid_assignment_list[0].pid = 0x0010;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "reserved Operation must fail");
+	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+/*
+ * Get PID Binding (5705h): the request of Table 7-125, and the 18h-byte
+ * response of Table 7-126 decoded, with its unaligned 64-bit fields.
+ */
+static int test_cmd_fmapi_get_pid_binding(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_binding_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp ret;
+	uint8_t rsp[0x18] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.target_vcs = 2;
+	req.target_vppb = 5;
+
+	write_le16(&rsp[0x00], 0xf0ab);	/* PID */
+	rsp[0x02] = 0xff;				/* Reserved */
+	rsp[0x03] = 0xff;
+	write_le64(&rsp[0x04], 0x1122334455667788ULL);
+	write_le16(&rsp[0x0c], 0x99aa);
+	write_le64(&rsp[0x0e], 0x0102030405060708ULL);
+	write_le16(&rsp[0x16], 0xbbcc);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x05, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_fmapi_get_pid_binding(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x05, "command should be 0x05");
+	ASSERT_EQ(payload_size, 2, "request payload is 2 bytes");
+	ASSERT_EQ(payload[0], 2, "Target VCS");
+	ASSERT_EQ(payload[1], 5, "Target vPPB");
+
+	ASSERT_EQ(ret.pid, 0x0ab, "PID bits 15:12 must be cleared");
+	ASSERT_EQ(ret.rsvd[0], 0, "reserved bytes must be cleared");
+	ASSERT_EQ(ret.rsvd[1], 0, "reserved bytes must be cleared");
+	ASSERT_TRUE(ret.latency_entry_base_unit == 0x1122334455667788ULL,
+		    "Latency Entry Base Unit mismatch");
+	ASSERT_EQ(ret.latency_entry, 0x99aa, "Latency Entry mismatch");
+	ASSERT_TRUE(ret.bw_entry_base_unit == 0x0102030405060708ULL,
+		    "BW Entry Base Unit mismatch");
+	ASSERT_EQ(ret.bw_entry, 0xbbcc, "BW Entry mismatch");
+	return 0;
+}
+
+/* Busy: the return code is returned, nothing is decoded */
+static int test_cmd_fmapi_get_pid_binding_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_binding_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp ret;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x05, CXLMI_RET_BUSY, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_pid_binding(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "expected Busy");
+	ASSERT_EQ(ret.pid, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* Run in the background: no payload, the caller's buffer untouched */
+static int test_cmd_fmapi_get_pid_binding_background(void)
+{
+	struct cxlmi_cmd_fmapi_get_pid_binding_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp ret;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x05, CXLMI_RET_BACKGROUND,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_pid_binding(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_BACKGROUND, "expected Background Command Started");
+	ASSERT_EQ(ret.pid, 0x5a5a, "output written for a background command");
+	ASSERT_EQ(ret.bw_entry, 0x5a5a, "output written for a background command");
+	return 0;
+}
+
+/*
+ * Configure PID Binding (5706h): the 1Ch-byte request of Table 7-127, with
+ * the reserved bits of Operation and PID, and bytes 03h and 06h-07h, sent
+ * as 0.
+ */
+static int test_cmd_fmapi_configure_pid_binding(void)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req req;
+	uint8_t payload[0x40];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.operation = 0xf8;		/* Bind, reserved bits set */
+	req.target_vcs = 3;
+	req.target_vppb = 7;
+	req.pid = 0xf321;
+	req.latency_entry_base_unit = 0x1122334455667788ULL;
+	req.latency_entry = 0x99aa;
+	req.bw_entry_base_unit = 0x0102030405060708ULL;
+	req.bw_entry = 0xbbcc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x06, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x06, "command should be 0x06");
+	ASSERT_EQ(payload_size, 0x1c, "request payload is 1Ch bytes");
+	ASSERT_EQ(payload[0x00], 0x00, "Operation bits 7:3 must be 0");
+	ASSERT_EQ(payload[0x01], 3, "Target VCS");
+	ASSERT_EQ(payload[0x02], 7, "Target vPPB");
+	ASSERT_EQ(payload[0x03], 0, "byte 03h must be 0");
+	ASSERT_EQ(payload[0x04], 0x21, "PID low byte");
+	ASSERT_EQ(payload[0x05], 0x03, "PID bits 15:12 must be 0");
+	ASSERT_EQ(payload[0x06], 0, "byte 06h must be 0");
+	ASSERT_EQ(payload[0x07], 0, "byte 07h must be 0");
+	ASSERT_TRUE(read_le64(&payload[0x08]) == 0x1122334455667788ULL,
+		    "Latency Entry Base Unit at 08h");
+	ASSERT_EQ(read_le16(&payload[0x10]), 0x99aa,
+		  "Latency Entry at 10h");
+	ASSERT_TRUE(read_le64(&payload[0x12]) == 0x0102030405060708ULL,
+		    "BW Entry Base Unit at 12h");
+	ASSERT_EQ(read_le16(&payload[0x1a]), 0xbbcc,
+		  "BW Entry at 1Ah");
+	return 0;
+}
+
+/* Invalid Input, e.g. a vPPB that does not exist */
+static int test_cmd_fmapi_configure_pid_binding_error(void)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req req = {0};
+	int rc;
+
+	req.operation = 0x01;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x06, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* Background Command Started is returned as is */
+static int test_cmd_fmapi_configure_pid_binding_background(void)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req req = {0};
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x06, CXLMI_RET_BACKGROUND,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_BACKGROUND, "expected Background Command Started");
+	return 0;
+}
+
+/* A reserved Operation is refused before sending */
+static int test_cmd_fmapi_configure_pid_binding_bad_op(void)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req req = {0};
+	unsigned int sent, returned;
+	int rc, err;
+
+	req.operation = 0x07;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "reserved Operation must fail");
+	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
 
@@ -12035,6 +12513,20 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_error);
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_too_many);
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_short);
+	RUN_TEST(test_cmd_fmapi_get_pid_target_list);
+	RUN_TEST(test_cmd_fmapi_get_pid_target_list_error);
+	RUN_TEST(test_cmd_fmapi_get_pid_target_list_too_many);
+	RUN_TEST(test_cmd_fmapi_get_pid_target_list_short);
+	RUN_TEST(test_cmd_fmapi_configure_pid_assignment);
+	RUN_TEST(test_cmd_fmapi_configure_pid_assignment_error);
+	RUN_TEST(test_cmd_fmapi_configure_pid_assignment_bad_op);
+	RUN_TEST(test_cmd_fmapi_get_pid_binding);
+	RUN_TEST(test_cmd_fmapi_get_pid_binding_error);
+	RUN_TEST(test_cmd_fmapi_get_pid_binding_background);
+	RUN_TEST(test_cmd_fmapi_configure_pid_binding);
+	RUN_TEST(test_cmd_fmapi_configure_pid_binding_error);
+	RUN_TEST(test_cmd_fmapi_configure_pid_binding_background);
+	RUN_TEST(test_cmd_fmapi_configure_pid_binding_bad_op);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

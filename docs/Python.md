@@ -732,6 +732,10 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_fmapi_identify_pbr_switch()` - Identify PBR switch
 - `cxlmi_cmd_fmapi_fabric_crawl_out()` - Fabric crawl out
 - `cxlmi_cmd_fmapi_get_pbr_link_partner_info()` - Get PBR link partner info
+- `cxlmi_cmd_fmapi_get_pid_target_list()` - Get PID target list
+- `cxlmi_cmd_fmapi_configure_pid_assignment()` - Configure PID assignment
+- `cxlmi_cmd_fmapi_get_pid_binding()` - Get PID binding
+- `cxlmi_cmd_fmapi_configure_pid_binding()` - Configure PID binding
 
 ## Compatibility
 

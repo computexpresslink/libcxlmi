@@ -4213,6 +4213,236 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint
 	return rc;
 }
 
+/* CXL r4.0 Table 7-122: Target Type is bits 2:0 */
+#define CXLMI_PID_TARGET_TYPE_MASK	0x07
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_pid_target_list_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *rsp_pl;
+	struct cxlmi_cmd_fmapi_pid_target *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, count, num_targets;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 8);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_PID_TARGET_LIST);
+	req_pl = (struct cxlmi_cmd_fmapi_get_pid_target_list_req *)req->payload;
+	req_pl->start_index = cpu_to_le16(in->start_index);
+	req_pl->num_targets = cpu_to_le16(in->num_targets);
+
+	count = in->num_targets;
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = cci_rsp_size(sizeof(*rsp_pl), sizeof(rsp_pl->target_list[0]),
+			      &count);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_targets = le16_to_cpu(rsp_pl->num_targets);
+
+	/* neither the response nor the caller has room for more */
+	if (num_targets > count) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "%u targets returned, %u requested\n",
+			  num_targets, count);
+		ret->num_targets = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(*src) < num_targets) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u targets reported in a %zu byte reply\n",
+			  num_targets, pl_len);
+		ret->num_targets = 0;
+		errno = EPROTO;
+		return -1;
+	}
+
+	ret->total_num_targets = le16_to_cpu(rsp_pl->total_num_targets);
+	ret->num_targets = num_targets;
+	for (i = 0; i < num_targets; i++) {
+		src = &rsp_pl->target_list[i];
+		dst = &ret->target_list[i];
+
+		dst->target_id = le16_to_cpu(src->target_id);
+		dst->target_type = src->target_type & CXLMI_PID_TARGET_TYPE_MASK;
+		dst->instance_id = src->instance_id;
+		dst->vcs_id = src->vcs_id;
+		dst->phys_port_id = src->phys_port_id;
+		dst->pid = le16_to_cpu(src->pid) & CXLMI_PBR_PID_MASK;
+	}
+
+	return rc;
+}
+
+/*
+ * CXL r4.0 Tables 7-123 and 7-127: Operation is bits 2:0, 0h or 1h, the
+ * other encodings reserved
+ */
+#define CXLMI_PID_OPERATION_MASK	0x07
+#define CXLMI_PID_OPERATION_MAX		0x01
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *in)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, list_sz;
+	uint8_t operation;
+	uint32_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(in->pid_assignment_list[0]) != 5);
+	/* a 16-bit Number of Targets always fits under CCI_MAX_PAYLOAD */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->pid_assignment_list[0]) >
+			   CCI_MAX_PAYLOAD);
+
+	operation = in->operation & CXLMI_PID_OPERATION_MASK;
+	if (operation > CXLMI_PID_OPERATION_MAX) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Configure PID Assignment: Operation %xh is reserved\n",
+			  operation);
+		errno = EINVAL;
+		return -1;
+	}
+
+	list_sz = (size_t)in->num_targets * sizeof(in->pid_assignment_list[0]);
+	req_sz = sizeof(*req) + sizeof(*req_pl) + list_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl) + list_sz,
+			PBR_SWITCH, CONFIGURE_PID_ASSIGNMENT);
+	req_pl = (struct cxlmi_cmd_fmapi_configure_pid_assignment_req *)req->payload;
+	req_pl->operation = operation;
+	req_pl->num_targets = cpu_to_le16(in->num_targets);
+	for (i = 0; i < in->num_targets; i++) {
+		req_pl->pid_assignment_list[i].pid =
+			cpu_to_le16(in->pid_assignment_list[i].pid & CXLMI_PBR_PID_MASK);
+		req_pl->pid_assignment_list[i].target_id =
+			cpu_to_le16(in->pid_assignment_list[i].target_id);
+		req_pl->pid_assignment_list[i].instance_id =
+			in->pid_assignment_list[i].instance_id;
+	}
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_binding_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_pid_binding_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_pid_binding_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x18);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, GET_PID_BINDING);
+	req_pl = (struct cxlmi_cmd_fmapi_get_pid_binding_req *)req->payload;
+	req_pl->target_vcs = in->target_vcs;
+	/* reserved for a Host ES VCS, which only the switch can tell */
+	req_pl->target_vppb = in->target_vppb;
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	/* a command run in the background returns no payload */
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_pid_binding_rsp *)rsp->payload;
+	ret->pid = le16_to_cpu(rsp_pl->pid) & CXLMI_PBR_PID_MASK;
+	memset(ret->rsvd, 0, sizeof(ret->rsvd));
+	ret->latency_entry_base_unit = le64_to_cpu(rsp_pl->latency_entry_base_unit);
+	ret->latency_entry = le16_to_cpu(rsp_pl->latency_entry);
+	ret->bw_entry_base_unit = le64_to_cpu(rsp_pl->bw_entry_base_unit);
+	ret->bw_entry = le16_to_cpu(rsp_pl->bw_entry);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in)
+{
+	struct cxlmi_cmd_fmapi_configure_pid_binding_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	uint8_t operation;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x1c);
+
+	operation = in->operation & CXLMI_PID_OPERATION_MASK;
+	if (operation > CXLMI_PID_OPERATION_MAX) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Configure PID Binding: Operation %xh is reserved\n",
+			  operation);
+		errno = EINVAL;
+		return -1;
+	}
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_SWITCH, CONFIGURE_PID_BINDING);
+	req_pl = (struct cxlmi_cmd_fmapi_configure_pid_binding_req *)req->payload;
+	req_pl->operation = operation;
+	req_pl->target_vcs = in->target_vcs;
+	/*
+	 * Target vPPB, and the latency and bandwidth fields, are reserved for
+	 * some binding targets, which only the switch can tell: send as given.
+	 */
+	req_pl->target_vppb = in->target_vppb;
+	req_pl->pid = cpu_to_le16(in->pid & CXLMI_PBR_PID_MASK);
+	req_pl->latency_entry_base_unit = cpu_to_le64(in->latency_entry_base_unit);
+	req_pl->latency_entry = cpu_to_le16(in->latency_entry);
+	req_pl->bw_entry_base_unit = cpu_to_le64(in->bw_entry_base_unit);
+	req_pl->bw_entry = cpu_to_le16(in->bw_entry);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 		struct cxlmi_tunnel_info *ti,
 		struct cxlmi_cmd_memdev_get_dc_config_req *in,

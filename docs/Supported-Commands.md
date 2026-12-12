@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **62%** (103 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **65%** (107 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~51% supported)
+## FM-API Commands (~57% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -175,10 +175,10 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5700h`        | [Identify PBR Switch](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-pbr-switch-5700h) |
 |                                       | ✅ `5701h`        | [Fabric Crawl Out](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#fabric-crawl-out-5701h) |
 |                                       | ✅ `5702h`        | [Get PBR Link Partner Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pbr-link-partner-info-5702h) |
-|                                       | `5703h`           | Get PID Target List                      |
-|                                       | `5704h`           | Configure PID Assignment                 |
-|                                       | `5705h`           | Get PID Binding                          |
-|                                       | `5706h`           | Configure PID Binding                    |
+|                                       | ✅ `5703h`        | [Get PID Target List](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-target-list-5703h) |
+|                                       | ✅ `5704h`        | [Configure PID Assignment](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-pid-assignment-5704h) |
+|                                       | ✅ `5705h`        | [Get PID Binding](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-binding-5705h) |
+|                                       | ✅ `5706h`        | [Configure PID Binding](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-pid-binding-5706h) |
 |                                       | `5707h`           | Get Table Descriptors                    |
 |                                       | `5708h`           | Get DRT                                  |
 |                                       | `5709h`           | Set DRT                                  |

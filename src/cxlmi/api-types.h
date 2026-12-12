@@ -1203,4 +1203,68 @@ struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp {
 	struct cxlmi_cmd_fmapi_link_partner_info_block link_partner_info_list[];
 } __attribute__((packed));
 
+/* CXL r4.0 Section 7.7.13.4: Get PID Target List (Opcode 5703h) */
+struct cxlmi_cmd_fmapi_get_pid_target_list_req {
+	uint16_t start_index;
+	uint16_t num_targets;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_pid_target {
+	uint16_t target_id;
+	uint8_t target_type;
+	uint8_t instance_id;
+	uint8_t vcs_id;
+	uint8_t phys_port_id;
+	uint16_t pid;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_pid_target_list_rsp {
+	uint16_t total_num_targets;
+	uint16_t num_targets;
+	struct cxlmi_cmd_fmapi_pid_target target_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.5: Configure PID Assignment (Opcode 5704h) */
+struct cxlmi_cmd_fmapi_pid_assignment {
+	uint16_t pid;
+	uint16_t target_id;
+	uint8_t instance_id;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_configure_pid_assignment_req {
+	uint8_t operation;
+	uint8_t rsvd;
+	uint16_t num_targets;
+	struct cxlmi_cmd_fmapi_pid_assignment pid_assignment_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.6: Get PID Binding (Opcode 5705h) */
+struct cxlmi_cmd_fmapi_get_pid_binding_req {
+	uint8_t target_vcs;
+	uint8_t target_vppb;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_pid_binding_rsp {
+	uint16_t pid;
+	uint8_t rsvd[2];
+	uint64_t latency_entry_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_entry_base_unit;
+	uint16_t bw_entry;
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.7: Configure PID Binding (Opcode 5706h) */
+struct cxlmi_cmd_fmapi_configure_pid_binding_req {
+	uint8_t operation;
+	uint8_t target_vcs;
+	uint8_t target_vppb;
+	uint8_t rsvd;
+	uint16_t pid;
+	uint8_t rsvd2[2];
+	uint64_t latency_entry_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_entry_base_unit;
+	uint16_t bw_entry;
+} __attribute__((packed));
+
 #endif

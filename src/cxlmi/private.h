@@ -309,6 +309,10 @@ enum {
 	#define IDENTIFY_PBR_SWITCH         0x0
 	#define FABRIC_CRAWL_OUT            0x1
 	#define GET_PBR_LINK_PARTNER_INFO   0x2
+	#define GET_PID_TARGET_LIST         0x3
+	#define CONFIGURE_PID_ASSIGNMENT    0x4
+	#define GET_PID_BINDING             0x5
+	#define CONFIGURE_PID_BINDING       0x6
 };
 
 struct cxlmi_ctx {
