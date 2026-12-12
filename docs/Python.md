@@ -743,6 +743,15 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_fmapi_set_rgt()` - Set RGT
 - `cxlmi_cmd_fmapi_get_ldst_idt_caps()` - Get LDST/IDT capabilities
 - `cxlmi_cmd_fmapi_set_ldst_idt_config()` - Set LDST/IDT configuration
+- `cxlmi_cmd_fmapi_get_ldst_segment_entries()` - Get LDST segment entries
+- `cxlmi_cmd_fmapi_set_ldst_segment_entries()` - Set LDST segment entries
+- `cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries()` - Get LDST IDT DPID entries
+- `cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries()` - Set LDST IDT DPID entries
+- `cxlmi_cmd_fmapi_get_cid_rerouter_entries()` - Get Completer ID-Based Re-Router entries
+- `cxlmi_cmd_fmapi_set_cid_rerouter_entries()` - Set Completer ID-Based Re-Router entries
+- `cxlmi_cmd_fmapi_get_ldst_access_vector()` - Get LDST access vector
+- `cxlmi_cmd_fmapi_get_vcs_ldst_access_vector()` - Get VCS LDST access vector
+- `cxlmi_cmd_fmapi_configure_vcs_ldst_access()` - Configure VCS LDST access
 
 ## Compatibility
 

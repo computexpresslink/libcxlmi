@@ -1229,6 +1229,184 @@ int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in);
 
+/**
+ * cxlmi_cmd_fmapi_get_ldst_segment_entries() - Get LDST Segment Entries
+ *	(570Eh).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance (0 for the USP, 1 and above for the DSP vPPBs), Seg
+ *	Count, the most entries to return, and Starting Segment Index, the
+ *	first to return; segment 0 maps the HPA at FabricBase. Reserved bytes
+ *	are sent as 0.
+ * @ret: Seg Count returned, Starting Segment Index, and each LDST Segment
+ *	Entry: valid (bit 0 Valid Entry, bit 1 Enable PCIe Segment), intlv
+ *	(Interleave Mode, bits 3:0), gran (Interleave Granularity, bits 3:0),
+ *	and dpid_ix (bits 11:0), the DPID if Interleave Mode is 0, else the
+ *	index of the IDT entry of the first device in the interleave set.
+ *	Reserved bits and bytes are returned as 0. It must have room for
+ *	@in->seg_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more entries than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_ldst_segment_entries() - Set LDST Segment Entries
+ *	(570Fh).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, Seg Count, Starting Segment Index, and a Segment List
+ *	of that many entries, in the format of Get LDST Segment Entries.
+ *	Reserved bits and bytes are sent as 0; reserved Interleave Mode and
+ *	Granularity encodings are sent as given.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if access to a
+ * DPID is not enabled in the LDST Access Vector; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_set_ldst_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries() - Get LDST IDT DPID Entries
+ *	(5710h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, LDST IDT Entry Count, the most entries to return,
+ *	and Starting LDST IDT Entry Index, the first to return. Reserved
+ *	bytes are sent as 0.
+ * @ret: LDST IDT Entry Count returned, Starting LDST IDT Entry Index, and
+ *	the DPID (bits 11:0) of the target device of each IDT entry.
+ *	Reserved bits are returned as 0. It must have room for
+ *	@in->idt_entry_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more entries than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries() - Set LDST IDT DPID Entries
+ *	(5711h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, LDST IDT Entry Count, Starting LDST IDT Entry Index,
+ *	and that many DPIDs (bits 11:0), from 8h. Reserved bits and bytes
+ *	are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_cid_rerouter_entries() - Get Completer ID-Based
+ *	Re-Router Entries (5712h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, Completer ID-Based Re-Router Entry Count, the most
+ *	entries to return, and Starting Entry Index, the first to return.
+ *	Reserved bytes are sent as 0.
+ * @ret: Entry Count returned, Starting Entry Index, and each entry: dpid,
+ *	the PID of the requester (bits 11:0) and Enable PCIe Segment (bit
+ *	12); the Requester PCIe Segment, valid if Enable PCIe Segment is set;
+ *	the Requester Bus Number; and requester_devfn, the Requester Function
+ *	(bits 2:0) and Device (bits 7:3) Numbers. Reserved bits are returned
+ *	as 0. It must have room for @in->entry_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EPROTO if the
+ * switch returns more entries than were requested, or fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_cid_rerouter_entries() - Set Completer ID-Based
+ *	Re-Router Entries (5713h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, Completer ID-Based Re-Router Entry Count, Starting
+ *	Entry Index, and an Entry List of that many entries, in the format
+ *	of Get Completer ID-Based Re-Router Entries. Reserved bits and bytes
+ *	are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if access to a
+ * DPID is not enabled in the LDST Access Vector; or -1 with errno set.
+ */
+int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_ldst_access_vector() - Get LDST Access Vector
+ *	(5714h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: Start Byte, the offset into the LDST Access Vector (LAV), and
+ *	Number of Bytes, the most bytes to return. No more are asked for
+ *	than fit in one CCI message.
+ * @ret: Number of Bytes returned, and the Vector Data from Start Byte: bit
+ *	n of the LAV set if LDST and ID-Based Re-Router access to PID n is
+ *	enabled. It must have room for @in->num_bytes bytes.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the byte range
+ * exceeds the vector; or -1, with errno EPROTO if the switch returns more
+ * bytes than were requested, or fewer than it reports.
+ */
+int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_vcs_ldst_access_vector() - Get VCS LDST Access
+ *	Vector (5715h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID of the VCS to query, Start Byte and Number of Bytes, as for
+ *	Get LDST Access Vector. Reserved bytes are sent as 0.
+ * @ret: as for Get LDST Access Vector, the LAV of the VCS. It must have
+ *	room for @in->num_bytes bytes.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the byte range
+ * exceeds the vector; or -1, with errno EPROTO if the switch returns more
+ * bytes than were requested, or fewer than it reports.
+ */
+int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_configure_vcs_ldst_access() - Configure VCS LDST Access
+ *	(5716h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID of the VCS to configure, and pid_operation: the PID of the
+ *	LDST or Completer ID-Based Re-Router target (bits 11:0) and the
+ *	Operation (bits 14:12: 0h enables, 1h disables access to the PID in
+ *	the LAV). Reserved bits and bytes are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if the
+ * Operation is reserved.
+ */
+int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req *in);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

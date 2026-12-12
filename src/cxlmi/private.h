@@ -320,6 +320,15 @@ enum {
 	#define SET_RGT                     0xb
 	#define GET_LDST_IDT_CAPS           0xc
 	#define SET_LDST_IDT_CONFIG         0xd
+	#define GET_LDST_SEGMENT_ENTRIES    0xe
+	#define SET_LDST_SEGMENT_ENTRIES    0xf
+	#define GET_LDST_IDT_DPID_ENTRIES   0x10
+	#define SET_LDST_IDT_DPID_ENTRIES   0x11
+	#define GET_CID_REROUTER_ENTRIES    0x12
+	#define SET_CID_REROUTER_ENTRIES    0x13
+	#define GET_LDST_ACCESS_VECTOR      0x14
+	#define GET_VCS_LDST_ACCESS_VECTOR  0x15
+	#define CONFIGURE_VCS_LDST_ACCESS   0x16
 };
 
 struct cxlmi_ctx {

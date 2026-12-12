@@ -84,6 +84,14 @@ static uint16_t read_le16(const uint8_t *p)
 	return le16_to_cpu(le);
 }
 
+static uint32_t read_le32(const uint8_t *p)
+{
+	leint32_t le;
+
+	memcpy(&le, p, sizeof(le));
+	return le32_to_cpu(le);
+}
+
 static uint64_t read_le64(const uint8_t *p)
 {
 	leint64_t le;
@@ -5169,6 +5177,1038 @@ static int test_cmd_fmapi_set_ldst_idt_config_error(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+#define LDST_SEG_ENTRY_SZ 8
+
+/* A Get LDST Segment Entries result with room for @n entries */
+#define LDST_SEG_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_ldst_segment_entry))
+
+/* An LDST Segment Entry (Table 7-144) numbered @n, at @e, reserved bits set */
+static void ldst_seg_entry(uint8_t *e, uint8_t n)
+{
+	e[0] = 0xfc | (n & 0x03);				/* Valid */
+	e[1] = 0xf0 | ((n + 1) & 0x0f);				/* Intlv */
+	e[2] = 0xf0 | ((n + 2) & 0x0f);				/* Gran */
+	e[3] = 0xff;						/* Reserved */
+	write_le16(&e[4], 0xf000 | (0x0100 * n + 0x23)); /* DPID/IX */
+	e[6] = 0xff;						/* Reserved */
+	e[7] = 0xff;
+}
+
+/*
+ * Get LDST Segment Entries (570Eh): the request of Table 7-142, and the
+ * response of Tables 7-143 and 7-144 decoded, entries at 4h, with the
+ * reserved bits and bytes cleared.
+ */
+static int test_cmd_fmapi_get_ldst_segment_entries(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req req = {0};
+	uint8_t ret_buf[LDST_SEG_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_ldst_segment_entry *s;
+	uint8_t rsp[4 + 2 * LDST_SEG_ENTRY_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, rc;
+
+	req.vppb_instance = 3;
+	req.rsvd = 0xff;
+	req.seg_count = 3;
+	req.start_seg_index = 0x0201;
+
+	write_le16(&rsp[0], 2);		/* Seg Count */
+	write_le16(&rsp[2], 0x0201);	/* Starting Segment Index */
+	ldst_seg_entry(&rsp[4], 0);
+	ldst_seg_entry(&rsp[4 + LDST_SEG_ENTRY_SZ], 1);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0e, "command should be 0x0e");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 3, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x03, "Seg Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "Seg Count high byte");
+	ASSERT_EQ(payload[4], 0x01, "Starting Segment Index low byte");
+	ASSERT_EQ(payload[5], 0x02, "Starting Segment Index high byte");
+
+	ASSERT_EQ(sizeof(*s), LDST_SEG_ENTRY_SZ, "an entry is 8 bytes");
+	ASSERT_EQ(ret->seg_count, 2, "Seg Count mismatch");
+	ASSERT_EQ(ret->start_seg_index, 0x0201, "Starting Segment Index mismatch");
+	for (n = 0; n < 2; n++) {
+		s = &ret->segment_list[n];
+		ASSERT_EQ(s->valid, n & 0x03, "Valid bits 7:2 must be cleared");
+		ASSERT_EQ(s->intlv, (n + 1) & 0x0f, "Intlv bits 7:4 must be cleared");
+		ASSERT_EQ(s->gran, (n + 2) & 0x0f, "Gran bits 7:4 must be cleared");
+		ASSERT_EQ(s->rsvd, 0, "byte 3h must be cleared");
+		ASSERT_EQ(s->dpid_ix, 0x0100 * n + 0x23,
+			  "DPID/IX bits 15:12 must be cleared");
+		ASSERT_EQ(s->rsvd2[0], 0, "byte 6h must be cleared");
+		ASSERT_EQ(s->rsvd2[1], 0, "byte 7h must be cleared");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a Starting Segment Index past the table */
+static int test_cmd_fmapi_get_ldst_segment_entries_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req req = {0};
+	uint8_t ret_buf[LDST_SEG_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.seg_count = 1;
+	req.start_seg_index = 0xffff;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->seg_count, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More entries than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_ldst_segment_entries_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req req = {0};
+	uint8_t ret_buf[LDST_SEG_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * LDST_SEG_ENTRY_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.seg_count = 1;
+
+	write_le16(&rsp[0], 2);
+	ldst_seg_entry(&rsp[4], 0);
+	ldst_seg_entry(&rsp[4 + LDST_SEG_ENTRY_SZ], 1);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->seg_count, 0, "entries reported to the caller");
+	for (i = LDST_SEG_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Seg Count larger than the entries the response carries */
+static int test_cmd_fmapi_get_ldst_segment_entries_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req req = {0};
+	uint8_t ret_buf[LDST_SEG_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + LDST_SEG_ENTRY_SZ] = {0};
+	int rc;
+
+	req.seg_count = 2;
+
+	write_le16(&rsp[0], 2);
+	ldst_seg_entry(&rsp[4], 0);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->seg_count, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Set LDST Segment Entries request with room for @n entries */
+#define SET_LDST_SEG_REQ(req, n)					\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_fmapi_ldst_segment_entry)] = {0}; \
+	struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req *req =	\
+		(struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req *)req##_buf
+
+/*
+ * Set LDST Segment Entries (570Fh): the request of Tables 7-145 and 7-144,
+ * entries at 6h, with the reserved bits and bytes sent as 0.
+ */
+static int test_cmd_fmapi_set_ldst_segment_entries(void)
+{
+	SET_LDST_SEG_REQ(req, 2);
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, rc;
+
+	req->vppb_instance = 1;
+	req->rsvd = 0xff;
+	req->seg_count = 2;
+	req->start_seg_index = 0x0403;
+	for (n = 0; n < 2; n++) {
+		struct cxlmi_cmd_fmapi_ldst_segment_entry *s = &req->segment_list[n];
+
+		s->valid = 0xfc | (n + 1);
+		s->intlv = 0xf0 | (n + 3);
+		s->gran = 0xf0 | (n + 5);
+		s->rsvd = 0xff;
+		s->dpid_ix = 0xf000 | (0x0100 * n + 0x45);
+		s->rsvd2[0] = 0xff;
+		s->rsvd2[1] = 0xff;
+	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0f, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_segment_entries(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x0f, "command should be 0x0f");
+	ASSERT_EQ(payload_size, 6 + 2 * LDST_SEG_ENTRY_SZ,
+		  "request payload is 6 + 8 per entry");
+	ASSERT_EQ(payload[0], 1, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "Seg Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "Seg Count high byte");
+	ASSERT_EQ(payload[4], 0x03, "Starting Segment Index low byte");
+	ASSERT_EQ(payload[5], 0x04, "Starting Segment Index high byte");
+	for (n = 0; n < 2; n++) {
+		uint8_t *e = &payload[6 + n * LDST_SEG_ENTRY_SZ];
+
+		ASSERT_EQ(e[0], n + 1, "Valid bits 7:2 must be 0");
+		ASSERT_EQ(e[1], n + 3, "Intlv bits 7:4 must be 0");
+		ASSERT_EQ(e[2], n + 5, "Gran bits 7:4 must be 0");
+		ASSERT_EQ(e[3], 0, "byte 3h must be 0");
+		ASSERT_EQ(e[4], 0x45, "DPID/IX low byte");
+		ASSERT_EQ(e[5], n, "DPID/IX bits 15:12 must be 0");
+		ASSERT_EQ(e[6], 0, "byte 6h must be 0");
+		ASSERT_EQ(e[7], 0, "byte 7h must be 0");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a DPID whose access is not enabled in the LAV */
+static int test_cmd_fmapi_set_ldst_segment_entries_error(void)
+{
+	SET_LDST_SEG_REQ(req, 1);
+	int rc;
+
+	req->seg_count = 1;
+	req->segment_list[0].valid = 0x01;
+	req->segment_list[0].dpid_ix = 0x0123;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x0f, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_segment_entries(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A Get LDST IDT DPID Entries result with room for @n entries */
+#define LDST_IDT_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp) + \
+	 (n) * sizeof(uint16_t))
+
+/*
+ * Get LDST IDT DPID Entries (5710h): the request of Table 7-146, and the
+ * response of Table 7-147 decoded, DPIDs at 4h with bits 15:12 cleared.
+ */
+static int test_cmd_fmapi_get_ldst_idt_dpid_entries(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req req = {0};
+	uint8_t ret_buf[LDST_IDT_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * 2] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.vppb_instance = 2;
+	req.rsvd = 0xff;
+	req.idt_entry_count = 3;
+	req.start_idt_entry_index = 0x0605;
+
+	write_le16(&rsp[0], 2);		/* LDST IDT Entry Count */
+	write_le16(&rsp[2], 0x0605);	/* Starting Entry Index */
+	write_le16(&rsp[4], 0xf123);	/* reserved bits set */
+	write_le16(&rsp[6], 0x0abc);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x10, "command should be 0x10");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 2, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x03, "LDST IDT Entry Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "LDST IDT Entry Count high byte");
+	ASSERT_EQ(payload[4], 0x05, "Starting LDST IDT Entry Index low byte");
+	ASSERT_EQ(payload[5], 0x06, "Starting LDST IDT Entry Index high byte");
+
+	ASSERT_EQ(ret->idt_entry_count, 2, "LDST IDT Entry Count mismatch");
+	ASSERT_EQ(ret->start_idt_entry_index, 0x0605,
+		  "Starting LDST IDT Entry Index mismatch");
+	ASSERT_EQ(ret->idt_dpid[0], 0x0123, "DPID bits 15:12 must be cleared");
+	ASSERT_EQ(ret->idt_dpid[1], 0x0abc, "DPID mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. a Starting LDST IDT Entry Index past the table */
+static int test_cmd_fmapi_get_ldst_idt_dpid_entries_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req req = {0};
+	uint8_t ret_buf[LDST_IDT_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.idt_entry_count = 1;
+	req.start_idt_entry_index = 0xffff;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->idt_entry_count, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More entries than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_ldst_idt_dpid_entries_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req req = {0};
+	uint8_t ret_buf[LDST_IDT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * 2] = {0};
+	size_t i;
+	int rc;
+
+	req.idt_entry_count = 1;
+
+	write_le16(&rsp[0], 2);
+	write_le16(&rsp[4], 0x0001);
+	write_le16(&rsp[6], 0x0002);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->idt_entry_count, 0, "entries reported to the caller");
+	for (i = LDST_IDT_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* An LDST IDT Entry Count larger than the entries the response carries */
+static int test_cmd_fmapi_get_ldst_idt_dpid_entries_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req req = {0};
+	uint8_t ret_buf[LDST_IDT_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2] = {0};
+	int rc;
+
+	req.idt_entry_count = 2;
+
+	write_le16(&rsp[0], 2);
+	write_le16(&rsp[4], 0x0001);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->idt_entry_count, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Set LDST IDT DPID Entries request with room for @n entries */
+#define SET_LDST_IDT_REQ(req, n)					\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req) + \
+			  (n) * sizeof(uint16_t)] = {0};			\
+	struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req *req =	\
+		(struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req *)req##_buf
+
+/*
+ * Set LDST IDT DPID Entries (5711h): the request of Table 7-148, the
+ * reserved bytes at 6h and the DPIDs from 8h, bits 15:12 sent as 0.
+ */
+static int test_cmd_fmapi_set_ldst_idt_dpid_entries(void)
+{
+	SET_LDST_IDT_REQ(req, 2);
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req->vppb_instance = 4;
+	req->rsvd = 0xff;
+	req->idt_entry_count = 2;
+	req->start_idt_entry_index = 0x0807;
+	req->rsvd2[0] = 0xff;
+	req->rsvd2[1] = 0xff;
+	req->idt_dpid[0] = 0xf456;
+	req->idt_dpid[1] = 0x0789;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x11, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x11, "command should be 0x11");
+	ASSERT_EQ(sizeof(*req), 8, "request header is 8 bytes");
+	ASSERT_EQ(payload_size, 8 + 2 * 2, "request payload is 8 + 2 per entry");
+	ASSERT_EQ(payload[0], 4, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "LDST IDT Entry Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "LDST IDT Entry Count high byte");
+	ASSERT_EQ(payload[4], 0x07, "Starting LDST IDT Entry Index low byte");
+	ASSERT_EQ(payload[5], 0x08, "Starting LDST IDT Entry Index high byte");
+	ASSERT_EQ(payload[6], 0, "byte 6h must be 0");
+	ASSERT_EQ(payload[7], 0, "byte 7h must be 0");
+	ASSERT_EQ(payload[8], 0x56, "first DPID low byte");
+	ASSERT_EQ(payload[9], 0x04, "first DPID bits 15:12 must be 0");
+	ASSERT_EQ(payload[10], 0x89, "second DPID low byte");
+	ASSERT_EQ(payload[11], 0x07, "second DPID high byte");
+	return 0;
+}
+
+/* Invalid Input, e.g. an entry past the IDT */
+static int test_cmd_fmapi_set_ldst_idt_dpid_entries_error(void)
+{
+	SET_LDST_IDT_REQ(req, 1);
+	int rc;
+
+	req->idt_entry_count = 1;
+	req->start_idt_entry_index = 0xffff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x11, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+#define CID_REROUTER_ENTRY_SZ 5
+
+/* A Get Completer ID-Based Re-Router Entries result with room for @n entries */
+#define CID_REROUTER_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_cid_rerouter_entry))
+
+/* A Completer ID-Based Re-Router Entry (Table 7-151) numbered @n, at @e */
+static void cid_rerouter_entry(uint8_t *e, uint8_t n)
+{
+	/* reserved bits 15:13 set, Enable PCIe Segment for odd entries */
+	write_le16(&e[0], 0xe000 | ((n & 1) << 12) | (0x0100 * n + 0x67));
+	e[2] = 0x10 + n;		/* Requester PCIe Segment */
+	e[3] = 0x20 + n;		/* Requester Bus Number */
+	e[4] = (uint8_t)((n + 3) << 3 | (n + 1));	/* Device, Function */
+}
+
+/*
+ * Get Completer ID-Based Re-Router Entries (5712h): the request of Table
+ * 7-149, and the response of Tables 7-150 and 7-151 decoded, 5-byte
+ * entries at 4h, with Enable PCIe Segment kept and bits 15:13 cleared.
+ */
+static int test_cmd_fmapi_get_cid_rerouter_entries(void)
+{
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req req = {0};
+	uint8_t ret_buf[CID_REROUTER_RET_SZ(3)];
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_cid_rerouter_entry *e;
+	uint8_t rsp[4 + 2 * CID_REROUTER_ENTRY_SZ] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, rc;
+
+	req.vppb_instance = 5;
+	req.rsvd = 0xff;
+	req.entry_count = 3;
+	req.start_entry_index = 0x0a09;
+
+	write_le16(&rsp[0], 2);		/* Entry Count */
+	write_le16(&rsp[2], 0x0a09);	/* Starting Entry Index */
+	cid_rerouter_entry(&rsp[4], 0);
+	cid_rerouter_entry(&rsp[4 + CID_REROUTER_ENTRY_SZ], 1);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x12, "command should be 0x12");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 5, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x03, "Entry Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "Entry Count high byte");
+	ASSERT_EQ(payload[4], 0x09, "Starting Entry Index low byte");
+	ASSERT_EQ(payload[5], 0x0a, "Starting Entry Index high byte");
+
+	ASSERT_EQ(sizeof(*e), CID_REROUTER_ENTRY_SZ, "an entry is 5 bytes");
+	ASSERT_EQ(ret->entry_count, 2, "Entry Count mismatch");
+	ASSERT_EQ(ret->start_entry_index, 0x0a09, "Starting Entry Index mismatch");
+	for (n = 0; n < 2; n++) {
+		e = &ret->entry_list[n];
+		ASSERT_EQ(e->dpid, ((n & 1) << 12) | (0x0100 * n + 0x67),
+			  "DPID bits 15:13 must be cleared, bit 12 kept");
+		ASSERT_EQ(e->requester_segment, 0x10 + n, "Requester PCIe Segment");
+		ASSERT_EQ(e->requester_bus, 0x20 + n, "Requester Bus Number");
+		ASSERT_EQ(e->requester_devfn, (n + 3) << 3 | (n + 1),
+			  "Requester Device and Function Numbers");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a Starting Entry Index past the table */
+static int test_cmd_fmapi_get_cid_rerouter_entries_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req req = {0};
+	uint8_t ret_buf[CID_REROUTER_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.entry_count = 1;
+	req.start_entry_index = 0xffff;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->entry_count, 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More entries than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_cid_rerouter_entries_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req req = {0};
+	uint8_t ret_buf[CID_REROUTER_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 2 * CID_REROUTER_ENTRY_SZ] = {0};
+	size_t i;
+	int rc;
+
+	req.entry_count = 1;
+
+	write_le16(&rsp[0], 2);
+	cid_rerouter_entry(&rsp[4], 0);
+	cid_rerouter_entry(&rsp[4 + CID_REROUTER_ENTRY_SZ], 1);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->entry_count, 0, "entries reported to the caller");
+	for (i = CID_REROUTER_RET_SZ(1); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* An Entry Count larger than the entries the response carries */
+static int test_cmd_fmapi_get_cid_rerouter_entries_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req req = {0};
+	uint8_t ret_buf[CID_REROUTER_RET_SZ(2)];
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + CID_REROUTER_ENTRY_SZ] = {0};
+	int rc;
+
+	req.entry_count = 2;
+
+	write_le16(&rsp[0], 2);
+	cid_rerouter_entry(&rsp[4], 0);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->entry_count, 0, "entries reported to the caller");
+	return 0;
+}
+
+/* A Set Completer ID-Based Re-Router Entries request with room for @n entries */
+#define SET_CID_REROUTER_REQ(req, n)					\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_fmapi_cid_rerouter_entry)] = {0}; \
+	struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req *req =	\
+		(struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req *)req##_buf
+
+/*
+ * Set Completer ID-Based Re-Router Entries (5713h): the request of Tables
+ * 7-152 and 7-151, 5-byte entries at 6h, with DPID bits 15:13 sent as 0
+ * and Enable PCIe Segment kept.
+ */
+static int test_cmd_fmapi_set_cid_rerouter_entries(void)
+{
+	SET_CID_REROUTER_REQ(req, 2);
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int n, rc;
+
+	req->vppb_instance = 6;
+	req->rsvd = 0xff;
+	req->entry_count = 2;
+	req->start_entry_index = 0x0c0b;
+	for (n = 0; n < 2; n++) {
+		struct cxlmi_cmd_fmapi_cid_rerouter_entry *e = &req->entry_list[n];
+
+		e->dpid = 0xe000 | ((n & 1) << 12) | (0x0100 * n + 0x89);
+		e->requester_segment = 0x30 + n;
+		e->requester_bus = 0x40 + n;
+		e->requester_devfn = (uint8_t)((n + 7) << 3 | (n + 2));
+	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x13, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_cid_rerouter_entries(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x13, "command should be 0x13");
+	ASSERT_EQ(payload_size, 6 + 2 * CID_REROUTER_ENTRY_SZ,
+		  "request payload is 6 + 5 per entry");
+	ASSERT_EQ(payload[0], 6, "vPPB Instance");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0x02, "Entry Count low byte");
+	ASSERT_EQ(payload[3], 0x00, "Entry Count high byte");
+	ASSERT_EQ(payload[4], 0x0b, "Starting Entry Index low byte");
+	ASSERT_EQ(payload[5], 0x0c, "Starting Entry Index high byte");
+	for (n = 0; n < 2; n++) {
+		uint8_t *e = &payload[6 + n * CID_REROUTER_ENTRY_SZ];
+
+		ASSERT_EQ(e[0], 0x89, "DPID low byte");
+		ASSERT_EQ(e[1], ((n & 1) << 4) | n,
+			  "DPID bits 15:13 must be 0, bit 12 kept");
+		ASSERT_EQ(e[2], 0x30 + n, "Requester PCIe Segment");
+		ASSERT_EQ(e[3], 0x40 + n, "Requester Bus Number");
+		ASSERT_EQ(e[4], (n + 7) << 3 | (n + 2),
+			  "Requester Device and Function Numbers");
+	}
+	return 0;
+}
+
+/* Invalid Input, e.g. a DPID whose access is not enabled in the LAV */
+static int test_cmd_fmapi_set_cid_rerouter_entries_error(void)
+{
+	SET_CID_REROUTER_REQ(req, 1);
+	int rc;
+
+	req->entry_count = 1;
+	req->entry_list[0].dpid = 0x0123;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x13, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_cid_rerouter_entries(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A Get (VCS) LDST Access Vector result with room for @n bytes */
+#define LAV_RET_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp) + (n))
+
+/*
+ * Get LDST Access Vector (5714h): the 8-byte request of Table 7-153, and
+ * the response of Table 7-154 decoded, the Vector Data at 4h.
+ */
+static int test_cmd_fmapi_get_ldst_access_vector(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(8)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 6] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	req.start_byte = 0x01020304;
+	req.num_bytes = 8;
+
+	write_le32(&rsp[0], 6);		/* Number of Bytes */
+	for (i = 0; i < 6; i++)
+		rsp[4 + i] = 0xa0 + i;			/* Vector Data */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x14, "command should be 0x14");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_EQ(read_le32(&payload[0]), 0x01020304,
+		  "Start Byte at 0h");
+	ASSERT_EQ(read_le32(&payload[4]), 8,
+		  "Number of Bytes at 4h");
+
+	ASSERT_EQ(ret->num_bytes, 6, "Number of Bytes mismatch");
+	for (i = 0; i < 6; i++)
+		ASSERT_EQ(ret->vector_data[i], 0xa0 + i, "Vector Data mismatch");
+	ASSERT_EQ(ret->vector_data[6], 0x5a, "wrote past the bytes returned");
+	return 0;
+}
+
+/* Invalid Input: the byte range exceeds the vector */
+static int test_cmd_fmapi_get_ldst_access_vector_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.start_byte = 0x200;
+	req.num_bytes = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_bytes, 0x5a5a5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More bytes than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_ldst_access_vector_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(8)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 8];
+	size_t i;
+	int rc;
+
+	req.num_bytes = 4;
+
+	memset(rsp, 0xff, sizeof(rsp));
+	write_le32(&rsp[0], 8);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
+	for (i = LAV_RET_SZ(4); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/* A Number of Bytes larger than the Vector Data the response carries */
+static int test_cmd_fmapi_get_ldst_access_vector_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(8)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 4] = {0};
+	int rc;
+
+	req.num_bytes = 8;
+
+	write_le32(&rsp[0], 8);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "bytes missing from the response not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
+	return 0;
+}
+
+/*
+ * 0xffffffff bytes do not fit in one CCI message: no more are asked for
+ * than do, 0xfffff - 4.
+ */
+static int test_cmd_fmapi_get_ldst_access_vector_max(void)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	req.num_bytes = 0xffffffff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_EQ(read_le32(&payload[4]), 0xfffff - 4,
+		  "Number of Bytes not limited to one message");
+	return 0;
+}
+
+/*
+ * Get VCS LDST Access Vector (5715h): the 0Ch-byte request of Table 7-156,
+ * reserved bytes 1h-3h sent as 0, and the response of Table 7-154 decoded.
+ */
+static int test_cmd_fmapi_get_vcs_ldst_access_vector(void)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req req;
+	uint8_t ret_buf[LAV_RET_SZ(4)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 4] = {0}, payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vcs_id = 7;
+	req.start_byte = 0x1f0;
+	req.num_bytes = 4;
+
+	write_le32(&rsp[0], 4);
+	for (i = 0; i < 4; i++)
+		rsp[4 + i] = 0xc0 + i;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x15, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x15, "command should be 0x15");
+	ASSERT_EQ(payload_size, 0x0c, "request payload is 0Ch bytes");
+	ASSERT_EQ(payload[0], 7, "VCS ID");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0, "byte 2h must be 0");
+	ASSERT_EQ(payload[3], 0, "byte 3h must be 0");
+	ASSERT_EQ(read_le32(&payload[4]), 0x1f0, "Start Byte at 4h");
+	ASSERT_EQ(read_le32(&payload[8]), 4, "Number of Bytes at 8h");
+
+	ASSERT_EQ(ret->num_bytes, 4, "Number of Bytes mismatch");
+	for (i = 0; i < 4; i++)
+		ASSERT_EQ(ret->vector_data[i], 0xc0 + i, "Vector Data mismatch");
+	return 0;
+}
+
+/* Invalid Input, e.g. a VCS ID that does not exist */
+static int test_cmd_fmapi_get_vcs_ldst_access_vector_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(1)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.vcs_id = 0xff;
+	req.num_bytes = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x15, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret->num_bytes, 0x5a5a5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* More bytes than requested are refused, the caller's buffer untouched */
+static int test_cmd_fmapi_get_vcs_ldst_access_vector_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req req = {0};
+	uint8_t ret_buf[LAV_RET_SZ(8)];
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret = (void *)ret_buf;
+	uint8_t rsp[4 + 8];
+	size_t i;
+	int rc;
+
+	req.num_bytes = 2;
+
+	memset(rsp, 0xff, sizeof(rsp));
+	write_le32(&rsp[0], 8);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x15, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
+	for (i = LAV_RET_SZ(2); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
+	return 0;
+}
+
+/*
+ * Configure VCS LDST Access (5716h): the 4-byte request of Table 7-157,
+ * PID in bits 11:0 and Operation in bits 14:12, reserved bits and bytes
+ * sent as 0.
+ */
+static int test_cmd_fmapi_configure_vcs_ldst_access(void)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req req;
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	req.vcs_id = 3;
+	req.rsvd = 0xff;
+	req.pid_operation = 0x8000 | (1 << 12) | 0x0abc;	/* Disable */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x16, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x57, "command set should be 0x57");
+	ASSERT_EQ(cmd, 0x16, "command should be 0x16");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0], 3, "VCS ID");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 0xbc, "PID low byte");
+	ASSERT_EQ(payload[3], 0x1a, "Operation in bits 14:12, bit 15 must be 0");
+	return 0;
+}
+
+/* Invalid Input, e.g. a VCS ID that does not exist */
+static int test_cmd_fmapi_configure_vcs_ldst_access_error(void)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req req = {0};
+	int rc;
+
+	req.vcs_id = 0xff;
+	req.pid_operation = 0x0001;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x16, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A reserved Operation (010b) is refused before anything is sent */
+static int test_cmd_fmapi_configure_vcs_ldst_access_bad_op(void)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req req = {0};
+	unsigned int sent, returned;
+	int rc, err;
+
+	req.pid_operation = (2 << 12) | 0x0001;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL, &req);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "reserved Operation must fail");
+	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
 
@@ -13442,6 +14482,35 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_ldst_idt_caps_error);
 	RUN_TEST(test_cmd_fmapi_set_ldst_idt_config);
 	RUN_TEST(test_cmd_fmapi_set_ldst_idt_config_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_segment_entries);
+	RUN_TEST(test_cmd_fmapi_get_ldst_segment_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_segment_entries_too_many);
+	RUN_TEST(test_cmd_fmapi_get_ldst_segment_entries_short);
+	RUN_TEST(test_cmd_fmapi_set_ldst_segment_entries);
+	RUN_TEST(test_cmd_fmapi_set_ldst_segment_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_dpid_entries);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_dpid_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_dpid_entries_too_many);
+	RUN_TEST(test_cmd_fmapi_get_ldst_idt_dpid_entries_short);
+	RUN_TEST(test_cmd_fmapi_set_ldst_idt_dpid_entries);
+	RUN_TEST(test_cmd_fmapi_set_ldst_idt_dpid_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_cid_rerouter_entries);
+	RUN_TEST(test_cmd_fmapi_get_cid_rerouter_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_cid_rerouter_entries_too_many);
+	RUN_TEST(test_cmd_fmapi_get_cid_rerouter_entries_short);
+	RUN_TEST(test_cmd_fmapi_set_cid_rerouter_entries);
+	RUN_TEST(test_cmd_fmapi_set_cid_rerouter_entries_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_access_vector);
+	RUN_TEST(test_cmd_fmapi_get_ldst_access_vector_error);
+	RUN_TEST(test_cmd_fmapi_get_ldst_access_vector_too_many);
+	RUN_TEST(test_cmd_fmapi_get_ldst_access_vector_short);
+	RUN_TEST(test_cmd_fmapi_get_ldst_access_vector_max);
+	RUN_TEST(test_cmd_fmapi_get_vcs_ldst_access_vector);
+	RUN_TEST(test_cmd_fmapi_get_vcs_ldst_access_vector_error);
+	RUN_TEST(test_cmd_fmapi_get_vcs_ldst_access_vector_too_many);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_error);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_bad_op);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

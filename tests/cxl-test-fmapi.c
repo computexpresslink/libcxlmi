@@ -1563,6 +1563,233 @@ static void test_get_ldst_idt_caps(struct cxlmi_endpoint *ep)
 	}
 }
 
+/* LDST segment, IDT and Re-Router entries read from the start of the USP's */
+#define LDST_ENTRIES_PER_CALL 16
+
+static void test_get_ldst_segment_entries(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     LDST_ENTRIES_PER_CALL * sizeof(rsp->segment_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_ldst_segment_entries", "allocation failed");
+		return;
+	}
+
+	req.vppb_instance = 0;
+	req.seg_count = LDST_ENTRIES_PER_CALL;
+	req.start_seg_index = 0;
+
+	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(ep, get_tunnel_info(),
+						      &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_ldst_segment_entries", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_ldst_segment_entries",
+			  "vPPB 0 has no LDST segments to read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_ldst_segment_entries", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_ldst_segment_entries");
+	if (verbose) {
+		for (int i = 0; i < rsp->seg_count; i++) {
+			struct cxlmi_cmd_fmapi_ldst_segment_entry *s =
+				&rsp->segment_list[i];
+
+			printf("             [%u] valid: 0x%x, intlv: %u, gran: %u, dpid/ix: 0x%03x\n",
+			       rsp->start_seg_index + i, s->valid, s->intlv,
+			       s->gran, s->dpid_ix);
+		}
+	}
+out:
+	free(rsp);
+}
+
+static void test_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     LDST_ENTRIES_PER_CALL * sizeof(rsp->idt_dpid[0]));
+	if (!rsp) {
+		TEST_FAIL("get_ldst_idt_dpid_entries", "allocation failed");
+		return;
+	}
+
+	req.vppb_instance = 0;
+	req.idt_entry_count = LDST_ENTRIES_PER_CALL;
+	req.start_idt_entry_index = 0;
+
+	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(ep, get_tunnel_info(),
+						       &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_ldst_idt_dpid_entries", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_ldst_idt_dpid_entries",
+			  "vPPB 0 has no LDST IDT entries to read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_ldst_idt_dpid_entries", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_ldst_idt_dpid_entries");
+	if (verbose) {
+		for (int i = 0; i < rsp->idt_entry_count; i++)
+			printf("             [%u] dpid: 0x%03x\n",
+			       rsp->start_idt_entry_index + i, rsp->idt_dpid[i]);
+	}
+out:
+	free(rsp);
+}
+
+static void test_get_cid_rerouter_entries(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req req = {0};
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) +
+		     LDST_ENTRIES_PER_CALL * sizeof(rsp->entry_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_cid_rerouter_entries", "allocation failed");
+		return;
+	}
+
+	req.vppb_instance = 0;
+	req.entry_count = LDST_ENTRIES_PER_CALL;
+	req.start_entry_index = 0;
+
+	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(ep, get_tunnel_info(),
+						      &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_cid_rerouter_entries", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_cid_rerouter_entries",
+			  "vPPB 0 has no Re-Router entries to read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_cid_rerouter_entries", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_cid_rerouter_entries");
+	if (verbose) {
+		for (int i = 0; i < rsp->entry_count; i++) {
+			struct cxlmi_cmd_fmapi_cid_rerouter_entry *e =
+				&rsp->entry_list[i];
+
+			printf("             [%u] pid: 0x%03x, segment: %s%u, bdf: %02x:%02x.%u\n",
+			       rsp->start_entry_index + i, e->dpid & 0xfff,
+			       e->dpid & (1 << 12) ? "" : "(off) ",
+			       e->requester_segment, e->requester_bus,
+			       e->requester_devfn >> 3, e->requester_devfn & 0x7);
+		}
+	}
+out:
+	free(rsp);
+}
+
+/* CXL r4.0 Table 7-155: the LDST Access Vector is 200h bytes */
+#define LDST_ACCESS_VECTOR_SZ 0x200
+
+static void print_ldst_access_vector(struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *rsp)
+{
+	printf("           num_bytes: %u, enabled PIDs:", rsp->num_bytes);
+	for (unsigned int b = 0; b < rsp->num_bytes * 8; b++)
+		if (rsp->vector_data[b / 8] & (1 << (b % 8)))
+			printf(" 0x%03x", b);
+	printf("\n");
+}
+
+static void test_get_ldst_access_vector(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + LDST_ACCESS_VECTOR_SZ);
+	if (!rsp) {
+		TEST_FAIL("get_ldst_access_vector", "allocation failed");
+		return;
+	}
+
+	req.start_byte = 0;
+	req.num_bytes = LDST_ACCESS_VECTOR_SZ;
+
+	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(ep, get_tunnel_info(),
+						    &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_ldst_access_vector", "not supported");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_ldst_access_vector", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_ldst_access_vector");
+	if (verbose)
+		print_ldst_access_vector(rsp);
+out:
+	free(rsp);
+}
+
+static void test_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req req = {0};
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + LDST_ACCESS_VECTOR_SZ);
+	if (!rsp) {
+		TEST_FAIL("get_vcs_ldst_access_vector", "allocation failed");
+		return;
+	}
+
+	req.vcs_id = 0;
+	req.start_byte = 0;
+	req.num_bytes = LDST_ACCESS_VECTOR_SZ;
+
+	rc = cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(ep, get_tunnel_info(),
+							&req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_vcs_ldst_access_vector", "not supported");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_vcs_ldst_access_vector", "VCS 0 cannot be queried");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_vcs_ldst_access_vector", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_vcs_ldst_access_vector");
+	if (verbose)
+		print_ldst_access_vector(rsp);
+out:
+	free(rsp);
+}
+
 /*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
@@ -1853,6 +2080,11 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_drt(ep);
 	test_get_rgt(ep);
 	test_get_ldst_idt_caps(ep);
+	test_get_ldst_segment_entries(ep);
+	test_get_ldst_idt_dpid_entries(ep);
+	test_get_cid_rerouter_entries(ep);
+	test_get_ldst_access_vector(ep);
+	test_get_vcs_ldst_access_vector(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

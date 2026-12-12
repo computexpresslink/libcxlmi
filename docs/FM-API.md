@@ -59,6 +59,15 @@ command set, as per the latest specification.
    * [Set RGT (570Bh)](#set-rgt-570bh)
    * [Get LDST/IDT Capabilities (570Ch)](#get-ldstidt-capabilities-570ch)
    * [Set LDST/IDT Configuration (570Dh)](#set-ldstidt-configuration-570dh)
+   * [Get LDST Segment Entries (570Eh)](#get-ldst-segment-entries-570eh)
+   * [Set LDST Segment Entries (570Fh)](#set-ldst-segment-entries-570fh)
+   * [Get LDST IDT DPID Entries (5710h)](#get-ldst-idt-dpid-entries-5710h)
+   * [Set LDST IDT DPID Entries (5711h)](#set-ldst-idt-dpid-entries-5711h)
+   * [Get Completer ID-Based Re-Router Entries (5712h)](#get-completer-id-based-re-router-entries-5712h)
+   * [Set Completer ID-Based Re-Router Entries (5713h)](#set-completer-id-based-re-router-entries-5713h)
+   * [Get LDST Access Vector (5714h)](#get-ldst-access-vector-5714h)
+   * [Get VCS LDST Access Vector (5715h)](#get-vcs-ldst-access-vector-5715h)
+   * [Configure VCS LDST Access (5716h)](#configure-vcs-ldst-access-5716h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1596,4 +1605,279 @@ Command name:
 int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in);
+   ```
+
+## Get LDST Segment Entries (570Eh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_ldst_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+};
+
+struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp {
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_ldst_segment_entry segment_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret);
+   ```
+
+## Set LDST Segment Entries (570Fh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_ldst_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+};
+
+struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_ldst_segment_entry segment_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_ldst_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req *in);
+   ```
+
+## Get LDST IDT DPID Entries (5710h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp {
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint16_t idt_dpid[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret);
+   ```
+
+## Set LDST IDT DPID Entries (5711h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint8_t rsvd2[2];
+	uint16_t idt_dpid[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req *in);
+   ```
+
+## Get Completer ID-Based Re-Router Entries (5712h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_cid_rerouter_entry {
+	uint16_t dpid; /* PID bits 11:0, Enable PCIe Segment bit 12 */
+	uint8_t requester_segment;
+	uint8_t requester_bus;
+	uint8_t requester_devfn; /* Function bits 2:0, Device bits 7:3 */
+};
+
+struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp {
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+	struct cxlmi_cmd_fmapi_cid_rerouter_entry entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret);
+   ```
+
+## Set Completer ID-Based Re-Router Entries (5713h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_cid_rerouter_entry {
+	uint16_t dpid; /* PID bits 11:0, Enable PCIe Segment bit 12 */
+	uint8_t requester_segment;
+	uint8_t requester_bus;
+	uint8_t requester_devfn; /* Function bits 2:0, Device bits 7:3 */
+};
+
+struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+	struct cxlmi_cmd_fmapi_cid_rerouter_entry entry_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req *in);
+   ```
+
+## Get LDST Access Vector (5714h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_access_vector_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
+   ```
+
+## Get VCS LDST Access Vector (5715h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req {
+	uint8_t vcs_id;
+	uint8_t rsvd[3];
+	uint32_t start_byte;
+	uint32_t num_bytes;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
+   ```
+
+## Configure VCS LDST Access (5716h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint16_t pid_operation; /* PID bits 11:0, Operation bits 14:12 */
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req *in);
    ```

@@ -1374,4 +1374,125 @@ struct cxlmi_cmd_fmapi_set_ldst_idt_config_req {
 	uint64_t fabric_limit;
 } __attribute__((packed));
 
+/* CXL r4.0 Section 7.7.13.15: Get LDST Segment Entries (Opcode 570Eh) */
+struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_ldst_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp {
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_ldst_segment_entry segment_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.16: Set LDST Segment Entries (Opcode 570Fh) */
+struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_ldst_segment_entry segment_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.17: Get LDST IDT DPID Entries (Opcode 5710h) */
+struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp {
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint16_t idt_dpid[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.18: Set LDST IDT DPID Entries (Opcode 5711h) */
+struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint8_t rsvd2[2];
+	uint16_t idt_dpid[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.13.19: Get Completer ID-Based Re-Router Entries
+ * (Opcode 5712h)
+ */
+struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_cid_rerouter_entry {
+	uint16_t dpid; /* PID bits 11:0, Enable PCIe Segment bit 12 */
+	uint8_t requester_segment;
+	uint8_t requester_bus;
+	uint8_t requester_devfn; /* Function bits 2:0, Device bits 7:3 */
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp {
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+	struct cxlmi_cmd_fmapi_cid_rerouter_entry entry_list[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.13.20: Set Completer ID-Based Re-Router Entries
+ * (Opcode 5713h)
+ */
+struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t entry_count;
+	uint16_t start_entry_index;
+	struct cxlmi_cmd_fmapi_cid_rerouter_entry entry_list[];
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.21: Get LDST Access Vector (Opcode 5714h) */
+struct cxlmi_cmd_fmapi_get_ldst_access_vector_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.13.22: Get VCS LDST Access Vector (Opcode 5715h);
+ * the response is struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp
+ */
+struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req {
+	uint8_t vcs_id;
+	uint8_t rsvd[3];
+	uint32_t start_byte;
+	uint32_t num_bytes;
+} __attribute__((packed));
+
+/* CXL r4.0 Section 7.7.13.23: Configure VCS LDST Access (Opcode 5716h) */
+struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint16_t pid_operation; /* PID bits 11:0, Operation bits 14:12 */
+} __attribute__((packed));
+
 #endif

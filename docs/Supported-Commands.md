@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **69%** (114 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **75%** (123 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~66% supported)
+## FM-API Commands (~78% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -186,15 +186,15 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `570Bh`        | [Set RGT](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-rgt-570bh) |
 |                                       | ✅ `570Ch`        | [Get LDST/IDT Capabilities](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldstidt-capabilities-570ch) |
 |                                       | ✅ `570Dh`        | [Set LDST/IDT Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-ldstidt-configuration-570dh) |
-|                                       | `570Eh`           | Get LDST Segment Entries                 |
-|                                       | `570Fh`           | Set LDST Segment Entries                 |
-|                                       | `5710h`           | Get LDST IDT DPID Entries                |
-|                                       | `5711h`           | Set LDST IDT DPID Entries                |
-|                                       | `5712h`           | Get Completer ID-Based Re-Router Entries |
-|                                       | `5713h`           | Set Completer ID-Based Re-Router Entries |
-|                                       | `5714h`           | Get LDST Access Vector                   |
-|                                       | `5715h`           | Get VCS LDST Access Vector               |
-|                                       | `5716h`           | Configure VCS LDST Access                |
+|                                       | ✅ `570Eh`        | [Get LDST Segment Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldst-segment-entries-570eh) |
+|                                       | ✅ `570Fh`        | [Set LDST Segment Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-ldst-segment-entries-570fh) |
+|                                       | ✅ `5710h`        | [Get LDST IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldst-idt-dpid-entries-5710h) |
+|                                       | ✅ `5711h`        | [Set LDST IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-ldst-idt-dpid-entries-5711h) |
+|                                       | ✅ `5712h`        | [Get Completer ID-Based Re-Router Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-completer-id-based-re-router-entries-5712h) |
+|                                       | ✅ `5713h`        | [Set Completer ID-Based Re-Router Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-completer-id-based-re-router-entries-5713h) |
+|                                       | ✅ `5714h`        | [Get LDST Access Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldst-access-vector-5714h) |
+|                                       | ✅ `5715h`        | [Get VCS LDST Access Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-ldst-access-vector-5715h) |
+|                                       | ✅ `5716h`        | [Configure VCS LDST Access](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-vcs-ldst-access-5716h) |
 | **Global Access Endpoint (GAE)** |                   |                                            |
 |                                       | `5800h`           | Identify GAE                             |
 |                                       | `5801h`           | Get PID Interrupt Vector                 |
