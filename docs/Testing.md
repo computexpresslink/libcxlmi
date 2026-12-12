@@ -41,9 +41,9 @@ Three test programs cover the major CXL command sets:
 
 | Test Program | Command Set | CXL Spec Reference |
 |--------------|-------------|-------------------|
-| `cxl-test-generic` | Generic Component Commands | CXL r3.1 Section 8.2.9.1 |
-| `cxl-test-memdev` | Memory Device Commands | CXL r3.1 Section 8.2.9.9 |
-| `cxl-test-fmapi` | FM-API Commands | CXL r3.1 Section 7.6 |
+| `cxl-test-generic` | Generic Component Commands | CXL r4.0 Sections 8.2.10.1-8.2.10.8 |
+| `cxl-test-memdev` | Memory Device Commands | CXL r4.0 Section 8.2.10.9 |
+| `cxl-test-fmapi` | FM-API Commands | CXL r4.0 Sections 7.6 and 7.7.13 |
 
 ### Test Programs
 
@@ -78,11 +78,17 @@ Tests 34 memory device commands including:
 
 Tests 47 Fabric Manager API commands including:
 
-- **Physical Switch**: identify switch, physical port state/control
-- **Virtual Switch**: get/bind/unbind vPPB, generate AER event
-- **MLD Port**: tunnel management command, MLD port operations
-- **Multi-headed Device**: get MHD info
-- **Dynamic Capacity**: DCD info, region config, DC operations
+- **Physical Switch**: identify switch, physical port state/control, send PPB
+  CXL.io config request
+- **Domain Validation**: get/set domain validation SV, get domain validation
+  SV state, get VCS domain validation SV state
+- **Virtual Switch**: bind/unbind vPPB, generate AER event
+- **MLD Port**: send LD CXL.io config and memory requests
+- **MLD Components**: get LD info, get/set LD allocations, get/set QoS control,
+  get QoS status, get/set QoS allocated BW, get/set QoS BW limit
+- **Multi-headed Device**: get MHD info, get head info
+- **Dynamic Capacity**: DCD info, region config, DC operations, DC add/remove
+  reference, DC list tags
 - **PBR Switch**: identify PBR switch, get PBR link partner info, get PID
   target list, get PID binding, get table descriptors, get DRT, get RGT,
   get LDST/IDT capabilities, get LDST segment entries, get LDST IDT DPID
@@ -426,7 +432,7 @@ support, which is not possible with the ioctl-based approach.
 The MCTP test configuration includes:
 - **CXL Switch** with FM-API CCI (upstream port with switch mailbox)
 - **Type3 Device 1** - 256 MB, connected to switch downstream port 0
-- **Type3 Device 2** - 512 MB, connected to switch downstream port 3
+- **Type3 Device 2** - 512 MB, connected to switch downstream port 2
 - **MCTP over I2C** using the aspeed-i2c controller and i2c_mctp_cxl devices
 
 #### Prerequisites
@@ -545,6 +551,7 @@ QEMU_BIN=~/qemu/build/qemu-system-x86_64 \
   [PASS] tunnel_switch_identify
            [via port 0] vendor_id: 0x8086
            [via port 0] device_id: 0x0d93
+  ...
   [PASS] tunnel_mld_identify
            [via LD 0] vendor_id: 0x8086
   [PASS] tunnel_switch_mld_identify
@@ -600,7 +607,7 @@ via MCTP over I2C:
               │           │           │
            Port 0      Port 1      Port 2
               │           │           │
-          ┌───┴───┐   (empty)    ┌───┴───┐
+          ┌───┴───┐  virtio-rng  ┌───┴───┐
           │ Type3 │              │ Type3 │
           │ Dev 1 │              │ Dev 2 │
           └───────┘              └───────┘
@@ -640,6 +647,7 @@ The MCTP test run exercises:
 
 The FM-API test program includes built-in tunneling tests that exercise:
 - `tunnel_switch_identify` - Level 1 tunnel through switch to downstream device
+- `tunnel_switch_get_health_info` - Level 1 tunnel through switch to downstream device
 - `tunnel_mld_identify` - Level 1 tunnel to LD in MLD
 - `tunnel_switch_mld_identify` - Level 2 tunnel through switch to LD in MLD
 
@@ -929,7 +937,7 @@ assert(payload[3] == 0x12);  /* High byte */
 
 ### Regression Testing
 
-With 299 tests covering various commands, return codes, and edge cases, the
+With 451 tests covering various commands, return codes, and edge cases, the
 test suite catches regressions when modifying the library.
 
 ## Limitations
@@ -1007,6 +1015,8 @@ both transports must give the same result on each.
 ### Basic Test Pattern
 
 ```c
+#include <assert.h>
+#include <ccan/endian/endian.h>
 #include <libcxlmi.h>
 #include <cxlmi/test.h>
 
@@ -1084,11 +1094,11 @@ void test_error_handling(void)
     /* ... setup mock endpoint ... */
 
     /* Configure mock to return an error */
-    cxlmi_mock_set_response(ep, 0x00, 0x01, CXLMI_RET_INVALID_INPUT, NULL, 0);
+    cxlmi_mock_set_response(ep, 0x00, 0x01, CXLMI_RET_INPUT, NULL, 0);
 
     rc = cxlmi_cmd_identify(ep, NULL, &id);
 
-    assert(rc == CXLMI_RET_INVALID_INPUT);
+    assert(rc == CXLMI_RET_INPUT);
 }
 ```
 
@@ -1099,18 +1109,32 @@ The test suite (`tests/mock-tests.c`) covers several categories:
 | Category | Description |
 |----------|-------------|
 | Mock Infrastructure | Tests for the mock transport itself |
-| Generic Component Commands | Identify, background operation status |
+| Generic Component Commands (Info/Status) | Identify, background operation status, response message limit |
 | Events Commands | Get/clear event records |
 | Firmware Update Commands | Get FW info, transfer, activate |
 | Timestamp Commands | Get/set timestamp |
 | Logs Commands | Get log, supported logs, CEL |
 | Features Commands | Get/set features |
-| Memory Device Commands | Sanitize, secure erase |
+| Maintenance Commands | Perform maintenance |
+| PBR Component Commands | Identify PBR component, claim ownership, read CDAT |
+| Memory Device Commands | Identify, partition info, LSA |
 | Health Info/Alerts Commands | Health info, alert config |
 | Media and Poison Commands | Poison list, inject/clear poison |
+| Sanitize Commands | Sanitize, secure erase, media operations |
+| Security Commands | Security state, passphrase, freeze, security send |
+| SLD QoS Commands | SLD QoS control and status |
 | DCD Config Commands | Dynamic capacity configuration |
-| FM-API Commands | Fabric Manager API commands |
+| FM-API Physical Switch Commands | Identify switch, port state/control, domain validation |
+| FM-API Virtual Switch Commands | Bind/unbind vPPB, generate AER event |
+| FM-API MLD Port Commands | Send LD CXL.io config and memory requests |
+| FM-API MLD Components Commands | LD info and allocations, QoS |
+| FM-API Multi-Headed Commands | Multi-headed info, head info |
+| FM-API DCD Management Commands | DCD info, region config, extents, tags |
+| FM-API PBR Switch Commands | PBR switch identify, routing tables, LDST/IDT |
 | Error Code Handling | All CXL return codes |
+| Error Sequence Handling | Retry and busy sequences, partial responses |
+| Edge Cases - Variable-Length Responses | Empty and multi-entry responses |
+| Edge Cases - Boundary Values | Maximum, zero and overflow field values |
 | Request Payload Verification | Wire format encoding |
 | Response Payload Verification | Wire format decoding |
 | Endianness Verification | Multi-byte field byte order |
@@ -1135,7 +1159,7 @@ Mock Infrastructure:
   ...
 
 ==========================================================
-Results: 325 passed, 0 failed, 325 total
+Results: 451 passed, 0 failed, 451 total
 ==========================================================
 ```
 
@@ -1273,11 +1297,11 @@ static int test_error_resource_exhausted(void)
 
     ASSERT_EQ(setup(), 0, "setup failed");
     cxlmi_mock_set_response(test_ep, 0x00, 0x01,
-                            CXLMI_RET_RESOURCES_EXHAUSTED, NULL, 0);
+                            CXLMI_RET_RESOURCEEXHAUSTED, NULL, 0);
     rc = cxlmi_cmd_identify(test_ep, NULL, &id);
     teardown();
 
-    ASSERT_EQ(rc, CXLMI_RET_RESOURCES_EXHAUSTED, "wrong error code");
+    ASSERT_EQ(rc, CXLMI_RET_RESOURCEEXHAUSTED, "wrong error code");
     return 0;
 }
 ```
