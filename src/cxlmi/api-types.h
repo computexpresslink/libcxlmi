@@ -294,6 +294,15 @@ struct cxlmi_cmd_perform_maintenance_req {
 	uint8_t params[];
 } __attribute__((packed));
 
+/* CXL r4.0 Section 8.2.10.8.1: Identify PBR Component (Opcode 0700h) */
+struct cxlmi_cmd_identify_pbr_component_rsp {
+	uint16_t pid;
+	uint16_t primary_fm_pid;
+	uint8_t primary_fm_uuid[0x10];
+	uint16_t secondary_fm_pid;
+	uint8_t secondary_fm_uuid[0x10];
+} __attribute__((packed));
+
 /* CXL r4.0 Section 8.2.10.8.3: Read CDAT (Opcode 0702h) */
 struct cxlmi_cmd_read_cdat_req {
 	uint16_t target_pid;

@@ -651,6 +651,7 @@ The Python bindings expose all CXL commands across four command sets:
 - `cxlmi_cmd_get_feature()` - Get feature
 - `cxlmi_cmd_set_feature()` - Set feature
 - `cxlmi_cmd_perform_maintenance()` - Perform maintenance
+- `cxlmi_cmd_identify_pbr_component()` - Identify PBR component
 - `cxlmi_cmd_read_cdat()` - Read CDAT
 - `cxlmi_cmd_vendor_specific()` - Vendor-specific command
 

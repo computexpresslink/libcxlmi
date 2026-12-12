@@ -36,6 +36,7 @@ command set, as per the latest specification.
 * [Maintenance (06h)](#maintenance-06h)
 	* [Perform Maintenance (0600h)](#perform-maintenance-0600h)
 * [PBR Components (07h)](#pbr-components-07h)
+	* [Identify PBR Component (0700h)](#identify-pbr-component-0700h)
 	* [Read CDAT (0702h)](#read-cdat-0702h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
@@ -716,6 +717,28 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
    ```
 
 # PBR Components (07h)
+
+## Identify PBR Component (0700h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_identify_pbr_component_rsp {
+	uint16_t pid;
+	uint16_t primary_fm_pid;
+	uint8_t primary_fm_uuid[0x10];
+	uint16_t secondary_fm_pid;
+	uint8_t secondary_fm_uuid[0x10];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_identify_pbr_component_rsp *ret);
+   ```
 
 ## Read CDAT (0702h)
 

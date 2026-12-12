@@ -48,7 +48,7 @@ Three test programs cover the major CXL command sets:
 
 #### Generic Command Set Tests (`cxl-test-generic`)
 
-Tests 29 generic CXL commands including:
+Tests 30 generic CXL commands including:
 
 - **Device Info**: identify, background operation status, response message limit
 - **Events**: get/clear event records, event interrupt policy, event notification
@@ -56,7 +56,7 @@ Tests 29 generic CXL commands including:
 - **Logs**: get supported logs, get log, CEL, log capabilities, clear/populate log
 - **Features**: get supported features, get/set feature
 - **Maintenance**: perform maintenance (No operation)
-- **PBR Components**: read CDAT
+- **PBR Components**: identify PBR component, read CDAT
 - **Timestamp**: get/set timestamp
 
 #### Memory Device Command Set Tests (`cxl-test-memdev`)
@@ -205,7 +205,7 @@ Target: mem0
   ...
 
 ========================================
-  Results: 15 passed, 0 failed, 14 skipped
+  Results: 15 passed, 0 failed, 15 skipped
 ========================================
 ```
 
@@ -307,7 +307,7 @@ Target: mem0
   ...
 
 ========================================
-  Results: 12 passed, 0 failed, 17 skipped
+  Results: 12 passed, 0 failed, 18 skipped
 ========================================
 
 [*] === TESTS PASSED ===

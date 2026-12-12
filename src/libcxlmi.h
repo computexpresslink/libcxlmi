@@ -596,6 +596,20 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	size_t params_sz);
 
 /**
+ * cxlmi_cmd_identify_pbr_component() - Identify PBR Component (0700h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the component's PID and the PIDs and UUIDs of its primary and
+ *	secondary FMs. Each PID is bits 11:0 of its field, FFFh if none is
+ *	assigned or registered.
+ *
+ * Return: 0 on success; a CXL return code; or -1 on failure.
+ */
+int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_identify_pbr_component_rsp *ret);
+
+/**
  * cxlmi_cmd_read_cdat() - Read CDAT (0702h).
  * @ep: endpoint
  * @ti: tunnel information, or NULL

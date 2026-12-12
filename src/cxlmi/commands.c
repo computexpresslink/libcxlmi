@@ -1081,8 +1081,45 @@ CXLMI_EXPORT int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
-/* Target PID is bits 11:0 of its field; bits 15:12 are reserved */
-#define CXLMI_READ_CDAT_TARGET_PID_MASK 0x0fff
+/* A PBR PID is bits 11:0 of its 16-bit field; bits 15:12 are reserved */
+#define CXLMI_PBR_PID_MASK 0x0fff
+
+CXLMI_EXPORT int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_identify_pbr_component_rsp *ret)
+{
+	struct cxlmi_cmd_identify_pbr_component_rsp *rsp_pl;
+	struct cxlmi_cci_msg req;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x26);
+
+	arm_cci_request(ep, &req, 0, PBR_COMPONENT, IDENTIFY_PBR_COMPONENT);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_identify_pbr_component_rsp *)rsp->payload;
+	ret->pid = le16_to_cpu(rsp_pl->pid) & CXLMI_PBR_PID_MASK;
+	ret->primary_fm_pid = le16_to_cpu(rsp_pl->primary_fm_pid) &
+			      CXLMI_PBR_PID_MASK;
+	memcpy(ret->primary_fm_uuid, rsp_pl->primary_fm_uuid,
+	       sizeof(ret->primary_fm_uuid));
+	ret->secondary_fm_pid = le16_to_cpu(rsp_pl->secondary_fm_pid) &
+				CXLMI_PBR_PID_MASK;
+	memcpy(ret->secondary_fm_uuid, rsp_pl->secondary_fm_uuid,
+	       sizeof(ret->secondary_fm_uuid));
+
+	return rc;
+}
 
 CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1118,7 +1155,7 @@ CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_read_cdat_req *)req->payload;
 	req_pl->target_pid = cpu_to_le16(in->target_pid &
-					 CXLMI_READ_CDAT_TARGET_PID_MASK);
+					 CXLMI_PBR_PID_MASK);
 	req_pl->start_byte = cpu_to_le64(in->start_byte);
 	req_pl->num_bytes = cpu_to_le64(in->num_bytes);
 

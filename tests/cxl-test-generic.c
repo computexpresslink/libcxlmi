@@ -926,6 +926,28 @@ static void test_perform_maintenance(struct cxlmi_endpoint *ep)
  * PBR Component Commands
  */
 
+static void test_identify_pbr_component(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_identify_pbr_component_rsp rsp;
+	int rc;
+
+	memset(&rsp, 0, sizeof(rsp));
+	rc = cxlmi_cmd_identify_pbr_component(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("identify_pbr_component", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("identify_pbr_component", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("identify_pbr_component");
+	if (verbose)
+		printf("           pid: 0x%03x, primary FM pid: 0x%03x, secondary FM pid: 0x%03x\n",
+		       rsp.pid, rsp.primary_fm_pid, rsp.secondary_fm_pid);
+}
+
 static void test_read_cdat(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0, .num_bytes = 64 };
@@ -1145,6 +1167,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_perform_maintenance(ep);
 
 	/* PBR Components */
+	test_identify_pbr_component(ep);
 	test_read_cdat(ep);
 }
 
