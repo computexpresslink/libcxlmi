@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+/*
+ * This file is part of libcxlmi.
+ *
+ * Tests of the direct and tunnelled send paths of both transports, the
+ * Linux mailbox ioctl and MCTP, against the fake component in
+ * fake-transport.c. A case that runs over both transports must give the
+ * same result on each.
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <libcxlmi.h>
+
+#include "fake-transport.h"
+
+#define SENTINEL 9999	/* not an errno value: errno was not set */
+
+enum { T_IOCTL, T_MCTP, T_NR };
+static const char *const tname[T_NR] = { "ioctl", "mctp" };
+
+struct env {
+	struct cxlmi_ctx *ctx;
+	FILE *log;
+	struct cxlmi_endpoint *ep[T_NR];
+};
+
+static int checks, failures;
+
+static void check(bool ok, const char *fmt, ...)
+	__attribute__((format(printf, 2, 3)));
+
+static void check(bool ok, const char *fmt, ...)
+{
+	va_list ap;
+
+	checks++;
+	if (ok)
+		return;
+	failures++;
+	printf("FAIL: ");
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	printf("\n");
+}
+
+static const struct {
+	const char *name;
+	struct cxlmi_tunnel_info ti;
+} tunnels[] = {
+	{ "SWITCH(3)",       { .port = 3,  .ld = -1, .level = 1 } },
+	{ "MLD(5)",          { .port = -1, .ld = 5,  .level = 1 } },
+	{ "SWITCH_MLD(2,1)", { .port = 2,  .ld = 1,  .level = 2 } },
+};
+#define NR_TUNNELS (sizeof(tunnels) / sizeof(tunnels[0]))
+
+/* @log: where the library logs, at LOG_ERR; NULL for a temporary file */
+static void env_open(struct env *e, FILE *log, int eid)
+{
+	memset(e, 0, sizeof(*e));
+	e->log = log ? log : tmpfile();
+	if (!e->log) {
+		perror("tmpfile");
+		exit(1);
+	}
+	e->ctx = cxlmi_new_ctx(e->log, LOG_ERR);
+	if (!e->ctx) {
+		perror("cxlmi_new_ctx");
+		exit(1);
+	}
+	/* nothing to probe: send nothing until a test asks */
+	cxlmi_set_probe_enabled(e->ctx, false);
+
+	e->ep[T_IOCTL] = cxlmi_open(e->ctx, "fake0");
+	e->ep[T_MCTP] = cxlmi_open_mctp(e->ctx, 1, eid);
+	if (!e->ep[T_IOCTL] || !e->ep[T_MCTP] ||
+	    !cxlmi_endpoint_enable_fmapi(e->ep[T_MCTP])) {
+		printf("FAIL: cannot open the fake endpoints (open %d, socket %d hits)\n",
+		       fake.open_hits, fake.socket_hits);
+		exit(1);
+	}
+}
+
+static void env_close(struct env *e)
+{
+	cxlmi_close(e->ep[T_IOCTL]);
+	cxlmi_close(e->ep[T_MCTP]);
+	cxlmi_free_ctx(e->ctx);
+	fclose(e->log);
+}
+
+/* Identify (0001h), with errno preset to SENTINEL */
+static int identify(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
+		    struct cxlmi_cmd_identify_rsp *id, int *err)
+{
+	int rc;
+
+	memset(id, 0, sizeof(*id));
+	errno = SENTINEL;
+	rc = cxlmi_cmd_identify(ep, ti, id);
+	*err = errno;
+	return rc;
+}
+
+/* the payload fake-transport.c fills in: bytes 1, 2, 3, ... */
+static bool identify_parsed(const struct cxlmi_cmd_identify_rsp *id)
+{
+	return id->vendor_id == 0x0201 && id->device_id == 0x0403 &&
+		id->component_type == 18;
+}
+
+static void test_direct(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err;
+
+	for (t = 0; t < T_NR; t++) {
+		fake_reset();
+		rc = identify(e->ep[t], NULL, &id, &err);
+		check(rc == 0 && identify_parsed(&id) &&
+		      fake.top_opcode == 0x0001 && fake.inner_depth == 0 &&
+		      !fake.hop[0].seen && !fake.bad_request,
+		      "%s direct Identify: rc=%d opcode=%04x depth=%d",
+		      tname[t], rc, fake.top_opcode, fake.inner_depth);
+	}
+}
+
+/* a command sent directly fails, or starts in the background */
+static void test_direct_error(struct env *e)
+{
+	static const uint16_t codes[] = {
+		CXLMI_RET_INPUT, CXLMI_RET_UNSUPPORTED, CXLMI_RET_BACKGROUND,
+	};
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err;
+	size_t c;
+
+	for (t = 0; t < T_NR; t++) {
+		for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
+			fake_reset();
+			fake.inner_rc = codes[c];
+			rc = identify(e->ep[t], NULL, &id, &err);
+			check(rc == codes[c] && fake.inner_depth == 0,
+			      "%s direct Identify returns %u: rc=%d errno=%d",
+			      tname[t], codes[c], rc, err);
+		}
+	}
+}
+
+/*
+ * A reply whose length is the command's to choose: the caller gets the
+ * length of the payload the component sent (Table 7-16, Message Payload
+ * Length).
+ */
+static void test_variable_length(struct env *e)
+{
+	uint8_t out[64];
+	size_t i, n, sz;
+	int t, rc;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti;
+			const char *name = "direct";
+			bool bytes = true;
+
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				name = tunnels[i].name;
+			}
+			fake_reset();
+			fake.inner_pl_len = 10;
+			memset(out, 0xff, sizeof(out));
+			sz = sizeof(out);
+			rc = cxlmi_cmd_vendor_specific(e->ep[t],
+					i < NR_TUNNELS ? &ti : NULL, 0xc000,
+					NULL, 0, out, 0, &sz);
+			for (n = 0; n < sizeof(out); n++)
+				bytes = bytes && out[n] == (n < 10 ? n + 1 : 0);
+			check(rc == 0 && sz == 10 && bytes &&
+			      fake.inner_opcode == 0xc000 && !fake.bad_request,
+			      "%s %s, vendor command with a 10 byte reply: rc=%d size=%zu",
+			      tname[t], name, rc, sz);
+		}
+	}
+}
+
+/* the 5300h requests carry the target and Command Size of Table 7-39 */
+static void test_tunnel_success(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+			bool hops;
+
+			fake_reset();
+			rc = identify(e->ep[t], &ti, &id, &err);
+			if (ti.level == 1)
+				hops = fake.hop[0].id ==
+					(ti.ld >= 0 ? ti.ld : ti.port) &&
+					fake.hop[0].command_size == 12 &&
+					!fake.hop[1].seen;
+			else
+				hops = fake.hop[0].id == ti.port &&
+					fake.hop[0].command_size == 12 + 4 + 12 &&
+					fake.hop[1].seen &&
+					fake.hop[1].id == ti.ld &&
+					fake.hop[1].target_type == 0 &&
+					fake.hop[1].command_size == 12;
+			check(rc == 0 && identify_parsed(&id) &&
+			      fake.top_opcode == 0x5300 && fake.hop[0].seen &&
+			      fake.hop[0].target_type == 0 && hops &&
+			      fake.inner_opcode == 0x0001 &&
+			      fake.inner_depth == ti.level && !fake.bad_request,
+			      "%s %s Identify: rc=%d hop0 id=%u type=%u size=%u",
+			      tname[t], tunnels[i].name, rc, fake.hop[0].id,
+			      fake.hop[0].target_type,
+			      fake.hop[0].command_size);
+		}
+	}
+}
+
+/* the ioctl failing, or the MCTP socket refusing the request */
+static void test_transport_errno(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti;
+			const char *name = "direct";
+
+			fake_reset();
+			if (t == T_IOCTL)
+				fake.ioctl_errno = EIO;
+			else
+				fake.sendto_errno = EIO;
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				name = tunnels[i].name;
+			}
+			rc = identify(e->ep[t], i < NR_TUNNELS ? &ti : NULL,
+				      &id, &err);
+			check(rc == -1 && err == EIO,
+			      "%s %s, send fails with EIO: rc=%d errno=%d",
+			      tname[t], name, rc, err);
+		}
+	}
+}
+
+/*
+ * A reply with another tag at any level the library parses is malformed
+ * (Table 7-16: "Response messages shall use the tag number from the
+ * corresponding Request message"). The kernel builds and checks the
+ * outermost ioctl message itself.
+ */
+static void test_wrong_tag(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err, d;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			for (d = t == T_IOCTL; d <= ti.level; d++) {
+				fake_reset();
+				fake.tag_xor[d] = 0x40;
+				rc = identify(e->ep[t], &ti, &id, &err);
+				check(rc == -1 && err == EPROTO,
+				      "%s %s, wrong tag at depth %d: rc=%d errno=%d",
+				      tname[t], tunnels[i].name, d, rc, err);
+			}
+		}
+	}
+}
+
+/* a Response Length (Table 7-40) that disagrees with what was received */
+static void test_response_length(struct env *e, int t)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err, d, skew;
+	size_t i;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		for (d = 0; d < ti.level; d++) {
+			for (skew = -1; skew <= 1; skew += 2) {
+				fake_reset();
+				fake.len_skew[d] = skew;
+				rc = identify(e->ep[t], &ti, &id, &err);
+				check(rc == -1 && err == EPROTO,
+				      "%s %s, Response Length %+d at depth %d: rc=%d errno=%d",
+				      tname[t], tunnels[i].name, skew, d,
+				      rc, err);
+			}
+		}
+	}
+}
+
+/* a successful Identify with a payload shorter than its 18 bytes */
+static void test_short_payload(struct env *e, int t)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err;
+	size_t i;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		fake_reset();
+		fake.inner_pl_len = 10;
+		rc = identify(e->ep[t], &ti, &id, &err);
+		check(rc == -1 && err == EPROTO,
+		      "%s %s, short Identify payload: rc=%d errno=%d",
+		      tname[t], tunnels[i].name, rc, err);
+	}
+}
+
+/*
+ * The tunnelled command fails: its reply is the CCI message header with a
+ * Return Code (Table 7-16) and no payload, or a short one. The caller gets
+ * that Return Code.
+ */
+static void test_inner_error(struct env *e, int t)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err;
+	size_t i, pl;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		for (pl = 0; pl <= 4; pl += 4) {
+			fake_reset();
+			fake.inner_rc = CXLMI_RET_UNSUPPORTED;
+			fake.inner_err_pl_len = pl;
+			rc = identify(e->ep[t], &ti, &id, &err);
+			check(rc == CXLMI_RET_UNSUPPORTED &&
+			      fake.inner_depth == ti.level,
+			      "%s %s, tunnelled command Unsupported, %zu byte payload: rc=%d errno=%d",
+			      tname[t], tunnels[i].name, pl, rc, err);
+		}
+	}
+}
+
+/* a 5300h itself fails, at the top or (2 levels) in the middle */
+static void test_tunnel_error(struct env *e, int t)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err, d;
+	size_t i;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		for (d = 0; d < ti.level; d++) {
+			fake_reset();
+			fake.rc_at_depth[d] = CXLMI_RET_INPUT;
+			rc = identify(e->ep[t], &ti, &id, &err);
+			check(rc == CXLMI_RET_INPUT && fake.inner_depth == -1,
+			      "%s %s, 5300h at depth %d Invalid Input: rc=%d errno=%d",
+			      tname[t], tunnels[i].name, d, rc, err);
+		}
+	}
+}
+
+int main(void)
+{
+	struct env e;
+
+	fake_reset();
+	env_open(&e, NULL, 8);
+
+	test_direct(&e);
+	test_direct_error(&e);
+	test_variable_length(&e);
+	test_tunnel_success(&e);
+	test_transport_errno(&e);
+	test_wrong_tag(&e);
+	test_response_length(&e, T_MCTP);
+	test_short_payload(&e, T_MCTP);
+	test_inner_error(&e, T_MCTP);
+	test_tunnel_error(&e, T_MCTP);
+
+	env_close(&e);
+
+	/* the library must have reached the fake through each entry point */
+	check(fake.open_hits && fake.ioctl_hits && fake.socket_hits &&
+	      fake.sendto_hits,
+	      "interposition: open %d, ioctl %d, socket %d, sendto %d hits",
+	      fake.open_hits, fake.ioctl_hits, fake.socket_hits,
+	      fake.sendto_hits);
+
+	printf("%d checks, %d failed\n", checks, failures);
+	return failures ? 1 : 0;
+}

@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+/*
+ * This file is part of libcxlmi.
+ *
+ * A fake CXL component behind both of libcxlmi's transports: the Linux
+ * mailbox ioctl and AF_MCTP sockets. See fake-transport.c.
+ */
+#ifndef FAKE_TRANSPORT_H
+#define FAKE_TRANSPORT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* depth 0 is the request the library sends; each 5300h nests one deeper */
+#define FAKE_MAX_DEPTH 4
+
+/* one Tunnel Management Command request, as received at some depth */
+struct fake_hop {
+	int seen;
+	uint8_t id;		/* Port or LD ID */
+	uint8_t target_type;	/* bits[3:0] of byte 1 */
+	uint16_t command_size;	/* decoded little-endian */
+};
+
+struct fake_cxl {
+	/* which entry points were reached: proves the interposition works */
+	int open_hits;
+	int ioctl_hits;
+	int socket_hits;
+	int sendto_hits;
+
+	/* script, cleared by fake_reset() */
+	int ioctl_errno;	/* the ioctl fails with this errno */
+	int sendto_errno;	/* sendto() on a fake MCTP socket fails */
+	/* the 5300h at this depth fails with this return code, no payload */
+	uint16_t rc_at_depth[FAKE_MAX_DEPTH];
+	/* added to the Response Length of the 5300h at this depth */
+	int len_skew[FAKE_MAX_DEPTH];
+	/* xor'ed into the tag of the reply at this depth */
+	uint8_t tag_xor[FAKE_MAX_DEPTH];
+	uint16_t inner_rc;	/* return code of the tunnelled command */
+	size_t inner_pl_len;	/* its payload length on success */
+	size_t inner_err_pl_len; /* its payload length on failure */
+	/* if >= 0, cut the whole reply to this many bytes */
+	long reply_len;
+
+	/* what the fake saw for the last command */
+	uint16_t top_opcode;
+	struct fake_hop hop[FAKE_MAX_DEPTH];
+	int inner_opcode;
+	int inner_depth;
+	/* a request whose lengths did not add up, e.g. a 5300h Command Size */
+	int bad_request;
+};
+
+extern struct fake_cxl fake;
+
+/* clear the script and the capture; keep the hit counters */
+void fake_reset(void);
+
+#endif /* FAKE_TRANSPORT_H */

@@ -988,6 +988,20 @@ sudo ./build/tests/mctp-loopback-tests
 Run by `meson test` as a regular user, or on a kernel without MCTP, it is
 skipped.
 
+The send paths of both transports, direct and through one or two levels of
+Tunnel Management Command (5300h), are covered by `tests/tunnel-tests.c`,
+which `meson test` runs and which needs no device, kernel support or
+privileges. Its `tests/fake-transport.c` defines `open()`, `close()`,
+`ioctl()`, `socket()` and `sendto()` in the test executable, so the library's
+calls reach a fake component: `/dev/cxl/<name>` and `CXL_MEM_SEND_COMMAND`
+behave as the kernel's mailbox ioctl does, and an `AF_MCTP` socket is one end
+of a local socket pair. The component answers 5300h by answering the message
+inside it, checks the Command Size of each level, and records the Target Type
+and ID it was sent. A test sets how it replies: the return code of the
+tunnelled command or of a 5300h at any level, a wrong tag or Response
+Length, a short reply, or a failing ioctl or send. A case that runs over
+both transports must give the same result on each.
+
 ## Usage
 
 ### Basic Test Pattern
@@ -1127,8 +1141,9 @@ Results: 325 passed, 0 failed, 325 total
 
 ### Other Automated Checks
 
-`meson test -C build` runs the mock tests, plus whatever else the build
-configuration enables. CI also runs the following, which can be run locally:
+`meson test -C build` runs the mock tests and the tunnel tests (see
+[No MCTP/Transport Layer Testing](#no-mctptransport-layer-testing)), plus
+whatever else the build configuration enables. CI also runs the following, which can be run locally:
 
 - **Installed headers and library**: `scripts/check-install.sh build` installs
   the build into a temporary directory and checks that each installed header
@@ -1142,7 +1157,7 @@ configuration enables. CI also runs the following, which can be run locally:
 - **Python bindings**: with `-Dpython=enabled`, `meson test` also runs
   `tests/python/test_cxlmi.py` as the `python-bindings` test. See
   [Python.md](Python.md#testing).
-- **32-bit builds**: the mock tests are built and run for i686
+- **32-bit builds**: the mock and tunnel tests are built and run for i686
   (`scripts/cross/i686-multilib.txt`) and for armhf under qemu-user
   (`scripts/cross/arm-linux-gnueabihf.txt` with `scripts/cross/qemu-arm.txt`).
   See the cross-compiling section of the [README](../README.md).

@@ -18,6 +18,20 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
+# The ioctl and MCTP send paths, against a fake component that the test
+# puts behind open(), ioctl(), socket() and sendto(). It runs in its own
+# process: those definitions apply to all of it.
+if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
+    tunnel_tests = executable(
+        'tunnel-tests',
+        ['tunnel-tests.c', 'fake-transport.c'],
+        dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+        include_directories: [inc]
+    )
+
+    test('tunnel-tests', tunnel_tests)
+endif
+
 # The MCTP transport over AF_MCTP loopback, with a responder in the test
 # itself. It needs root and a kernel with MCTP, and skips itself otherwise.
 if conf.get('HAVE_LINUX_MCTP_H') == 1
