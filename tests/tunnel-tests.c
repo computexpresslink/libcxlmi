@@ -636,7 +636,7 @@ static void test_cxl_test_mhd_option(struct env *e)
 	char *argv[] = { "cxl-test", "-m", NULL };
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_tunnel_info *ti;
-	int rc, err;
+	int t, rc, err;
 
 	(void)print_tunnel_config;
 	check(parse_tunnel_arg(2, argv, 1) == 1, "-m not parsed");
@@ -649,12 +649,79 @@ static void test_cxl_test_mhd_option(struct env *e)
 	if (!ti)
 		return;
 
-	fake_reset();
-	rc = identify(e->ep[T_MCTP], ti, &id, &err);
-	check(rc == 0 && fake.hop[0].seen && fake.hop[0].target_type == 1 &&
-	      !fake.hop[1].seen && identify_parsed(&id) && !fake.bad_request,
-	      "mctp -m: rc=%d, sent Target Type %u ID %u",
-	      rc, fake.hop[0].target_type, fake.hop[0].id);
+	for (t = 0; t < T_NR; t++) {
+		fake_reset();
+		rc = identify(e->ep[t], ti, &id, &err);
+		check(rc == 0 && fake.hop[0].seen &&
+		      fake.hop[0].target_type == 1 && fake.hop[0].id == 0xff &&
+		      !fake.hop[1].seen && identify_parsed(&id) &&
+		      !fake.bad_request,
+		      "%s -m: rc=%d, sent Target Type %u ID %u",
+		      tname[t], rc, fake.hop[0].target_type, fake.hop[0].id);
+	}
+}
+
+/*
+ * The LD Pool CCI of a Multi-Headed Device is targeted with Target Type 1
+ * (Table 7-39); its Port or LD ID is "Valid only when Target Type is 0".
+ * At one level, mhd selects it, as do a port and an ld of -1. At two, a
+ * port or ld of -1 makes that level's target the LD Pool CCI. The library
+ * sends ID FFh with Target Type 1, on both transports.
+ */
+static void test_ld_pool_cci(struct env *e)
+{
+	static const struct {
+		const char *name;
+		struct cxlmi_tunnel_info ti;
+		int type0, type1;	/* Target Type at depth 0, 1 */
+		int id0, id1;		/* Port or LD ID: FFh for Type 1 */
+	} cases[] = {
+		{ "DEFINE_CXLMI_TUNNEL_MHD",
+		  { .port = -1, .ld = -1, .level = 1, .mhd = true },
+		  1, -1, 0xff, -1 },
+		{ "mhd with port 3",
+		  { .port = 3, .ld = -1, .level = 1, .mhd = true },
+		  1, -1, 0xff, -1 },
+		{ "mhd with ld 2",
+		  { .port = -1, .ld = 2, .level = 1, .mhd = true },
+		  1, -1, 0xff, -1 },
+		{ "port and ld -1, without mhd",
+		  { .port = -1, .ld = -1, .level = 1 },
+		  1, -1, 0xff, -1 },
+		{ "LD Pool CCI -> LD 1",
+		  { .port = -1, .ld = 1, .level = 2 },
+		  1, 0, 0xff, 1 },
+		{ "switch port 2 -> LD Pool CCI",
+		  { .port = 2, .ld = -1, .level = 2 },
+		  0, 1, 2, 0xff },
+	};
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, err;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+			struct cxlmi_tunnel_info ti = cases[i].ti;
+			bool ok;
+
+			fake_reset();
+			rc = identify(e->ep[t], &ti, &id, &err);
+			ok = rc == 0 && fake.hop[0].seen &&
+				fake.hop[0].target_type == cases[i].type0 &&
+				fake.hop[0].id == cases[i].id0;
+			if (ti.level == 2)
+				ok = ok && fake.hop[1].seen &&
+					fake.hop[1].target_type == cases[i].type1 &&
+					fake.hop[1].id == cases[i].id1;
+			else
+				ok = ok && !fake.hop[1].seen;
+			check(ok && fake.inner_depth == ti.level,
+			      "%s %s: rc=%d, Target Type %u/%u, ID %u/%u",
+			      tname[t], cases[i].name, rc,
+			      fake.hop[0].target_type, fake.hop[1].target_type,
+			      fake.hop[0].id, fake.hop[1].id);
+		}
+	}
 }
 
 /*
@@ -702,6 +769,7 @@ int main(void)
 	test_refused_mctp_tunnel(&e);
 	test_logging(&e);
 	test_cxl_test_mhd_option(&e);
+	test_ld_pool_cci(&e);
 
 	env_close(&e);
 

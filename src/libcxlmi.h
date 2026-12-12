@@ -380,6 +380,11 @@ const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code);
  *   - tunneling to an MLD through a Switch
  *   - tunneling to an LD in an MLD through a Switch
  *   - tunneling to the LD Pool CCI in a MHD
+ *
+ * At level 1, @mhd set targets the LD Pool CCI, and @port and @ld are not
+ * used; otherwise the target is @ld if it is not -1, else @port. At level
+ * 2, @port is the outer target and @ld the inner one, and @mhd is not used.
+ * At either level, a target of -1 is the LD Pool CCI.
  */
 struct cxlmi_tunnel_info {
 	int port;

@@ -527,6 +527,26 @@ static void extract_rsp_msg_from_tunnel(struct cxlmi_cci_msg *tunnel_msg,
 #define TUNNEL_TARGET_TYPE_PORT_OR_LD  0
 #define TUNNEL_TARGET_TYPE_LD_POOL_CCI 1
 
+/*
+ * Set the target of one level of tunnel: a port or LD, or for -1 the LD
+ * Pool CCI of a Multi-Headed Device.
+ */
+static void set_tunnel_target(struct cxlmi_cmd_fmapi_tunnel_command_req *t_req,
+			      int port_or_ld)
+{
+	t_req->target_type = port_or_ld == -1 ?
+		TUNNEL_TARGET_TYPE_LD_POOL_CCI : TUNNEL_TARGET_TYPE_PORT_OR_LD;
+	t_req->id = port_or_ld; /* ignored if type=1 */
+}
+
+/* The target of a 1 level tunnel, as set_tunnel_target() takes it */
+static int tunnel1_target(struct cxlmi_tunnel_info *ti)
+{
+	if (ti->mhd)
+		return -1;
+	return ti->ld == -1 ? ti->port : ti->ld;
+}
+
 static int build_tunnel_req(struct cxlmi_endpoint *ep, int port_or_ld,
 		    struct cxlmi_cci_msg *payload_in, size_t payload_in_sz,
 		    struct cxlmi_cci_msg **payload_out, size_t *payload_out_sz)
@@ -553,11 +573,9 @@ static int build_tunnel_req(struct cxlmi_endpoint *ep, int port_or_ld,
 
 	t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)req->payload;
 	*t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.target_type = port_or_ld == -1 ?
-		TUNNEL_TARGET_TYPE_LD_POOL_CCI : TUNNEL_TARGET_TYPE_PORT_OR_LD,
-		.id = port_or_ld, /* ignored if type=1 */
 		.command_size = cpu_to_le16(payload_in_sz),
 	};
+	set_tunnel_target(t_req, port_or_ld);
 	if (payload_in_sz)
 		memcpy(t_req->message, payload_in, payload_in_sz);
 	*payload_out = req;
@@ -587,7 +605,7 @@ static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
 	cxlmi_msg(ep->ctx, LOG_DEBUG, "1 Level tunnel of opcode %02x%02x\n",
 		  req_msg->command_set, req_msg->command);
 
-	rc = build_tunnel_req(ep, ti->ld == -1 ? ti->port : ti->ld,
+	rc = build_tunnel_req(ep, tunnel1_target(ti),
 			      req_msg, req_msg_sz, &t_req_msg, &t_req_msg_sz);
 	if (rc)
 		return rc;
@@ -920,10 +938,9 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		return -1;
 
 	*t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.target_type = TUNNEL_TARGET_TYPE_PORT_OR_LD,
-		.id = ti->ld == -1 ? ti->port : ti->ld,
 		.command_size = cpu_to_le16(req_msg_sz),
 	};
+	set_tunnel_target(t_req, tunnel1_target(ti));
 	memcpy(t_req->message, req_msg, req_msg_sz);
 	/* These will be updated to reflect current parsing state */
 	len_min = sizeof(*t_req) + rsp_msg_sz_min;
@@ -1051,10 +1068,9 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		goto free_inner_req;
 	}
 	*outer_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.target_type = TUNNEL_TARGET_TYPE_PORT_OR_LD,
-		.id = ti->port,
 		.command_size = cpu_to_le16(inner_req_sz),
 	};
+	set_tunnel_target(outer_t_req, ti->port);
 	memcpy(outer_t_req->message, inner_req, inner_req_sz);
 
 	/*
