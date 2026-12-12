@@ -947,8 +947,10 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		goto free_tunnel_rsp;
 
 	if (cmd.retval) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "bad return value\n");
-		rc = -cmd.retval;
+		if (cmd.retval != CXLMI_RET_BACKGROUND)
+			cxlmi_msg(ep->ctx, LOG_ERR, "bad return value %d\n",
+				  cmd.retval);
+		rc = cmd.retval;
 		goto free_tunnel_rsp;
 	}
 	len = cmd.out.size;
@@ -1085,8 +1087,10 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		goto free_tunnel_rsp;
 
 	if (cmd.retval) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "Bad return value\n");
-		rc = -cmd.retval;
+		if (cmd.retval != CXLMI_RET_BACKGROUND)
+			cxlmi_msg(ep->ctx, LOG_ERR, "Bad return value %d\n",
+				  cmd.retval);
+		rc = cmd.retval;
 		goto free_tunnel_rsp;
 	}
 	len = cmd.out.size;

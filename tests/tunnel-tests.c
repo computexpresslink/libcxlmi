@@ -358,23 +358,35 @@ static void test_inner_error(struct env *e, int t)
 	}
 }
 
-/* a 5300h itself fails, at the top or (2 levels) in the middle */
-static void test_tunnel_error(struct env *e, int t)
+/*
+ * The 5300h at depth @d itself fails (0: the one the library sends; 1: the
+ * one inside it, at 2 levels), or reports Background Command Started. The
+ * caller gets that return code, as for any command. Background Command
+ * Started is not one of the 5300h's return codes (CXL r4.0 7.6.7.3.1), but
+ * a component or the kernel could still report it, and the caller must
+ * then see that code, not -1.
+ */
+static void test_tunnel_error(struct env *e, int t, int d)
 {
+	static const uint16_t codes[] = {
+		CXLMI_RET_INPUT, CXLMI_RET_UNSUPPORTED, CXLMI_RET_BACKGROUND,
+	};
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err, d;
-	size_t i;
+	int rc, err;
+	size_t i, c;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
 		struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
-		for (d = 0; d < ti.level; d++) {
+		if (d >= ti.level)
+			continue;
+		for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 			fake_reset();
-			fake.rc_at_depth[d] = CXLMI_RET_INPUT;
+			fake.rc_at_depth[d] = codes[c];
 			rc = identify(e->ep[t], &ti, &id, &err);
-			check(rc == CXLMI_RET_INPUT && fake.inner_depth == -1,
-			      "%s %s, 5300h at depth %d Invalid Input: rc=%d errno=%d",
-			      tname[t], tunnels[i].name, d, rc, err);
+			check(rc == codes[c] && fake.inner_depth == -1,
+			      "%s %s, 5300h at depth %d returns %u: rc=%d errno=%d",
+			      tname[t], tunnels[i].name, d, codes[c], rc, err);
 		}
 	}
 }
@@ -491,7 +503,9 @@ int main(void)
 	test_response_length(&e, T_MCTP);
 	test_short_payload(&e, T_MCTP);
 	test_inner_error(&e, T_MCTP);
-	test_tunnel_error(&e, T_MCTP);
+	test_tunnel_error(&e, T_MCTP, 0);
+	test_tunnel_error(&e, T_MCTP, 1);
+	test_tunnel_error(&e, T_IOCTL, 0);
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
 

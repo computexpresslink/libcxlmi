@@ -1432,9 +1432,8 @@ int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
  * *@ret_size cannot be told apart from one of *@ret_size bytes: the kernel
  * copies no more than was asked for.
  *
- * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode), which
- * some ioctl tunnel paths negate, if the component did not complete the
- * command; -1 with errno set on any other
+ * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
+ * component did not complete the command; -1 with errno set on any other
  * failure, including a reply shorter than @ret_min (EPROTO) and arguments
  * that do not fit together (EINVAL).
  */
