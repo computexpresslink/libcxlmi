@@ -493,6 +493,135 @@ static void test_refused_mctp_tunnel(struct env *e)
 	cxlmi_close(eps[0]);
 }
 
+/* the lines the library logged since @mark, the log's offset back then */
+static int log_lines(struct env *e, long mark, char *buf, size_t sz)
+{
+	size_t n;
+	int lines = 0;
+	char *p;
+
+	fflush(e->log);
+	fseek(e->log, mark, SEEK_SET);
+	n = fread(buf, 1, sz - 1, e->log);
+	buf[n] = '\0';
+	fseek(e->log, 0, SEEK_END);
+	for (p = buf; *p; p++)
+		lines += *p == '\n';
+	return lines;
+}
+
+/*
+ * A malformed reply (a wrong tag) at each level the library parses: -1,
+ * EPROTO, and the log says what is wrong. Over the ioctl it also says at
+ * which level: the inner 5300h's reply ("Outer") or the tunnelled
+ * command's ("Inner").
+ */
+static void test_logging_malformed(struct env *e, int t, size_t i,
+				   char *buf, size_t sz)
+{
+	struct cxlmi_tunnel_info ti = tunnels[i].ti;
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err, d, lines;
+	const char *level;
+	long mark;
+	bool ok;
+
+	for (d = t == T_IOCTL; d <= ti.level; d++) {
+		fake_reset();
+		fake.tag_xor[d] = 0x40;
+		mark = ftell(e->log);
+		rc = identify(e->ep[t], &ti, &id, &err);
+		lines = log_lines(e, mark, buf, sz);
+		ok = rc == -1 && err == EPROTO && strstr(buf, "wrong tag");
+		if (t == T_IOCTL) {
+			level = d == ti.level ? "Inner tunnel response failed" :
+				"Outer tunnel response failed";
+			ok = ok && lines == 2 && strstr(buf, level);
+		} else {
+			ok = ok && lines == 1;
+		}
+		check(ok,
+		      "%s %s, wrong tag at depth %d: rc=%d errno=%d, logged %d lines \"%s\"",
+		      tname[t], tunnels[i].name, d, rc, err, lines, buf);
+	}
+}
+
+/*
+ * Background Command Started is a success (Table 8-208): returned, not
+ * logged. A failure is logged once, as over MCTP.
+ */
+static void test_logging(struct env *e)
+{
+	/* the request, then 128 bytes of image */
+	uint8_t fw[sizeof(struct cxlmi_cmd_transfer_fw_req) + 128];
+	struct cxlmi_cmd_identify_rsp id;
+	char buf[1024];
+	int t, rc, err, lines;
+	size_t i;
+	long mark;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			/* Transfer FW (0201h) has no output payload */
+			fake_reset();
+			fake.inner_rc = CXLMI_RET_BACKGROUND;
+			memset(fw, 0, sizeof(fw));
+			mark = ftell(e->log);
+			rc = cxlmi_cmd_transfer_fw(e->ep[t], &ti,
+				(struct cxlmi_cmd_transfer_fw_req *)fw,
+				sizeof(fw) - sizeof(struct cxlmi_cmd_transfer_fw_req));
+			lines = log_lines(e, mark, buf, sizeof(buf));
+			check(rc == CXLMI_RET_BACKGROUND &&
+			      fake.inner_opcode == 0x0201 && lines == 0,
+			      "%s %s, Transfer FW started in the background: rc=%d, logged \"%s\"",
+			      tname[t], tunnels[i].name, rc, buf);
+
+			fake_reset();
+			fake.inner_rc = CXLMI_RET_INPUT;
+			mark = ftell(e->log);
+			rc = identify(e->ep[t], &ti, &id, &err);
+			lines = log_lines(e, mark, buf, sizeof(buf));
+			check(rc == CXLMI_RET_INPUT && lines == 1,
+			      "%s %s, tunnelled command Invalid Input: rc=%d, logged %d lines \"%s\"",
+			      tname[t], tunnels[i].name, rc, lines, buf);
+
+			/* the 5300h the library sends */
+			fake_reset();
+			fake.rc_at_depth[0] = CXLMI_RET_BACKGROUND;
+			mark = ftell(e->log);
+			rc = identify(e->ep[t], &ti, &id, &err);
+			lines = log_lines(e, mark, buf, sizeof(buf));
+			check(rc == CXLMI_RET_BACKGROUND && lines == 0,
+			      "%s %s, 5300h Background Command Started: rc=%d, logged \"%s\"",
+			      tname[t], tunnels[i].name, rc, buf);
+
+			fake_reset();
+			fake.rc_at_depth[0] = CXLMI_RET_INPUT;
+			mark = ftell(e->log);
+			rc = identify(e->ep[t], &ti, &id, &err);
+			lines = log_lines(e, mark, buf, sizeof(buf));
+			check(rc == CXLMI_RET_INPUT && lines == 1,
+			      "%s %s, 5300h Invalid Input: rc=%d, logged %d lines \"%s\"",
+			      tname[t], tunnels[i].name, rc, lines, buf);
+
+			test_logging_malformed(e, t, i, buf, sizeof(buf));
+
+			if (ti.level < 2)
+				continue;
+			fake_reset();
+			fake.rc_at_depth[1] = CXLMI_RET_INPUT;
+			mark = ftell(e->log);
+			rc = identify(e->ep[t], &ti, &id, &err);
+			lines = log_lines(e, mark, buf, sizeof(buf));
+			check(rc == CXLMI_RET_INPUT && lines == 1,
+			      "%s %s, inner 5300h Invalid Input: rc=%d, logged %d lines \"%s\"",
+			      tname[t], tunnels[i].name, rc, lines, buf);
+		}
+	}
+}
+
 /*
  * A log FILE whose every write fails (ENOSPC): an errno the library sets
  * must survive its own logging.
@@ -536,6 +665,7 @@ int main(void)
 	test_tunnel_error(&e, T_IOCTL, 1);
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
+	test_logging(&e);
 
 	env_close(&e);
 

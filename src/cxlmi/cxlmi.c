@@ -983,7 +983,13 @@ send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	rc = sanity_check_mctp_rsp(ep, t_req->message, t_rsp->message, len,
 			      len_max == len_min, len_min);
 	if (rc) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "Inner tunnel response failed\n");
+		/*
+		 * For a return code, sanity_check_mctp_rsp() has logged it,
+		 * unless it is Background Command Started: not an error.
+		 */
+		if (rc < 0)
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Inner tunnel response failed\n");
 		goto free_tunnel_rsp;
 	}
 
@@ -1127,7 +1133,15 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 			      false, sizeof(*inner_t_rsp->message) +
 			      sizeof(*inner_t_rsp));
 	if (rc) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "Outer tunnel response failed\n");
+		/*
+		 * For a return code, sanity_check_mctp_rsp() has logged it,
+		 * unless it is Background Command Started. The 5300h does not
+		 * list that code (CXL r4.0 7.6.7.3.1); if one reports it
+		 * anyway, it is returned unlogged, as from any other level.
+		 */
+		if (rc < 0)
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Outer tunnel response failed\n");
 		goto free_tunnel_rsp;
 	}
 
@@ -1148,7 +1162,13 @@ send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	rc = sanity_check_mctp_rsp(ep, inner_t_req->message, inner_t_rsp->message, len,
 			      len_max == len_min, len_min);
 	if (rc) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "Inner tunnel response failed\n");
+		/*
+		 * For a return code, sanity_check_mctp_rsp() has logged it,
+		 * unless it is Background Command Started: not an error.
+		 */
+		if (rc < 0)
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Inner tunnel response failed\n");
 		goto free_tunnel_rsp;
 	}
 	extract_rsp_msg_from_tunnel(inner_rsp, rsp_msg, rsp_msg_sz);
