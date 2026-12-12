@@ -595,6 +595,29 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_perform_maintenance_req *in,
 	size_t params_sz);
 
+/**
+ * cxlmi_cmd_read_cdat() - Read CDAT (0702h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Target PID (bits 11:0, used only by PBR switches), Start Byte and
+ *	Number of Bytes of the CDAT to read.
+ * @ret: Total CDAT Size, Number of Bytes returned, and the CDAT data. It
+ *	must have room for @in->num_bytes bytes of cdat_data.
+ *
+ * The device may return fewer bytes than asked for: @ret->num_bytes is the
+ * number returned, and the rest of the @in->num_bytes bytes are zeroed.
+ * Read a CDAT larger than one response in pieces, advancing Start Byte,
+ * until Total CDAT Size bytes have been read.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if
+ * @in->num_bytes does not fit in a response, or EPROTO if the device
+ * reports more bytes than it returned.
+ */
+int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_read_cdat_req *in,
+	struct cxlmi_cmd_read_cdat_rsp *ret);
+
 /*
  * Definitions for Memory Device Commands, per CXL r3.1 Table 8-126.
  */

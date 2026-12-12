@@ -35,6 +35,8 @@ command set, as per the latest specification.
 	* [Set Feature (0502h)](#set-feature-0502h)
 * [Maintenance (06h)](#maintenance-06h)
 	* [Perform Maintenance (0600h)](#perform-maintenance-0600h)
+* [PBR Components (07h)](#pbr-components-07h)
+	* [Read CDAT (0702h)](#read-cdat-0702h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue May 21 04:42:32 PM PDT 2024 -->
@@ -723,4 +725,48 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_perform_maintenance_req *in,
 	size_t params_sz);
+   ```
+
+# PBR Components (07h)
+
+## Read CDAT (0702h)
+
+Reads `num_bytes` bytes of the CDAT from `start_byte`. `target_pid` (bits
+11:0; bits 15:12 are reserved and sent as 0) is valid only for PBR
+switches. `ret` must have room for `num_bytes` bytes of `cdat_data`. The
+device may return fewer bytes than asked for: `ret->num_bytes` is the
+number returned and the rest are zeroed. Read a larger CDAT in pieces,
+advancing `start_byte`, until `total_cdat_size` bytes have been read. A
+`num_bytes` that does not fit in a response fails with -1 and errno
+`EINVAL`; a reply reporting more bytes than it carries fails with errno
+`EPROTO`.
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_read_cdat_req {
+	uint16_t target_pid;
+	uint8_t rsvd[2];
+	uint64_t start_byte;
+	uint64_t num_bytes;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_read_cdat_rsp {
+	uint64_t total_cdat_size;
+	uint64_t num_bytes;
+	uint8_t cdat_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_read_cdat_req *in,
+	struct cxlmi_cmd_read_cdat_rsp *ret);
    ```

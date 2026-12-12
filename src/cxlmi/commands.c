@@ -1076,6 +1076,80 @@ CXLMI_EXPORT int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+/* Target PID is bits 11:0 of its field; bits 15:12 are reserved */
+#define CXLMI_READ_CDAT_TARGET_PID_MASK 0x0fff
+
+CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_read_cdat_req *in,
+	struct cxlmi_cmd_read_cdat_rsp *ret)
+{
+	struct cxlmi_cmd_read_cdat_req *req_pl;
+	struct cxlmi_cmd_read_cdat_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint64_t num_bytes;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x14);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x10);
+
+	/* the response must hold the 10h-byte header and the data asked for */
+	if (in->num_bytes > CCI_MAX_PAYLOAD - sizeof(*rsp_pl)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Read CDAT: %llu bytes do not fit in a response\n",
+			  (unsigned long long)in->num_bytes);
+		errno = EINVAL;
+		return -1;
+	}
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -1;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), PBR_COMPONENT, READ_CDAT);
+
+	req_pl = (struct cxlmi_cmd_read_cdat_req *)req->payload;
+	req_pl->target_pid = cpu_to_le16(in->target_pid &
+					 CXLMI_READ_CDAT_TARGET_PID_MASK);
+	req_pl->start_byte = cpu_to_le64(in->start_byte);
+	req_pl->num_bytes = cpu_to_le64(in->num_bytes);
+
+	/* the device may return less CDAT data than asked for */
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = rsp_sz_min + in->num_bytes;
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_read_cdat_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_bytes = le64_to_cpu(rsp_pl->num_bytes);
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    num_bytes > pl_len - sizeof(*rsp_pl) || num_bytes > in->num_bytes) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Read CDAT: %llu bytes reported in a %zu byte reply for %llu asked\n",
+			  (unsigned long long)num_bytes, pl_len,
+			  (unsigned long long)in->num_bytes);
+		errno = EPROTO;
+		return -1;
+	}
+
+	ret->total_cdat_size = le64_to_cpu(rsp_pl->total_cdat_size);
+	ret->num_bytes = num_bytes;
+	memcpy(ret->cdat_data, rsp_pl->cdat_data, num_bytes);
+	memset(ret->cdat_data + num_bytes, 0, in->num_bytes - num_bytes);
+
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_identify_rsp *ret)

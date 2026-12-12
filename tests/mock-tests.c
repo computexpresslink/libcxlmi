@@ -1476,6 +1476,244 @@ static int test_cmd_perform_maintenance_too_large(void)
 	return 0;
 }
 
+/* A Read CDAT response: 10h-byte header and @data_len bytes of CDAT */
+static size_t read_cdat_rsp(uint8_t *buf, uint64_t total, uint64_t num,
+			    size_t data_len)
+{
+	size_t i;
+
+	*(leint64_t *)&buf[0] = cpu_to_le64(total);
+	*(leint64_t *)&buf[8] = cpu_to_le64(num);
+	for (i = 0; i < data_len; i++)
+		buf[0x10 + i] = (uint8_t)(i + 1);
+	return 0x10 + data_len;
+}
+
+/*
+ * A Read CDAT result on the stack with room for 0x40 bytes of data, and
+ * one guard byte past them; all set to 0x5a.
+ */
+#define READ_CDAT_RET(ret)						\
+	uint8_t ret##_buf[sizeof(struct cxlmi_cmd_read_cdat_rsp) + 0x40 + 1]; \
+	struct cxlmi_cmd_read_cdat_rsp *ret =				\
+		(struct cxlmi_cmd_read_cdat_rsp *)memset(ret##_buf, 0x5a, \
+							 sizeof(ret##_buf))
+
+/* Read CDAT (0702h): the request encoding, Table 8-306 */
+static int test_payload_read_cdat(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = {
+		.target_pid = 0xf123,	/* bits 15:12 are reserved */
+		.start_byte = 0x0102030405060708ULL,
+		.num_bytes = 0x40,
+	};
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x50], payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0x40, 0x40));
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x07, "command set should be 0x07");
+	ASSERT_EQ(cmd, 0x02, "command should be 0x02");
+	ASSERT_EQ(payload_size, 0x14, "request payload is 14h bytes");
+	ASSERT_EQ(payload[0], 0x23, "Target PID low byte");
+	ASSERT_EQ(payload[1], 0x01, "Target PID bits 15:12 must be 0");
+	ASSERT_EQ(payload[2], 0, "reserved");
+	ASSERT_EQ(payload[3], 0, "reserved");
+	ASSERT_TRUE(le64_to_cpu(*(leint64_t *)&payload[4]) == 0x0102030405060708ULL,
+		    "Start Byte mismatch");
+	ASSERT_TRUE(le64_to_cpu(*(leint64_t *)&payload[0xc]) == 0x40,
+		    "Number of Bytes mismatch");
+	return 0;
+}
+
+/* The response, Table 8-307, with all the data asked for */
+static int test_cmd_read_cdat(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x50];
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0x40, 0x40));
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret->total_cdat_size == 0x200, "Total CDAT Size mismatch");
+	ASSERT_TRUE(ret->num_bytes == 0x40, "Number of Bytes mismatch");
+	ASSERT_EQ(ret->cdat_data[0], 1, "first data byte");
+	ASSERT_EQ(ret->cdat_data[0x3f], 0x40, "last data byte");
+	ASSERT_EQ(ret->cdat_data[0x40], 0x5a, "wrote past the data asked for");
+	return 0;
+}
+
+/* Fewer bytes than asked for: the rest of the buffer is zeroed */
+static int test_cmd_read_cdat_short(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0x1f8, .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x50];
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 8, 8));
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret->num_bytes == 8, "Number of Bytes mismatch");
+	ASSERT_EQ(ret->cdat_data[7], 8, "last returned byte");
+	ASSERT_EQ(ret->cdat_data[8], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret->cdat_data[0x3f], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret->cdat_data[0x40], 0x5a, "wrote past the data asked for");
+	return 0;
+}
+
+/* A Number of Bytes larger than the data in the reply is a protocol error */
+static int test_cmd_read_cdat_inconsistent(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x50];
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0x20, 8));
+	errno = 0;
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "an inconsistent reply must fail");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	return 0;
+}
+
+/* More bytes than a response can carry are refused before sending */
+static int test_cmd_read_cdat_too_large(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0xfffff };
+	struct cxlmi_cmd_read_cdat_rsp ret;
+	unsigned int sent, returned;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	errno = 0;
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "an oversized read must fail");
+	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+/* A success reply shorter than the 10h-byte response header is refused */
+static int test_cmd_read_cdat_no_header(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[8] = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "a reply without its header must fail");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	return 0;
+}
+
+/* Number of Bytes 0: the reply is the header alone */
+static int test_cmd_read_cdat_zero(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0x200 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x10];
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0, 0));
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret->total_cdat_size == 0x200, "Total CDAT Size mismatch");
+	ASSERT_TRUE(ret->num_bytes == 0, "Number of Bytes mismatch");
+	ASSERT_EQ(ret->cdat_data[0], 0x5a, "no data may be written");
+	return 0;
+}
+
+/*
+ * The largest count a response can carry is sent; one more is refused.
+ * The response limit is CCI_MAX_PAYLOAD (0xfffff) less the 10h-byte
+ * response header.
+ */
+static int test_cmd_read_cdat_count_limit(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0xfffff - 0x10 };
+	struct cxlmi_cmd_read_cdat_rsp *ret;
+	unsigned int sent, returned;
+	uint8_t rsp[0x10];
+	int rc_max, rc_over, err_over;
+
+	ret = malloc(sizeof(*ret) + req.num_bytes);
+	if (!ret || setup()) {
+		free(ret);
+		ASSERT_TRUE(0, "alloc or setup failed");
+	}
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0, 0));
+	rc_max = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	req.num_bytes++;
+	errno = 0;
+	rc_over = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	err_over = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	teardown();
+	free(ret);
+
+	ASSERT_EQ(rc_max, CXLMI_RET_SUCCESS, "the largest count must be sent");
+	ASSERT_EQ(rc_over, -1, "one byte more must fail");
+	ASSERT_EQ(err_over, EINVAL, "expected EINVAL");
+	ASSERT_EQ(sent, 1, "only the largest count should be sent");
+	return 0;
+}
+
+/* An error response has no payload: its return code is returned */
+static int test_cmd_read_cdat_error(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 static int test_cmd_set_feature(void)
 {
 	struct cxlmi_cmd_set_feature_req req = {0};
@@ -10951,6 +11189,17 @@ int main(void)
 	RUN_TEST(test_cmd_perform_maintenance_no_params);
 	RUN_TEST(test_cmd_perform_maintenance_background);
 	RUN_TEST(test_cmd_perform_maintenance_too_large);
+
+	TEST_SUITE("PBR Component Commands");
+	RUN_TEST(test_payload_read_cdat);
+	RUN_TEST(test_cmd_read_cdat);
+	RUN_TEST(test_cmd_read_cdat_short);
+	RUN_TEST(test_cmd_read_cdat_inconsistent);
+	RUN_TEST(test_cmd_read_cdat_too_large);
+	RUN_TEST(test_cmd_read_cdat_no_header);
+	RUN_TEST(test_cmd_read_cdat_zero);
+	RUN_TEST(test_cmd_read_cdat_count_limit);
+	RUN_TEST(test_cmd_read_cdat_error);
 
 	TEST_SUITE("Memory Device Commands");
 	RUN_TEST(test_cmd_memdev_identify);

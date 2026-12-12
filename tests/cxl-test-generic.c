@@ -922,6 +922,51 @@ static void test_perform_maintenance(struct cxlmi_endpoint *ep)
 	TEST_PASS("perform_maintenance");
 }
 
+/*
+ * PBR Component Commands
+ */
+
+static void test_read_cdat(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .start_byte = 0, .num_bytes = 64 };
+	struct cxlmi_cmd_read_cdat_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + req.num_bytes);
+	if (!rsp) {
+		TEST_FAIL("read_cdat", "out of memory");
+		return;
+	}
+
+	errno = 0;
+	rc = cxlmi_cmd_read_cdat(ep, get_tunnel_info(), &req, rsp);
+	if (rc == -1 && errno == EPROTO) {
+		TEST_FAIL("read_cdat", "malformed reply");
+		goto out;
+	}
+	if (is_unsupported(rc)) {
+		TEST_SKIP("read_cdat", "not supported");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("read_cdat", rc_str(rc));
+		goto out;
+	}
+	if (rsp->num_bytes > req.num_bytes ||
+	    rsp->num_bytes > rsp->total_cdat_size) {
+		TEST_FAIL("read_cdat", "more bytes returned than asked or held");
+		goto out;
+	}
+
+	TEST_PASS("read_cdat");
+	if (verbose)
+		printf("           total_cdat_size: %llu, num_bytes: %llu\n",
+		       (unsigned long long)rsp->total_cdat_size,
+		       (unsigned long long)rsp->num_bytes);
+out:
+	free(rsp);
+}
+
 static void test_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = {0};
@@ -1098,6 +1143,9 @@ static void run_tests(struct cxlmi_endpoint *ep)
 
 	/* Maintenance */
 	test_perform_maintenance(ep);
+
+	/* PBR Components */
+	test_read_cdat(ep);
 }
 
 static void usage(const char *progname)

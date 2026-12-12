@@ -294,6 +294,20 @@ struct cxlmi_cmd_perform_maintenance_req {
 	uint8_t params[];
 } __attribute__((packed));
 
+/* CXL r4.0 Section 8.2.10.8.3: Read CDAT (Opcode 0702h) */
+struct cxlmi_cmd_read_cdat_req {
+	uint16_t target_pid;
+	uint8_t rsvd[2];
+	uint64_t start_byte;
+	uint64_t num_bytes;
+} __attribute__((packed));
+
+struct cxlmi_cmd_read_cdat_rsp {
+	uint64_t total_cdat_size;
+	uint64_t num_bytes;
+	uint8_t cdat_data[];
+} __attribute__((packed));
+
 /* CXL r3.1 Section 8.2.9.9.1.1: Identify Memory Device (Opcode 4000h) */
 struct cxlmi_cmd_memdev_identify_rsp {
 	char fw_revision[0x10];

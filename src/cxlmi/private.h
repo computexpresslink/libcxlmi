@@ -216,6 +216,8 @@ enum {
 	#define SET_FEATURE 0x2
 	MAINTENANCE	= 0x06,
 	#define PERFORM_MAINTENANCE 0x0
+	PBR_COMPONENT	= 0x07,
+	#define READ_CDAT 0x2
     IDENTIFY    = 0x40,
 	#define MEMORY_DEVICE 0x0
     CCLS        = 0x41,
