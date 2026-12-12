@@ -74,7 +74,7 @@ sent from the host to the device. It doesn't make sense for the host to use an o
 ## Adding a Command
 There are 2 sides to adding this command:
 
-In libcxlmi, we just need to define the request and response payload according to what the spec says and add send_cmd_xxx function.
+In libcxlmi, we just need to define the request and response payload according to what the spec says and add a `cxlmi_cmd_fmapi_initiate_dc_add()` function, which sends it with `send_cmd_cci()`.
 
 The QEMU side is more involved. A short summary of what the device is supposed to do upon receiving command 0x5604 as covered in Step 2 of [Command Workflow](#command-workflow):
 1. A bunch of sanity checks to see if the extents in the request are valid
@@ -95,7 +95,7 @@ implementation of previous commands, the "packed" attribute is used so the compi
 knows it's not allowed to add any padding between the fields.
 
 #### Step 3. Implement the Command
-All commands are implemented in *src/cxlmi/commands.c*. In QEMU, CXL devices are implemented to be little-endian, so conversion functions (cpu_to_le_16/32/64) must be used to send commands in the correct byte order. Similarly, to interpret responses correctly, the conversion fucntions le_16/32/64_to_cpu() need to be used.
+All commands are implemented in *src/cxlmi/commands.c*. In QEMU, CXL devices are implemented to be little-endian, so conversion functions (cpu_to_le16/32/64) must be used to send commands in the correct byte order. Similarly, to interpret responses correctly, the conversion functions le16/32/64_to_cpu() need to be used.
 
 ### QEMU Implementation:
 With the libcxlmi side done, the command handler needs to be added to QEMU so that the emulated device knows what to do when it receives command 0x5604. Follow the examples of previous commands in *hw/cxl/cxl-mailbox-utils.c*
@@ -115,7 +115,7 @@ This function copies the commands the device supports to its command set.
 
 Which CCI does 0x5604 belong to?
 
-This command is part of the FMAPI. From the [first example](#example-1), we see
+This command is part of the FMAPI. From the [first example](#example-1-command-0x5604), we see
 the spec says that a DCD with MCTP support *must* support it and that it is
 optional for the mailbox CCI.
 
@@ -202,7 +202,7 @@ cannot be completed.
 ## Additional Background:
 ### In and Out of Band:
 From the main README:
-> `libcxlmi` aims to be a CXL swiss army knife to interact with CXL component(s)
+> `libcxlmi` aims to be a CXL Swiss army knife to interact with CXL component(s)
 through CCI command(s), both in and out of band transports.
 
 This section goes over the 2 ways libcxlmi talks to the device: `ioctl` or MCTP

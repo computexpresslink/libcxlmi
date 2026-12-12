@@ -41,8 +41,9 @@ the longest:
 
 A command with no output payload passes `ret` and `ret_size` as NULL and
 `ret_min` as 0. An input buffer and its size must be given together, as must
-an output buffer and its size; otherwise, and for an opcode below C000h, the
-command is not sent and errno is set to `EINVAL`.
+an output buffer and its size, and `ret_min` may not exceed `*ret_size`, nor
+be nonzero without an output buffer; otherwise, and for an opcode below
+C000h, the command is not sent and errno is set to `EINVAL`.
 
 Sent directly over the Linux mailbox ioctl, a reply longer than `*ret_size`
 cannot be told apart from one of `*ret_size` bytes, as the kernel copies no

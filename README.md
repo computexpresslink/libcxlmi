@@ -115,8 +115,9 @@ is done by passing a `struct cxlmi_tunnel_info` armed with the necessary
 information - otherwise, direct calls can simply pass NULL. The possible tunnel
 targets can be armed with the respective helper: `DEFINE_CXLMI_TUNNEL_SWITCH()`,
 which needs the port number to be passed, `DEFINE_CXLMI_TUNNEL_MLD()` which needs
-the LD id and `DEFINE_CXLMI_TUNNEL_SWITCH_MLD()`, which needs both for the
-respective inner and outer tunnels as arguments.
+the LD id, `DEFINE_CXLMI_TUNNEL_SWITCH_MLD()`, which needs both for the
+respective outer and inner tunnels as arguments, and `DEFINE_CXLMI_TUNNEL_MHD()`,
+which targets the LD Pool CCI of a Multi-Headed Device and needs neither.
 
 1. Tunneling Commands to an MLD through a CXL Switch.
 
@@ -143,10 +144,10 @@ the specified LD.
 <img src="http://stgolabs.net/tunnel1.png" width="650" height="260">
 
    ```C
-   struct cxlmi_cmd_memdev_set_lsa_req *lsa = arm_lsa(offset, data);
+   struct cxlmi_cmd_memdev_set_lsa_req *lsa = arm_lsa(offset, data, data_sz);
    DEFINE_CXLMI_TUNNEL_MLD(ti, 1);
 
-   rc = cxlmi_cmd_memdev_set_lsa(ep, &ti, lsa);
+   rc = cxlmi_cmd_memdev_set_lsa(ep, &ti, lsa, data_sz);
    if (rc) {
 	   /* handle error */
    }
@@ -160,10 +161,10 @@ that is accessible through an MLD port of a CXL Switch.
 <img src="http://stgolabs.net/tunnel2.png" width="850 " height="260">
 
    ```C
-   struct cxlmi_cmd_memdev_set_lsa_req *lsa = arm_lsa(offset, data);
+   struct cxlmi_cmd_memdev_set_lsa_req *lsa = arm_lsa(offset, data, data_sz);
    DEFINE_CXLMI_TUNNEL_SWITCH_MLD(ti, 3, 1);
 
-   rc = cxlmi_cmd_memdev_set_lsa(ep, &ti, lsa);
+   rc = cxlmi_cmd_memdev_set_lsa(ep, &ti, lsa, data_sz);
    if (rc) {
 	   /* handle error */
    }
@@ -185,8 +186,9 @@ that is accessible through an MLD port of a CXL Switch.
 
    err = cxlmi_cmd_fmapi_get_multiheaded_info(ep, &ti, &req, rsp);
    if (!err) {
-	   for (i = 0; i < rsp->ld_map_len; i++)
-		   /* do something with rsp->map[i] */
+	   for (i = 0; i < rsp->ld_map_len; i++) {
+		   /* do something with rsp->ld_map[i] */
+	   }
    }
    ```
 
@@ -238,7 +240,7 @@ buffer. Next are a few examples for sending commands directly.
 4. No input, no output payload
 
    ```C
-   err = cxlmi_cmd_request_bg_operation_abort(ep, NULL);
+   err = cxlmi_cmd_request_bg_op_abort(ep, NULL);
    if (err) {
 	   /* handle error */
    }
@@ -246,16 +248,19 @@ buffer. Next are a few examples for sending commands directly.
 
 When sending a command to a device, a return of `0` indicates success.
 Otherwise `-1` is returned to indicate a problem sending the command, while
-`> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`,
-which can be translated to a string with `cxlmi_cmd_retcode_tostr()`.
+`> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`
+(through a tunnel, that of the tunneled command or of the Tunnel Management
+Command at any level), which can be translated to a string with
+`cxlmi_cmd_retcode_tostr()`.
 Upon error, the return payload is undefined and should be considered invalid.
 Over MCTP, a command that gets no reply within the endpoint's timeout returns
 `-1` with `errno` set to `ETIMEDOUT`, and one whose reply fails the library's
 checks (it is not a response, has another tag or command, or its length does
 not match the command's or its own payload length field) returns `-1` with
 `errno` set to `EPROTO`. So does a command tunnelled over the Linux mailbox
-ioctl whose reply fails those checks, or the check of a Tunnel Management
-Command's Response Length against the reply it carries. A command that is
+ioctl whose reply fails those checks, and a tunnelled command, over either
+transport, whose reply fails the check of a Tunnel Management Command's
+Response Length against the reply it carries. A command that is
 refused before anything is sent
 returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
 has a `level` other than 0, 1 or 2, or to `EOPNOTSUPP` if the endpoint does
@@ -264,7 +269,7 @@ an FM-API command or, over MCTP, is sent through a tunnel (each level of a
 tunnel is a Tunnel Management Command, which is an FM-API command).
 
    ```C
-   err = cxlmi_cmd_fmapi_identify_switch_device(ep, NULL, &ret);
+   err = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &ret);
    if (err) {
 	   if (err > 0)
 		   fprintf(stderr, "%s", cxlmi_cmd_retcode_tostr(err));
@@ -291,15 +296,16 @@ bg command completions can race with hardware starting a new command.
 FM-API Management
 -----------------
 By default, an endpoint will allow FM-API commands, *if* supported by the
-CXL component (or implicitly by disabling probing, see Component Discovery
+CXL component (disabling probing leaves them disabled, see Component Discovery
 section above). To check if such command set is supported, `cxlmi_endpoint_has_fmapi()`
 can be called. Similarly, to control it (disable/enable) dynamically,
 `cxlmi_endpoint_disable_fmapi()` and `cxlmi_endpoint_enable_fmapi()` can be used.
 
 This will impact, for example, on whether or not tunneling is available as a
 form of sending commands. Naturally, if FM-API is disabled/unsupported, any
-tunneled command will fail. One distinction is that if disabled by the user,
-the failure is at the library level, while unsupported is the expected hardware
+FM-API command, and over MCTP any tunneled command, will fail. One distinction
+is that if disabled by the user, the failure is at the library level (`-1` with
+`errno` set to `EOPNOTSUPP`), while unsupported is the expected hardware
 return via `CXLMI_RET_UNSUPPORTED`.
 
 Logging
@@ -340,6 +346,10 @@ API References
 - [FM-API](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md)
 
 - [Vendor Specific Commands](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Vendor-Specific-Commands.md)
+
+- [Supported Commands](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Supported-Commands.md)
+
+- [Python Bindings](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Python.md)
 
 FAQ
 ===
@@ -442,7 +452,17 @@ To enable CXL 2.0 compatibility mode:
 ```
 meson setup build -Dcxl2_0_mode=enabled
 ```
-This mode adjusts payload structures and behavior to be compatible with CXL 2.0 specification requirements. By default, the library targets CXL 3.x specifications. The affected commands include Get/Set Event Interrupt Policy and related event management commands where payload structures changed between CXL versions.
+This mode adjusts payload structures and behavior to be compatible with CXL 2.0 specification requirements. By default, the library targets CXL 3.x specifications. The affected commands include Get/Set Event Interrupt Policy and related event management commands where payload structures changed between CXL versions, and Identify Memory Device, whose response then has no `dc_event_log_size`.
+
+To build the Python bindings (see [Python.md](docs/Python.md) for their requirements):
+```
+meson setup build -Dpython=enabled
+```
+
+The tests are built by default; to skip them:
+```
+meson setup build -Dtests=false
+```
 
 To configure a build for debugging purposes (i.e. optimization turned
 off and debug symbols enabled):
@@ -506,7 +526,8 @@ The mock transport intercepts commands at the transport layer, exercising the
 complete command encoding/decoding path including endianness conversion. This
 enables testing of all CCI commands without CXL hardware.
 
-Include `<cxlmi/test.h>` for the mock API:
+Include `<cxlmi/test.h>` for the mock API. This header is not installed, so
+it is only available in-tree (with `src/` on the include path, as the tests do):
 
 ```C
 #include <libcxlmi.h>
