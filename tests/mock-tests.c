@@ -9156,6 +9156,180 @@ static int test_payload_memdev_get_dc_config_flags(void)
 	return 0;
 }
 
+/*
+ * The most extents one Add DC Response or Release DC request can carry:
+ * the 8-byte header plus 24 bytes per extent within the CCI payload length.
+ */
+#define DC_RSP_MAX_EXTENTS ((0xfffff - 8) / 24)
+
+/* Room for a request one extent too big, and a payload copy of the largest */
+static uint8_t dc_req_buf[0x100000 + 0x100];
+static uint8_t dc_payload_buf[0x100000];
+
+static int dc_rsp_send(int op, void *req)
+{
+	if (op == 0)
+		return cxlmi_cmd_memdev_add_dc_response(test_ep, NULL, req);
+	return cxlmi_cmd_memdev_release_dc(test_ep, NULL, req);
+}
+
+/* As many extents as fit are sent whole, for 4802h and 4803h alike. */
+static int test_payload_dc_response_max_extents(void)
+{
+	struct cxlmi_cmd_memdev_add_dc_response_req *req = (void *)dc_req_buf;
+	size_t full = 8 + (size_t)DC_RSP_MAX_EXTENTS * 24, payload_size;
+	unsigned int sent, returned;
+	uint64_t dpa;
+	int rc, op;
+
+	_Static_assert(!(sizeof(*req) + (size_t)(DC_RSP_MAX_EXTENTS + 1) *
+			   sizeof(req->extents[0]) > sizeof(dc_req_buf)), "test buffer layout");
+
+	for (op = 0; op < 2; op++) {
+		memset(dc_req_buf, 0, sizeof(dc_req_buf));
+		req->updated_extent_list_size = DC_RSP_MAX_EXTENTS;
+		req->extents[DC_RSP_MAX_EXTENTS - 1].start_dpa = 0x1234000;
+		payload_size = sizeof(dc_payload_buf);
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x48, 0x02 + op,
+					CXLMI_RET_SUCCESS, NULL, 0);
+		rc = dc_rsp_send(op, req);
+		cxlmi_mock_get_stats(test_ep, &sent, &returned);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, dc_payload_buf,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(sent, 1, "expected one command sent");
+		ASSERT_EQ(payload_size, full, "payload size mismatch");
+		dpa = le64_to_cpu(*(leint64_t *)&dc_payload_buf[full - 24]);
+		ASSERT_TRUE(dpa == 0x1234000, "last extent mismatch");
+	}
+	return 0;
+}
+
+/*
+ * One extent more than fits, and a count whose size wraps a 32-bit size_t
+ * (0x0aaaaaab * 24 is 2^32 + 8), are refused before anything is sent.
+ */
+static int test_payload_dc_response_too_many_extents(void)
+{
+	static const uint32_t counts[] = { DC_RSP_MAX_EXTENTS + 1, 0x0aaaaaab };
+	struct cxlmi_cmd_memdev_add_dc_response_req *req = (void *)dc_req_buf;
+	unsigned int sent, returned;
+	int rc, op, c;
+
+	memset(dc_req_buf, 0, sizeof(dc_req_buf));
+	for (c = 0; c < 2; c++) {
+		for (op = 0; op < 2; op++) {
+			req->updated_extent_list_size = counts[c];
+			ASSERT_EQ(setup(), 0, "setup failed");
+			cxlmi_mock_set_response(test_ep, 0x48, 0x02 + op,
+						CXLMI_RET_SUCCESS, NULL, 0);
+			errno = 0;
+			rc = dc_rsp_send(op, req);
+			cxlmi_mock_get_stats(test_ep, &sent, &returned);
+			teardown();
+
+			ASSERT_EQ(rc, -1, "too many extents must fail");
+			ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+			ASSERT_EQ(sent, 0, "nothing should be sent");
+		}
+	}
+	return 0;
+}
+
+/*
+ * The most extents one Initiate DC Add or Release request can carry: the
+ * 32-byte header plus 40 bytes per extent within the CCI payload length.
+ */
+#define DC_INIT_MAX_EXTENTS ((0xfffff - 0x20) / 0x28)
+
+/*
+ * Both requests have a 32-byte header with Extent Count at 1Ch and the
+ * same extent format, so one buffer serves both.
+ */
+static int dc_init_send(int op, uint32_t count, uint64_t last_dpa)
+{
+	struct cxlmi_cmd_fmapi_initiate_dc_add_req *add = (void *)dc_req_buf;
+	struct cxlmi_cmd_fmapi_initiate_dc_release_req *rel = (void *)dc_req_buf;
+
+	_Static_assert(!(sizeof(*add) != 0x20 || sizeof(*rel) != 0x20), "test buffer layout");
+	_Static_assert(!(sizeof(add->extents[0]) != 0x28 ||
+			   sizeof(rel->extents[0]) != 0x28), "test buffer layout");
+	_Static_assert(!(0x20 + (size_t)(DC_INIT_MAX_EXTENTS + 1) * 0x28 >
+			   sizeof(dc_req_buf)), "test buffer layout");
+
+	memset(dc_req_buf, 0, sizeof(dc_req_buf));
+	if (op == 0) {
+		add->ext_count = count;
+		if (last_dpa)
+			add->extents[count - 1].start_dpa = last_dpa;
+		return cxlmi_cmd_fmapi_initiate_dc_add(test_ep, NULL, add);
+	}
+	rel->ext_count = count;
+	if (last_dpa)
+		rel->extents[count - 1].start_dpa = last_dpa;
+	return cxlmi_cmd_fmapi_initiate_dc_release(test_ep, NULL, rel);
+}
+
+/* As many extents as fit are sent whole, for 5604h and 5605h alike. */
+static int test_payload_initiate_dc_max_extents(void)
+{
+	size_t full = 0x20 + (size_t)DC_INIT_MAX_EXTENTS * 0x28, payload_size;
+	unsigned int sent, returned;
+	uint64_t dpa;
+	int rc, op;
+
+	for (op = 0; op < 2; op++) {
+		payload_size = sizeof(dc_payload_buf);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x56, 0x04 + op,
+					CXLMI_RET_SUCCESS, NULL, 0);
+		rc = dc_init_send(op, DC_INIT_MAX_EXTENTS, 0x1234000);
+		cxlmi_mock_get_stats(test_ep, &sent, &returned);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, dc_payload_buf,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(sent, 1, "expected one command sent");
+		ASSERT_EQ(payload_size, full, "payload size mismatch");
+		dpa = le64_to_cpu(*(leint64_t *)&dc_payload_buf[full - 0x28]);
+		ASSERT_TRUE(dpa == 0x1234000, "last extent mismatch");
+	}
+	return 0;
+}
+
+/*
+ * One extent more than fits, and a count whose size wraps 32 bits
+ * (0x06666667 * 40 is 2^32 + 24), are refused before anything is sent.
+ */
+static int test_payload_initiate_dc_too_many_extents(void)
+{
+	static const uint32_t counts[] = { DC_INIT_MAX_EXTENTS + 1, 0x06666667 };
+	unsigned int sent, returned;
+	int rc, op, c;
+
+	for (c = 0; c < 2; c++) {
+		for (op = 0; op < 2; op++) {
+			ASSERT_EQ(setup(), 0, "setup failed");
+			cxlmi_mock_set_response(test_ep, 0x56, 0x04 + op,
+						CXLMI_RET_SUCCESS, NULL, 0);
+			errno = 0;
+			rc = dc_init_send(op, counts[c], 0);
+			cxlmi_mock_get_stats(test_ep, &sent, &returned);
+			teardown();
+
+			ASSERT_EQ(rc, -1, "too many extents must fail");
+			ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+			ASSERT_EQ(sent, 0, "nothing should be sent");
+		}
+	}
+	return 0;
+}
+
 static int test_payload_media_operations_sanitize(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
@@ -14869,6 +15043,10 @@ int main(void)
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_bad_return_size);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_write);
 	RUN_TEST(test_payload_memdev_get_dc_config_flags);
+	RUN_TEST(test_payload_dc_response_max_extents);
+	RUN_TEST(test_payload_dc_response_too_many_extents);
+	RUN_TEST(test_payload_initiate_dc_max_extents);
+	RUN_TEST(test_payload_initiate_dc_too_many_extents);
 	RUN_TEST(test_payload_fmapi_get_phys_port_state);
 	RUN_TEST(test_payload_set_feature);
 	RUN_TEST(test_payload_get_feature);

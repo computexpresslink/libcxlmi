@@ -2361,6 +2361,25 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * Refuse more extents than one request can carry, before sizing it: the
+ * size would otherwise wrap a 32-bit size_t, leaving the request shorter
+ * than the extents written into it, or be more than the largest payload
+ * (CCI_MAX_PAYLOAD), and past 2^21 bytes more than the 21-bit Message
+ * Payload Length can describe.
+ */
+static bool dc_extents_too_many(struct cxlmi_endpoint *ep, const char *cmd,
+				uint32_t count, size_t hdr_sz, size_t ext_sz)
+{
+	if (count <= (CCI_MAX_PAYLOAD - hdr_sz) / ext_sz)
+		return false;
+
+	cxlmi_msg(ep->ctx, LOG_ERR, "%s: %u extents do not fit in a request\n",
+		  cmd, count);
+	errno = EINVAL;
+	return true;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_memdev_add_dc_response_req *in)
@@ -2368,18 +2387,22 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
        struct cxlmi_cmd_memdev_add_dc_response_req *req_pl;
        _cleanup_free_ struct cxlmi_cci_msg *req = NULL;
        struct cxlmi_cci_msg rsp;
-       ssize_t req_sz;
-       int i;
+       size_t req_sz, req_pl_sz;
+       uint32_t i;
 
-       req_sz = sizeof(*req_pl) + sizeof(*req) +
+       if (dc_extents_too_many(ep, "Add Dynamic Capacity Response",
+			       in->updated_extent_list_size, sizeof(*req_pl),
+			       sizeof(in->extents[0])))
+	       return -1;
+
+       req_pl_sz = sizeof(*req_pl) +
 	       in->updated_extent_list_size * sizeof(in->extents[0]);
+       req_sz = sizeof(*req) + req_pl_sz;
        req = calloc(1, req_sz);
        if (!req)
 	       return -1;
 
-       arm_cci_request(ep, req, sizeof(*req_pl) +
-		       in->updated_extent_list_size * sizeof(in->extents[0]),
-		       DCD_CONFIG, ADD_DYN_CAP_RSP);
+       arm_cci_request(ep, req, req_pl_sz, DCD_CONFIG, ADD_DYN_CAP_RSP);
        req_pl = (struct cxlmi_cmd_memdev_add_dc_response_req *)req->payload;
        req_pl->updated_extent_list_size = cpu_to_le32(in->updated_extent_list_size);
        req_pl->flags = in->flags;
@@ -2399,18 +2422,23 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_release_dc_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
-	ssize_t req_sz;
-	int i, rc = -1;
+	size_t req_sz, req_pl_sz;
+	uint32_t i;
+	int rc = -1;
 
-	req_sz = sizeof(*req_pl) + sizeof(*req) +
+	if (dc_extents_too_many(ep, "Release Dynamic Capacity",
+				in->updated_extent_list_size, sizeof(*req_pl),
+				sizeof(in->extents[0])))
+		return -1;
+
+	req_pl_sz = sizeof(*req_pl) +
 		in->updated_extent_list_size * sizeof(in->extents[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
 	req = calloc(1, req_sz);
 	if (!req)
 		return -1;
 
-	arm_cci_request(ep, req, sizeof(*req_pl) +
-			in->updated_extent_list_size * sizeof(in->extents[0]),
-			DCD_CONFIG, RELEASE_DYN_CAP);
+	arm_cci_request(ep, req, req_pl_sz, DCD_CONFIG, RELEASE_DYN_CAP);
 	req_pl = (struct cxlmi_cmd_memdev_release_dc_req *)req->payload;
 	req_pl->updated_extent_list_size = cpu_to_le32(in->updated_extent_list_size);
 	req_pl->flags = in->flags;
@@ -3819,11 +3847,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_initiate_dc_add_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
-	size_t req_sz, rsp_sz;
-	int i, ext_list_sz;
+	size_t req_sz, rsp_sz, req_pl_size;
+	uint32_t i;
 
-	ext_list_sz = in->ext_count * sizeof(*in->extents);
-	size_t req_pl_size = sizeof(*req_pl) + ext_list_sz;
+	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Add",
+				in->ext_count, sizeof(*req_pl),
+				sizeof(*in->extents)))
+		return -1;
+
+	req_pl_size = sizeof(*req_pl) + in->ext_count * sizeof(*in->extents);
 	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
@@ -3860,12 +3892,16 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_initiate_dc_release_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
-	size_t req_sz, rsp_sz;
-	int i, ext_list_sz;
+	size_t req_sz, rsp_sz, req_pl_size;
+	uint32_t i;
 
-	ext_list_sz = in->ext_count * sizeof(*in->extents);
-	req_sz = sizeof(*req) + sizeof(*req_pl) + ext_list_sz;
-	size_t req_pl_size = sizeof(*req_pl) + ext_list_sz;
+	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Release",
+				in->ext_count, sizeof(*req_pl),
+				sizeof(*in->extents)))
+		return -1;
+
+	req_pl_size = sizeof(*req_pl) + in->ext_count * sizeof(*in->extents);
+	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
 	if (!req)
