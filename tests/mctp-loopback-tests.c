@@ -57,6 +57,7 @@
 #define EID		8
 #define EID_NOBODY	9	/* not an address of ours */
 
+#define LATE_MS		400	/* an F_LATE reply comes this late */
 #define SERIAL		0x0123456789abcdefULL
 #define TIMESTAMP	0x1122334455667788ULL
 
@@ -77,6 +78,7 @@ struct cci_msg {
 enum fault {
 	F_NONE,
 	F_DROP,		/* no reply */
+	F_LATE,		/* reply after LATE_MS, past the library's timeout */
 	F_BADTAG,	/* reply with another CCI tag */
 	F_BADCAT,	/* reply is not marked as a response */
 	F_BADOP,	/* reply to another command */
@@ -331,6 +333,10 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 	switch (fault_for(r, opcode)) {
 	case F_DROP:
 		return;
+	case F_LATE:
+		nanosleep(&(struct timespec){ .tv_nsec = LATE_MS * 1000000L },
+			  NULL);
+		break;
 	case F_BADTAG:
 		rsp->tag ^= 0x55;
 		break;
@@ -782,9 +788,10 @@ static void test_bad_replies(void)
 	      errno);
 	CHECK(ms >= 250 && ms < 2000, "no reply: gave up after %ld ms", ms);
 
+	/* another tag: another request's reply, discarded, so no reply */
 	errno = 0;
 	rc = cxlmi_cmd_get_response_msg_limit(ep, NULL, &limit);
-	CHECK(rc == -1 && errno == EPROTO, "wrong tag: %d, errno %d", rc,
+	CHECK(rc == -1 && errno == ETIMEDOUT, "wrong tag: %d, errno %d", rc,
 	      errno);
 
 	errno = 0;
@@ -826,6 +833,64 @@ out:
 	responder_stop(pid);
 	cxlmi_free_ctx(ctx);
 	report("bad replies", before);
+}
+
+/*
+ * A reply that comes after the command timed out is still delivered to the
+ * socket, while the kernel keeps the request's tag. The next commands must
+ * skip it, as a reply to another request (another CCI tag), and take their
+ * own: "Requesters may discard responses that arrive after the command
+ * timeout period has lapsed" (CXL r4.0 Section 9.20.2). Both when the late
+ * reply comes while the next command waits, and when it was queued before
+ * the next command was sent.
+ */
+static void test_late_reply(void)
+{
+	struct responder r = {
+		.nr_faults = 1,
+		.faults = { { 0x0002, F_LATE } },
+	};
+	struct cxlmi_cmd_bg_op_status_rsp bg;
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	pid_t pid = start(&r);
+	int before = failures, rc, round;
+
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep)
+		goto out;
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	for (round = 0; round < 2; round++) {
+		errno = 0;
+		rc = cxlmi_cmd_bg_op_status(ep, NULL, &bg);
+		CHECK(rc == -1 && errno == ETIMEDOUT,
+		      "round %d, late reply: %d, errno %d", round, rc, errno);
+
+		/* round 1: the late reply is queued before the next request */
+		if (round == 1)
+			nanosleep(&(struct timespec){ .tv_nsec = 300000000L },
+				  NULL);
+
+		memset(&id, 0, sizeof(id));
+		errno = 0;
+		rc = cxlmi_cmd_identify(ep, NULL, &id);
+		CHECK(rc == 0 && id.serial_num == SERIAL,
+		      "round %d, identify after a late reply: %d, errno %d",
+		      round, rc, errno);
+
+		errno = 0;
+		rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+		CHECK(rc == 0, "round %d, timestamp after a late reply: %d, errno %d",
+		      round, rc, errno);
+	}
+out:
+	responder_stop(pid);
+	cxlmi_free_ctx(ctx);
+	report("late reply", before);
 }
 
 /* nothing answers: commands fail, and do not hang */
@@ -890,6 +955,7 @@ int main(void)
 	test_commands(true);
 	test_commands(false);
 	test_bad_replies();
+	test_late_reply();
 	test_no_responder(EID, "no responder");
 	test_no_responder(EID_NOBODY, "no such endpoint");
 

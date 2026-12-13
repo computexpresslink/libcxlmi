@@ -254,9 +254,12 @@ Command at any level), which can be translated to a string with
 `cxlmi_cmd_retcode_tostr()`.
 Upon error, the return payload is undefined and should be considered invalid.
 Over MCTP, a command that gets no reply within the endpoint's timeout returns
-`-1` with `errno` set to `ETIMEDOUT`, and one whose reply fails the library's
-checks (it is not a response, has another tag or command, or its length does
-not match the command's or its own payload length field) returns `-1` with
+`-1` with `errno` set to `ETIMEDOUT`. A reply with another tag answers another
+request, such as one that came after its command timed out: it is discarded,
+and the command keeps waiting for its own reply. A command whose reply fails
+the library's other checks (it is not a response, a reply it carries through
+a tunnel has another tag, it answers another command, or its length does not
+match the command's or its own payload length field) returns `-1` with
 `errno` set to `EPROTO`. So does a command tunnelled over the Linux mailbox
 ioctl whose reply fails those checks, and a tunnelled command, over either
 transport, whose reply fails the check of a Tunnel Management Command's

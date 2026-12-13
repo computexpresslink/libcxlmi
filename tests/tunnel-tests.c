@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
+#include <time.h>
 
 #include <libcxlmi.h>
 
@@ -287,31 +288,145 @@ static void test_short_send(struct env *e)
 }
 
 /*
- * A reply with another tag at any level the library parses is malformed
+ * A reply with another tag inside a reply to this request is malformed
  * (Table 7-16: "Response messages shall use the tag number from the
  * corresponding Request message"). The kernel builds and checks the
  * outermost ioctl message itself.
+ *
+ * Over MCTP, an outermost reply with another tag is the reply to another
+ * request, one that came too late: it is discarded, and with no other reply
+ * the command times out (see test_late_reply()).
  */
 static void test_wrong_tag(struct env *e)
 {
+	unsigned int timeout = cxlmi_endpoint_get_timeout(e->ep[T_MCTP]);
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err, d;
+	int t, rc, err, d, want;
 	size_t i;
 
+	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], 50);
 	for (t = 0; t < T_NR; t++) {
 		for (i = 0; i < NR_TUNNELS; i++) {
 			struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
 			for (d = t == T_IOCTL; d <= ti.level; d++) {
+				want = t == T_MCTP && !d ? ETIMEDOUT : EPROTO;
 				fake_reset();
 				fake.tag_xor[d] = 0x40;
 				rc = identify(e->ep[t], &ti, &id, &err);
-				check(rc == -1 && err == EPROTO,
+				check(rc == -1 && err == want,
 				      "%s %s, wrong tag at depth %d: rc=%d errno=%d",
 				      tname[t], tunnels[i].name, d, rc, err);
 			}
 		}
 	}
+	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], timeout);
+}
+
+/*
+ * A reply that comes after the command timed out stays queued on the
+ * socket. The next command must skip it, as a reply to another request
+ * (its tag is another one), and take its own reply: "Requesters may discard
+ * responses that arrive after the command timeout period has lapsed"
+ * (CXL r4.0 Section 9.20.2). Direct and tunnelled alike, and every later
+ * command works too.
+ */
+static void test_late_reply(struct env *e)
+{
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err, n;
+	size_t i;
+
+	check(cxlmi_endpoint_set_timeout(ep, 50) == 0, "cannot set the timeout");
+	/* i == NR_TUNNELS: sent directly */
+	for (i = 0; i <= NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti, *tip = NULL;
+		const char *name = "direct";
+
+		if (i < NR_TUNNELS) {
+			ti = tunnels[i].ti;
+			tip = &ti;
+			name = tunnels[i].name;
+		}
+
+		fake_reset();
+		fake.hold_reply = 1;
+		rc = identify(ep, tip, &id, &err);
+		check(rc == -1 && err == ETIMEDOUT,
+		      "mctp %s, reply held back: rc=%d errno=%d", name, rc, err);
+
+		for (n = 0; n < 2; n++) {
+			fake_reset();
+			rc = identify(ep, tip, &id, &err);
+			check(rc == 0 && identify_parsed(&id),
+			      "mctp %s, command %d after a late reply: rc=%d errno=%d",
+			      name, n + 1, rc, err);
+		}
+
+		/* a late reply too short for a CCI header: its tag is enough */
+		fake_reset();
+		fake.hold_reply = 1;
+		fake.reply_len = 4;
+		rc = identify(ep, tip, &id, &err);
+		check(rc == -1 && err == ETIMEDOUT,
+		      "mctp %s, short reply held back: rc=%d errno=%d", name, rc, err);
+		fake_reset();
+		rc = identify(ep, tip, &id, &err);
+		check(rc == 0 && identify_parsed(&id),
+		      "mctp %s, command after a short late reply: rc=%d errno=%d",
+		      name, rc, err);
+	}
+	cxlmi_endpoint_set_timeout(ep, timeout);
+}
+
+/*
+ * Replies to other requests that keep coming do not make a command wait
+ * past its timeout, counted from when it was sent; once they stop, the
+ * next command skips those still queued and takes its own reply.
+ */
+static void test_stream_of_other_replies(struct env *e)
+{
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	struct cxlmi_cmd_identify_rsp id;
+	struct timespec t0, t1;
+	int rc, err;
+	long ms;
+	size_t i;
+
+	check(cxlmi_endpoint_set_timeout(ep, 100) == 0, "cannot set the timeout");
+	/* i == NR_TUNNELS: sent directly */
+	for (i = 0; i <= NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti, *tip = NULL;
+		const char *name = "direct";
+
+		if (i < NR_TUNNELS) {
+			ti = tunnels[i].ti;
+			tip = &ti;
+			name = tunnels[i].name;
+		}
+
+		fake_reset();
+		fake.stream_ms = 600;
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		rc = identify(ep, tip, &id, &err);
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		ms = (t1.tv_sec - t0.tv_sec) * 1000 +
+			(t1.tv_nsec - t0.tv_nsec) / 1000000;
+		fake_wait();
+		check(rc == -1 && err == ETIMEDOUT && ms >= 90 && ms < 400,
+		      "mctp %s, a stream of other replies: rc=%d errno=%d after %ld ms",
+		      name, rc, err, ms);
+
+		fake_reset();
+		rc = identify(ep, tip, &id, &err);
+		check(rc == 0 && identify_parsed(&id),
+		      "mctp %s, command after a stream of other replies: rc=%d errno=%d",
+		      name, rc, err);
+	}
+	cxlmi_endpoint_set_timeout(ep, timeout);
 }
 
 /* a Response Length (Table 7-40) that disagrees with what was received */
@@ -537,8 +652,8 @@ static int log_lines(struct env *e, long mark, char *buf, size_t sz)
 }
 
 /*
- * A malformed reply (a wrong tag) at each level the library parses: -1,
- * EPROTO, and the log says what is wrong. Over the ioctl it also says at
+ * A malformed reply (a wrong tag) at each level the library parses below
+ * the outermost: -1, EPROTO, and the log says what is wrong. Over the ioctl it also says at
  * which level: the inner 5300h's reply ("Outer") or the tunnelled
  * command's ("Inner").
  */
@@ -552,7 +667,12 @@ static void test_logging_malformed(struct env *e, int t, size_t i,
 	long mark;
 	bool ok;
 
-	for (d = t == T_IOCTL; d <= ti.level; d++) {
+	/*
+	 * From depth 1: the kernel checks the outermost ioctl message, and
+	 * over MCTP an outermost reply with another tag is not malformed but
+	 * another request's (test_wrong_tag()).
+	 */
+	for (d = 1; d <= ti.level; d++) {
 		fake_reset();
 		fake.tag_xor[d] = 0x40;
 		mark = ftell(e->log);
@@ -776,6 +896,8 @@ int main(void)
 	test_transport_errno(&e);
 	test_short_send(&e);
 	test_wrong_tag(&e);
+	test_late_reply(&e);
+	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);
 	test_response_length(&e, T_IOCTL);
 	test_short_payload(&e, T_MCTP);

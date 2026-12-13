@@ -47,6 +47,18 @@ struct fake_cxl {
 	size_t inner_err_pl_len; /* its payload length on failure */
 	/* if >= 0, cut the whole reply to this many bytes */
 	long reply_len;
+	/*
+	 * Hold this reply back, so the command times out, and send it just
+	 * before the reply to the next command on the socket: a reply that
+	 * came too late. fake_reset() does not drop a held reply.
+	 */
+	int hold_reply;
+	/*
+	 * If > 0, send no reply, but for this many ms a reply with another
+	 * tag every 20 ms, from a child process: replies to other requests
+	 * that keep coming. fake_wait() waits for the child.
+	 */
+	int stream_ms;
 
 	/* what the fake saw for the last command */
 	uint16_t top_opcode;
@@ -64,5 +76,8 @@ extern struct fake_cxl fake;
 
 /* clear the script and the capture; keep the hit counters */
 void fake_reset(void);
+
+/* wait for the child sending fake.stream_ms replies, if any */
+void fake_wait(void);
 
 #endif /* FAKE_TRANSPORT_H */

@@ -49,9 +49,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <linux/ioctl.h>
 #include <linux/cxl_mem.h>
 
@@ -84,6 +86,38 @@ static struct {
 } fds[32];
 
 static uint8_t reqbuf[FAKE_BUF], rspbuf[FAKE_BUF];
+
+/* a reply held back by fake.hold_reply, for the socket end held_peer */
+static uint8_t heldbuf[FAKE_BUF];
+static size_t held_len;
+static int held_peer = -1;
+
+static pid_t stream_pid = -1;
+
+void fake_wait(void)
+{
+	if (stream_pid > 0)
+		waitpid(stream_pid, NULL, 0);
+	stream_pid = -1;
+}
+
+/* send fake.stream_ms worth of replies with another tag to @peer */
+static void fake_stream(int peer, ssize_t (*real_send)(int, const void *,
+							 size_t, int),
+			size_t n)
+{
+	int i;
+
+	rspbuf[1] ^= 0x40;
+	stream_pid = fork();
+	if (stream_pid)
+		return;
+	for (i = 0; i < fake.stream_ms / 20; i++) {
+		real_send(peer, rspbuf, n, 0);
+		nanosleep(&(struct timespec){ .tv_nsec = 20000000L }, NULL);
+	}
+	_exit(0);
+}
 
 void fake_reset(void)
 {
@@ -297,6 +331,22 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len)
 		dlsym(RTLD_NEXT, "send");
 	for (i = 0; i < sizeof(fds) / sizeof(fds[0]); i++) {
 		if (fds[i].kind == FAKE_MCTP && fds[i].fd == fd) {
+			/* a reply that came too late goes first */
+			if (held_peer == fds[i].peer) {
+				if (real_send(held_peer, heldbuf, held_len, 0) < 0)
+					return -1;
+				held_peer = -1;
+			}
+			if (fake.stream_ms > 0) {
+				fake_stream(fds[i].peer, real_send, n);
+				return len;
+			}
+			if (fake.hold_reply) {
+				memcpy(heldbuf, rspbuf, n);
+				held_len = n;
+				held_peer = fds[i].peer;
+				return len;
+			}
 			if (real_send(fds[i].peer, rspbuf, n, 0) < 0)
 				return -1;
 			return len;

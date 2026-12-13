@@ -443,18 +443,109 @@ static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
+/*
+ * Wait for, and receive into @rsp, the reply to @req on the MCTP socket @sd:
+ * until the endpoint's timeout has passed since this was called, just after
+ * @req was sent.
+ *
+ * A reply whose CCI Message Tag is not @req's answers another request: one
+ * that timed out, and whose reply came too late (the kernel still delivers
+ * it while it keeps the request's MCTP tag). Discard it and keep waiting, as
+ * "Requesters may discard responses that arrive after the command timeout
+ * period has lapsed" (CXL r4.0 Section 9.20.2). Taken as this command's
+ * reply instead, it would leave this command's own reply queued for the
+ * next one, and so on: every later command would fail.
+ *
+ * Returns the length received, or -1 with errno set (ETIMEDOUT for none).
+ */
+static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
+			     struct cxlmi_cci_msg *req,
+			     struct cxlmi_cci_msg *rsp, size_t rsp_sz)
+{
+	struct pollfd pollfds[1] = { { .fd = sd, .events = POLLIN } };
+	struct timespec deadline, now, left;
+	struct sockaddr_mctp addrrx;
+	bool has_deadline = false;
+	socklen_t addrlen;
+	int rc, errno_save, timeout = -1;
+	ssize_t len;
+
+	if (ep->timeout_ms && !clock_gettime(CLOCK_MONOTONIC, &deadline)) {
+		deadline.tv_sec += ep->timeout_ms / 1000;
+		deadline.tv_nsec += (long)(ep->timeout_ms % 1000) * 1000000;
+		if (deadline.tv_nsec >= nsec_per_sec) {
+			deadline.tv_nsec -= nsec_per_sec;
+			deadline.tv_sec += 1;
+		}
+		has_deadline = true;
+	}
+
+	while (1) {
+		if (has_deadline) {
+			if (clock_gettime(CLOCK_MONOTONIC, &now))
+				timeout = ep->timeout_ms;
+			else if (timespec_cmp(&now, &deadline, >=))
+				break;	/* no more reading past it */
+			else {
+				timespec_sub(&deadline, &now, &left);
+				/* round up: poll() would return early */
+				timeout = left.tv_sec * 1000 +
+					(left.tv_nsec + 999999) / 1000000;
+			}
+		} else if (ep->timeout_ms) {
+			timeout = ep->timeout_ms;
+		}
+
+		rc = poll(pollfds, 1, timeout);
+		if (rc == 0) {
+			break;
+		} else if (rc < 0) {
+			if (errno == EINTR)
+				continue;
+			errno_save = errno;
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Failed polling on MCTP socket");
+			errno = errno_save;
+			return -1;
+		}
+
+		memset(rsp, 0, rsp_sz);
+		addrlen = sizeof(addrrx);
+		len = recvfrom(sd, rsp, rsp_sz, 0,
+			       (struct sockaddr *)&addrrx, &addrlen);
+		if (len < 0) {
+			errno_save = errno;
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Failed to receive on MCTP socket: %m\n");
+			errno = errno_save;
+			return -1;
+		}
+
+		/* the tag is all a reply needs to show it is another's */
+		if (len > (ssize_t)offsetof(struct cxlmi_cci_msg, tag) &&
+		    rsp->tag != req->tag) {
+			cxlmi_msg(ep->ctx, LOG_WARNING,
+				  "Discarding a reply with tag %d, waiting for tag %d\n",
+				  rsp->tag, req->tag);
+			continue;
+		}
+
+		return len;
+	}
+
+	cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket");
+	errno = ETIMEDOUT;
+	return -1;
+}
+
 static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 			    struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 			    size_t rsp_msg_sz_min)
 {
-	int rc, errno_save;
+	int errno_save;
 	ssize_t len;
-	struct sockaddr_mctp addrrx;
-	socklen_t addrlen = sizeof(addrrx);
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct pollfd pollfds[1];
-	int timeout = ep->timeout_ms ? ep->timeout_ms : -1;
 	int sd = !fmapi ? mctp->sd : mctp->fmapi_sd;
 	struct sockaddr_mctp addr = !fmapi ? mctp->addr : mctp->fmapi_addr;
 
@@ -468,33 +559,9 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 		return -1;
 	}
 
-	pollfds[0].fd = sd;
-	pollfds[0].events = POLLIN;
-	while (1) {
-		rc = poll(pollfds, 1, timeout);
-		if (rc > 0)
-			break;
-		else if (rc == 0) {
-			cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket");
-			errno = ETIMEDOUT;
-			return -1;
-		} else if (errno != EINTR) {
-			errno_save = errno;
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Failed polling on MCTP socket");
-			errno = errno_save;
-			return -1;
-		}
-	}
-
-	len = recvfrom(sd, rsp_msg, rsp_msg_sz, 0,
-		       (struct sockaddr *)&addrrx, &addrlen);
-	if (len < 0) {
-		errno_save = errno;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to receive on MCTP socket: %m\n");
-		errno = errno_save;
+	len = mctp_recv_rsp(ep, sd, req_msg, rsp_msg, rsp_msg_sz);
+	if (len < 0)
 		return -1;
-	}
 
 	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
 				rsp_msg_sz == rsp_msg_sz_min, rsp_msg_sz_min);
@@ -593,14 +660,10 @@ static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_tunnel_command_req *t_req;
 	struct cxlmi_cmd_fmapi_tunnel_command_rsp *t_rsp;
 	struct cxlmi_cci_msg *t_req_msg, *t_rsp_msg;
-	struct sockaddr_mctp addrrx;
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct pollfd pollfds[1];
-	int timeout = ep->timeout_ms ? ep->timeout_ms : -1;
 	size_t t_req_msg_sz, t_rsp_msg_sz, len_max, len_min;
-	int rc, errno_save;
+	int rc;
 	ssize_t len;
-	socklen_t addrlen = sizeof(addrrx);
 
 	cxlmi_msg(ep->ctx, LOG_DEBUG, "1 Level tunnel of opcode %02x%02x\n",
 		  req_msg->command_set, req_msg->command);
@@ -632,33 +695,9 @@ static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
 		goto free_rsp;
 	}
 
-	pollfds[0].fd = mctp->fmapi_sd;
-	pollfds[0].events = POLLIN;
-	while (1) {
-		rc = poll(pollfds, 1, timeout);
-		if (rc > 0)
-			break;
-		else if (rc == 0) {
-			cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket");
-			errno = ETIMEDOUT;
-			rc = -1;
-			goto free_rsp;
-		} else if (errno != EINTR) {
-			errno_save = errno;
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Failed polling on MCTP socket");
-			errno = errno_save;
-			rc = -1;
-			goto free_rsp;
-		}
-	}
-
-	len = recvfrom(mctp->fmapi_sd, t_rsp_msg, t_rsp_msg_sz, 0,
-		       (struct sockaddr *)&addrrx, &addrlen);
+	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t_req_msg, t_rsp_msg,
+			    t_rsp_msg_sz);
 	if (len < 0) {
-		errno_save = errno;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to receive on MCTP socket: %m\n");
-		errno = errno_save;
 		rc = -1;
 		goto free_rsp;
 	}
@@ -717,12 +756,8 @@ static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_tunnel_command_req *inner_t_req, *outer_t_req;
 	struct cxlmi_cmd_fmapi_tunnel_command_rsp *inner_t_rsp, *outer_t_rsp;
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct pollfd pollfds[1];
-	struct sockaddr_mctp addrrx;
-	int timeout = ep->timeout_ms ? ep->timeout_ms : -1;
-	int errno_save, rc;
+	int rc;
 	ssize_t len;
-	socklen_t addrlen = sizeof(addrrx);
 
 	cxlmi_msg(ep->ctx, LOG_DEBUG, "2 Level tunnel of opcode %02x%02x\n",
 		  req_msg->command_set, req_msg->command);
@@ -764,33 +799,9 @@ static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
 		goto free_outer_rsp;
 	}
 
-	pollfds[0].fd = mctp->fmapi_sd;
-	pollfds[0].events = POLLIN;
-	while (1) {
-		rc = poll(pollfds, 1, timeout);
-		if (rc > 0)
-			break;
-		else if (rc == 0) {
-			cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket");
-			errno = ETIMEDOUT;
-			rc = -1;
-			goto free_outer_rsp;
-		} else if (errno != EINTR) {
-			errno_save = errno;
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Failed polling on MCTP socket");
-			errno = errno_save;
-			rc = -1;
-			goto free_outer_rsp;
-		}
-	}
-
-	len = recvfrom(mctp->fmapi_sd, outer_rsp, outer_rsp_sz, 0,
-		       (struct sockaddr *)&addrrx, &addrlen);
+	len = mctp_recv_rsp(ep, mctp->fmapi_sd, outer_req, outer_rsp,
+			    outer_rsp_sz);
 	if (len < 0) {
-		errno_save = errno;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to receive on MCTP socket: %m\n");
-		errno = errno_save;
 		rc = -1;
 		goto free_outer_rsp;
 	}

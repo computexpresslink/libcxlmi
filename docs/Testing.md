@@ -986,8 +986,9 @@ The MCTP transport itself is covered by `tests/mctp-loopback-tests.c`, over the
 kernel's real `AF_MCTP` sockets. The test moves into a network namespace of its
 own, gives the loopback device an MCTP address, and runs a small CXL responder
 in a child process, which answers a few commands on the CCI and FM-API message
-types and can be told to misbehave: not reply, or reply with the wrong tag,
-command, category or length. It needs a kernel with `CONFIG_MCTP` and root:
+types and can be told to misbehave: not reply, reply too late, or reply with
+the wrong tag, command, category or length. It needs a kernel with
+`CONFIG_MCTP` and root:
 
 ```bash
 sudo ./build/tests/mctp-loopback-tests
@@ -1007,8 +1008,9 @@ of a local socket pair. The component answers 5300h by answering the message
 inside it, checks the Command Size of each level, and records the Target Type
 and ID it was sent. A test sets how it replies: the return code of the
 tunnelled command or of a 5300h at any level, a wrong tag or Response
-Length, a short reply, or a failing ioctl or send. A case that runs over
-both transports must give the same result on each.
+Length, a short reply, a reply held back until the next command, replies to
+other requests that keep coming, or a failing ioctl or send. A case that runs
+over both transports must give the same result on each.
 
 ## Usage
 

@@ -144,6 +144,10 @@ unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep);
  * cxlmi_endpoint_set_timeout - set a timeout for CXL responses
  * @ep: endpoint object
  * @timeout_ms: Timeout for responses, given in milliseconds
+ *
+ * Over MCTP, a command waits at most this long from when it is sent. A reply
+ * that comes after its command timed out is skipped by a later command, as
+ * a reply to another request: it does not count as that command's reply.
  */
 int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 			       unsigned int timeout_ms);
