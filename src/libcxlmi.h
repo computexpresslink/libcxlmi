@@ -858,6 +858,21 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req *in,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp *ret);
+/**
+ * cxlmi_cmd_fmapi_send_ld_cxlio_mem_request() - Send LD CXL.io Memory
+ * Request (5302h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the request, followed by min(@in->transaction_len, 4 KB) bytes of
+ *	Transaction Data (sent for a read too)
+ * @ret: Return Size, and for a read the Return Data: it must have room for
+ *	min(@in->transaction_len, 4 KB) bytes of return_data. For a write
+ *	(Bit[23] of the field at 01h set), Return Data is not valid and is
+ *	not copied.
+ *
+ * Return: the CXL return code, or -1 with errno set; EPROTO if a read's
+ * Return Size is more than the reply carries or than was asked for.
+ */
 int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *in,

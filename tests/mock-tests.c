@@ -9036,6 +9036,100 @@ static int test_payload_send_ld_cxlio_mem_request_layout(void)
 	return 0;
 }
 
+/* The Return Data of a read is copied, as many bytes as Return Size says. */
+static int test_payload_send_ld_cxlio_mem_request_read(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4 + 16] = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
+	uint8_t reply[8] = {0};
+	int rc;
+
+	/* a read still carries Transaction Length bytes of (unused) data */
+	req->transaction_len = 4;
+	write_le16(reply, 4);
+	memcpy(&reply[4], "\xde\xad\xbe\xef", 4);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret->return_size, 4, "return_size mismatch");
+	ASSERT_TRUE(!memcmp(ret->return_data, "\xde\xad\xbe\xef", 4),
+		    "return data mismatch");
+	return 0;
+}
+
+/*
+ * A read reply whose Return Size is more than the reply carries, or more
+ * than was asked for, is refused: nothing past the caller's room is written.
+ */
+static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4 + 16] = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
+	uint8_t reply[8] = {0};
+	uint8_t *canary = ret->return_data + 4;
+	int rc, i;
+
+	memset(canary, 0x5a, 16);
+	/* a read still carries Transaction Length bytes of (unused) data */
+	req->transaction_len = 4;
+	write_le16(reply, 0x0010);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	errno = 0;
+	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -1, "an oversized Return Size must fail");
+	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	for (i = 0; i < 16; i++)
+		ASSERT_EQ(canary[i], 0x5a, "wrote past the asked-for data");
+	return 0;
+}
+
+/*
+ * A write reply carries no Return Data (CXL r4.0 Table 7-44): Return Size
+ * is the bytes written, and nothing is copied into the caller's buffer.
+ */
+static int test_payload_send_ld_cxlio_mem_request_write(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4 + 16] = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
+	uint8_t reply[8] = {0};
+	uint8_t *canary = ret->return_data;
+	int rc, i;
+
+	memset(canary, 0x5a, 4 + 16);
+	req->field_1[sizeof(req->field_1) - 1] = 0x80;	/* Bit[23]: write */
+	req->transaction_len = 4;
+	write_le16(reply, 4);
+	memset(&reply[4], 0xee, 4);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret->return_size, 4, "return_size mismatch");
+	for (i = 0; i < 4 + 16; i++)
+		ASSERT_EQ(canary[i], 0x5a, "a write must not copy Return Data");
+	return 0;
+}
+
 static int test_payload_media_operations_sanitize(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
@@ -14745,6 +14839,9 @@ int main(void)
 	RUN_TEST(test_payload_media_operations_sanitize_too_many_ranges);
 	RUN_TEST(test_payload_media_operations_sanitize_wrapping_count);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_layout);
+	RUN_TEST(test_payload_send_ld_cxlio_mem_request_read);
+	RUN_TEST(test_payload_send_ld_cxlio_mem_request_bad_return_size);
+	RUN_TEST(test_payload_send_ld_cxlio_mem_request_write);
 	RUN_TEST(test_payload_fmapi_get_phys_port_state);
 	RUN_TEST(test_payload_set_feature);
 	RUN_TEST(test_payload_get_feature);

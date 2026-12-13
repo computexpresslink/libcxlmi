@@ -2934,7 +2934,9 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
-	uint16_t datalen;
+	size_t pl_len;
+	uint16_t datalen, return_size;
+	bool write;
 	int rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
@@ -2967,8 +2969,26 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *)rsp->payload;
-	ret->return_size = le16_to_cpu(rsp_pl->return_size);
-	memcpy(ret->return_data, rsp_pl->return_data, ret->return_size);
+	return_size = le16_to_cpu(rsp_pl->return_size);
+
+	/* Bit[23] of the field at 01h: the Transaction Type, 1 for a write */
+	write = in->field_1[2] & 0x80;
+
+	/* Return Data is read data, and valid only for a read */
+	if (!write) {
+		pl_len = cci_msg_pl_length(rsp);
+		if (pl_len < sizeof(*rsp_pl) ||
+		    return_size > pl_len - sizeof(*rsp_pl) ||
+		    return_size > datalen) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Send LD CXL.io Memory Request: %u bytes returned in a %zu byte reply for %u asked\n",
+				  return_size, pl_len, datalen);
+			errno = EPROTO;
+			return -1;
+		}
+		memcpy(ret->return_data, rsp_pl->return_data, return_size);
+	}
+	ret->return_size = return_size;
 
 	return rc;
 }
