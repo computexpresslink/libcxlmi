@@ -825,10 +825,10 @@ struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp {
 	uint32_t return_data;
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.3.3: Send LD CXL.io Memory Request (Opcode 5302h) */
+/* CXL r4.0 Section 7.6.7.3.3: Send LD CXL.io Memory Request (Opcode 5302h) */
 struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req {
 	uint8_t port_id;
-	uint8_t field_1[0x2];
+	uint8_t field_1[0x3];
 	uint16_t ld_id;
 	uint16_t transaction_len;
 	uint64_t transaction_addr;

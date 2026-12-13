@@ -8992,6 +8992,50 @@ static int test_payload_media_operations_sanitize_wrapping_count(void)
 	return 0;
 }
 
+/*
+ * Send LD CXL.io Memory Request (5302h) puts LD ID at 04h, Transaction
+ * Length at 06h, Transaction Address at 08h and Transaction Data at 10h
+ * (CXL r4.0 Table 7-43): the field at 01h runs to bit 23.
+ */
+static int test_payload_send_ld_cxlio_mem_request_layout(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4] = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
+	uint8_t reply[8] = {0};
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t want[0x14] = {
+		0x11, 0x00, 0xf0, 0x00,		/* port, byte enables, read */
+		0x33, 0x22,			/* LD ID */
+		0x04, 0x00,			/* Transaction Length */
+		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+		0xa1, 0xa2, 0xa3, 0xa4,		/* Transaction Data */
+	};
+	int rc;
+
+	req->port_id = 0x11;
+	req->field_1[1] = 0xf0;
+	req->ld_id = 0x2233;
+	req->transaction_len = 4;
+	req->transaction_addr = 0x0102030405060708ULL;
+	memcpy(req->transaction_data, "\xa1\xa2\xa3\xa4", 4);
+	write_le16(reply, 4);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, sizeof(want), "payload size mismatch");
+	ASSERT_TRUE(!memcmp(payload, want, sizeof(want)), "payload layout mismatch");
+	return 0;
+}
+
 static int test_payload_media_operations_sanitize(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
@@ -9527,16 +9571,16 @@ static int test_payload_fmapi_send_ld_cxlio_mem_request(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	/* Header (15 bytes) + data (8 bytes) */
-	ASSERT_EQ(payload_size, 15 + 8, "payload size mismatch");
+	/* Header (16 bytes, CXL r4.0 Table 7-43) + data (8 bytes) */
+	ASSERT_EQ(payload_size, 16 + 8, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x03, "port_id mismatch");
-	ld_id = le16_to_cpu(*(leint16_t *)&payload[3]);
+	ld_id = le16_to_cpu(*(leint16_t *)&payload[4]);
 	ASSERT_EQ(ld_id, 0x0102, "ld_id mismatch");
-	trans_len = le16_to_cpu(*(leint16_t *)&payload[5]);
+	trans_len = le16_to_cpu(*(leint16_t *)&payload[6]);
 	ASSERT_EQ(trans_len, 8, "transaction_len mismatch");
-	trans_addr = le64_to_cpu(*(leint64_t *)&payload[7]);
+	trans_addr = le64_to_cpu(*(leint64_t *)&payload[8]);
 	ASSERT_EQ(trans_addr, 0x1000, "transaction_addr mismatch");
-	ASSERT_EQ(payload[15], 0x99, "data[0] mismatch");
+	ASSERT_EQ(payload[16], 0x99, "data[0] mismatch");
 
 	return 0;
 }
@@ -14700,6 +14744,7 @@ int main(void)
 	RUN_TEST(test_payload_media_operations_sanitize_max_ranges);
 	RUN_TEST(test_payload_media_operations_sanitize_too_many_ranges);
 	RUN_TEST(test_payload_media_operations_sanitize_wrapping_count);
+	RUN_TEST(test_payload_send_ld_cxlio_mem_request_layout);
 	RUN_TEST(test_payload_fmapi_get_phys_port_state);
 	RUN_TEST(test_payload_set_feature);
 	RUN_TEST(test_payload_get_feature);

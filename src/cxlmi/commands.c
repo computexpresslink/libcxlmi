@@ -2937,6 +2937,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	uint16_t datalen;
 	int rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
+
 	/* 4KB maximum */
 	datalen = min(in->transaction_len, 0x1000);
 
