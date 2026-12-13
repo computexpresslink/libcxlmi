@@ -5465,6 +5465,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 		ret->region_configs[i].region_len = le64_to_cpu(rsp_pl->region_configs[i].region_len);
 		ret->region_configs[i].block_size = le64_to_cpu(rsp_pl->region_configs[i].block_size);
 		ret->region_configs[i].dsmadhandle = le32_to_cpu(rsp_pl->region_configs[i].dsmadhandle);
+		ret->region_configs[i].flags = rsp_pl->region_configs[i].flags;
 	}
 	p = (void *)&rsp_pl->region_configs[i];
 	ret->num_extents_supported = le32_to_cpu(*(uint32_t *)p);

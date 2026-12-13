@@ -9130,6 +9130,32 @@ static int test_payload_send_ld_cxlio_mem_request_write(void)
 	return 0;
 }
 
+/* Get DC Configuration reports each region's Flags (CXL r4.0 Table 8-347). */
+static int test_payload_memdev_get_dc_config_flags(void)
+{
+	struct cxlmi_cmd_memdev_get_dc_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_dc_config_rsp rsp = {0}, ret;
+	int rc;
+
+	req.region_cnt = 2;
+	rsp.num_regions = 2;
+	rsp.regions_returned = 2;
+	rsp.region_configs[0].flags = 0x01;
+	rsp.region_configs[1].flags = 0x00;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	memset(&ret, 0xff, sizeof(ret));
+	rc = cxlmi_cmd_memdev_get_dc_config(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.region_configs[0].flags, 0x01, "region 0 flags mismatch");
+	ASSERT_EQ(ret.region_configs[1].flags, 0x00, "region 1 flags mismatch");
+	return 0;
+}
+
 static int test_payload_media_operations_sanitize(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
@@ -14842,6 +14868,7 @@ int main(void)
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_read);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_bad_return_size);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_write);
+	RUN_TEST(test_payload_memdev_get_dc_config_flags);
 	RUN_TEST(test_payload_fmapi_get_phys_port_state);
 	RUN_TEST(test_payload_set_feature);
 	RUN_TEST(test_payload_get_feature);
