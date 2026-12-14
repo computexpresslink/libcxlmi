@@ -1332,6 +1332,14 @@ directory each and give the commits that made the change:
 scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 ```
 
+The Lint workflow also checks that every function the installed headers
+declare is defined with `CXLMI_EXPORT`, so none is dropped from the
+library when it is built with hidden visibility:
+
+```bash
+scripts/check-exports.py
+```
+
 ## Doc Checks
 
 CI checks the docs against the code:

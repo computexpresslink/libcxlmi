@@ -1732,7 +1732,7 @@ static DBusMessage *mctpd_get_managed_objects(struct cxlmi_ctx *ctx,
 	return NULL;
 }
 
-int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
+CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 {
 	DBusMessage *resp = NULL;
 	DBusConnection *bus = NULL;
@@ -1801,7 +1801,7 @@ out:
 
 #else /* CONFIG_DBUS */
 
-int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
+CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 {
 	return -1;
 }

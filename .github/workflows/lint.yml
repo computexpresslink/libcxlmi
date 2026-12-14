@@ -25,6 +25,16 @@ jobs:
           shellcheck --version
           shellcheck --severity=warning scripts/*.sh
 
+  exports:
+    name: Exports
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that every public function is marked CXLMI_EXPORT
+        run: scripts/check-exports.py
+
   doc-examples:
     name: Doc examples
     runs-on: ubuntu-24.04
