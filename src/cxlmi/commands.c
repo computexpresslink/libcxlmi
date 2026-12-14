@@ -3765,11 +3765,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
-	struct {
-		struct cxlmi_cci_msg hdr;
-		struct cxlmi_cmd_fmapi_set_dc_region_config_req pl;
-	} __attribute__((packed)) rsp;
-	size_t req_sz;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
 	int rc = 0;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 16);
@@ -3790,8 +3787,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	 * Table 7-69 is the "Request and Response Payload": the reply echoes
 	 * the 16 bytes. Take one without them too, as QEMU sends.
 	 */
-	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp.hdr, sizeof(rsp),
-			  sizeof(rsp.hdr));
+	rsp_sz = sizeof(*rsp) + sizeof(*in);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -1;
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
 
 	return rc;
 }
