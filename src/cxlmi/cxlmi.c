@@ -567,314 +567,349 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 				rsp_msg_sz == rsp_msg_sz_min, rsp_msg_sz_min);
 }
 
-/* CXL r3.1 Section 7.6.7.3.2: Tunnel Management Command (Opcode 5300h) */
-struct cxlmi_cmd_fmapi_tunnel_command_req {
-	uint8_t id; /* Port or LD ID as appropriate */
+/*
+ * Tunneling: CXL r4.0 Tunnel Management Command (5300h, Section 7.6.7.3.1,
+ * Tables 7-39 and 7-40) and Fabric Crawl Out (5701h, Section 7.7.13.2,
+ * Tables 7-115 and 7-116). Each hop of a struct cxlmi_tunnel_info is one
+ * of them, carrying the CCI message of the next hop, or of the command.
+ * Their responses share one header.
+ */
+struct tunnel_5300_req {
+	uint8_t id;		/* Port or LD ID */
 	uint8_t target_type;
 	uint16_t command_size;
-	struct cxlmi_cci_msg message[];
+	uint8_t message[];
 } __attribute__((packed));
 
-struct cxlmi_cmd_fmapi_tunnel_command_rsp {
-	uint16_t length;
-	uint16_t resv;
-	struct cxlmi_cci_msg message[]; /* only one but lets closs over that */
+struct tunnel_5701_req {
+	uint16_t target;
+	uint8_t target_type;
+	uint8_t rsvd;
+	uint16_t command_size;
+	uint8_t message[];
 } __attribute__((packed));
 
-static void extract_rsp_msg_from_tunnel(struct cxlmi_cci_msg *tunnel_msg,
-					struct cxlmi_cci_msg *extracted_msg,
-					size_t extracted_msg_size)
+struct tunnel_rsp {
+	uint16_t length;	/* Response Length */
+	uint16_t rsvd;
+	uint8_t message[];
+} __attribute__((packed));
+
+#define TUNNEL_5300_TARGET_PORT_OR_LD	0x0
+#define TUNNEL_5300_TARGET_LD_POOL_CCI	0x1
+#define TUNNEL_5701_TARGET_PORT		0x0
+#define TUNNEL_5701_TARGET_PID		0x1
+
+/* The largest @id of each hop type, CXL r4.0 Tables 7-39 and 7-115 */
+static long tunnel_hop_max_id(uint8_t type)
 {
-	struct cxlmi_cmd_fmapi_tunnel_command_rsp *rsp =
-		(struct cxlmi_cmd_fmapi_tunnel_command_rsp *)tunnel_msg->payload;
-
-	memcpy(extracted_msg, &rsp->message, extracted_msg_size);
+	switch (type) {
+	case CXLMI_TUNNEL_HOP_PORT:
+	case CXLMI_TUNNEL_HOP_LD:
+	case CXLMI_TUNNEL_HOP_PBR_PORT:
+		return 0xff;	/* a 1-byte Port or LD ID; Bits[7:0] */
+	case CXLMI_TUNNEL_HOP_LD_POOL:
+		return 0;	/* no target ID */
+	case CXLMI_TUNNEL_HOP_PBR_PID:
+		return 0xfff;	/* PBR-ID, Bits[11:0] */
+	default:
+		return -1;
+	}
 }
-
-
-#define TUNNEL_TARGET_TYPE_PORT_OR_LD  0
-#define TUNNEL_TARGET_TYPE_LD_POOL_CCI 1
 
 /*
- * Set the target of one level of tunnel: a port or LD, or for -1 the LD
- * Pool CCI of a Multi-Headed Device.
+ * The number of hops of @ti, or -1 with errno EINVAL if @ti is not a path
+ * the library can send: see struct cxlmi_tunnel_info.
  */
-static void set_tunnel_target(struct cxlmi_cmd_fmapi_tunnel_command_req *t_req,
-			      int port_or_ld)
+static int tunnel_num_hops(const struct cxlmi_tunnel_info *ti)
 {
-	t_req->target_type = port_or_ld == -1 ?
-		TUNNEL_TARGET_TYPE_LD_POOL_CCI : TUNNEL_TARGET_TYPE_PORT_OR_LD;
-	t_req->id = port_or_ld; /* ignored if type=1 */
+	int n = 0, i;
+
+	if (!ti)
+		return 0;
+	while (n < CXLMI_TUNNEL_MAX_HOPS &&
+	       ti->hops[n].type != CXLMI_TUNNEL_HOP_NONE) {
+		const struct cxlmi_tunnel_hop *h = &ti->hops[n];
+		long max = tunnel_hop_max_id(h->type);
+
+		if (max < 0 || h->id > max)
+			goto inval;
+		n++;
+	}
+	for (i = n; i < CXLMI_TUNNEL_MAX_HOPS; i++)
+		if (ti->hops[i].type || ti->hops[i].id)
+			goto inval;
+	return n;
+inval:
+	errno = EINVAL;
+	return -1;
 }
 
-/* The target of a 1 level tunnel, as set_tunnel_target() takes it */
-static int tunnel1_target(struct cxlmi_tunnel_info *ti)
+static bool tunnel_hop_is_crawl_out(const struct cxlmi_tunnel_hop *h)
 {
-	if (ti->mhd)
-		return -1;
-	return ti->ld == -1 ? ti->port : ti->ld;
+	return h->type == CXLMI_TUNNEL_HOP_PBR_PORT ||
+		h->type == CXLMI_TUNNEL_HOP_PBR_PID;
 }
 
-static int build_tunnel_req(struct cxlmi_endpoint *ep, int port_or_ld,
-		    struct cxlmi_cci_msg *payload_in, size_t payload_in_sz,
-		    struct cxlmi_cci_msg **payload_out, size_t *payload_out_sz)
+/* The size of the request header of the command that makes hop @h */
+static size_t tunnel_req_hdr_size(const struct cxlmi_tunnel_hop *h)
 {
-	struct cxlmi_cmd_fmapi_tunnel_command_req *t_req;
+	return tunnel_hop_is_crawl_out(h) ? sizeof(struct tunnel_5701_req) :
+		sizeof(struct tunnel_5300_req);
+}
+
+/*
+ * The CCI messages of a tunneled command, nested in one buffer: msg[0] is
+ * the request of hop 0, the whole buffer; msg[i] the request of hop i,
+ * inside the payload of msg[i - 1]; and msg[n] a copy of the command,
+ * inside msg[n - 1]. size[i] is the size of msg[i].
+ */
+struct tunnel_msgs {
+	int n;
+	struct cxlmi_cci_msg *msg[CXLMI_TUNNEL_MAX_HOPS + 1];
+	size_t size[CXLMI_TUNNEL_MAX_HOPS + 1];
+};
+
+static void tunnel_msgs_free(struct tunnel_msgs *t)
+{
+	free(t->msg[0]);
+	t->msg[0] = NULL;
+}
+
+/*
+ * Wrap @req_msg in the @n (at least 1) hops of @ti. Fails with E2BIG if a
+ * message to carry is larger than the 16-bit Command Size of the hop that
+ * carries it. On failure nothing is left to free; on success, the caller
+ * frees @t with tunnel_msgs_free().
+ */
+static int tunnel_wrap(struct cxlmi_endpoint *ep,
+		       const struct cxlmi_tunnel_info *ti, int n,
+		       struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
+		       struct tunnel_msgs *t)
+{
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct cxlmi_cci_msg *req;
-	size_t t_req_sz = sizeof(*t_req) + payload_in_sz;
-	size_t req_sz = sizeof(*req) + t_req_sz;
-	int tag = 0x10; /* can start anywhere when not tracking */
+	uint8_t *buf;
+	size_t off, sz;
+	int i;
 
-	req = calloc(1, req_sz);
-	if (!req)
+	CXLMI_BUILD_BUG_ON(sizeof(struct tunnel_5300_req) != 0x04);
+	CXLMI_BUILD_BUG_ON(sizeof(struct tunnel_5701_req) != 0x06);
+	CXLMI_BUILD_BUG_ON(sizeof(struct tunnel_rsp) != 0x04);
+
+	*t = (struct tunnel_msgs) { 0 };
+	if (n < 1 || n > CXLMI_TUNNEL_MAX_HOPS) {
+		errno = EINVAL;
 		return -1;
+	}
 
-	*req = (struct cxlmi_cci_msg) {
-		.category = CXL_MCTP_CATEGORY_REQ,
-		.tag = mctp ? mctp->tag++ : tag,
-		.command = TUNNEL_MANAGEMENT_COMMAND,
-		.command_set = MLD_PORT,
-	};
-	cci_msg_set_pl_length(req, t_req_sz);
+	/* the sizes, from the command out */
+	sz = req_msg_sz;
+	t->size[n] = sz;
+	for (i = n - 1; i >= 0; i--) {
+		if (sz > UINT16_MAX) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Tunneled message of %zu bytes is larger than a Command Size\n",
+				  sz);
+			errno = E2BIG;
+			return -1;
+		}
+		sz += sizeof(struct cxlmi_cci_msg) +
+			tunnel_req_hdr_size(&ti->hops[i]);
+		t->size[i] = sz;
+	}
 
-	t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)req->payload;
-	*t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.command_size = cpu_to_le16(payload_in_sz),
-	};
-	set_tunnel_target(t_req, port_or_ld);
-	if (payload_in_sz)
-		memcpy(t_req->message, payload_in, payload_in_sz);
-	*payload_out = req;
-	*payload_out_sz = req_sz;
+	buf = calloc(1, sz);
+	if (!buf)
+		return -1;
+	t->n = n;
 
+	/* the requests, from hop 0 in, each followed by the one it carries */
+	for (i = 0, off = 0; i < n; i++) {
+		const struct cxlmi_tunnel_hop *h = &ti->hops[i];
+		struct cxlmi_cci_msg *req = (struct cxlmi_cci_msg *)(buf + off);
+		size_t pl_sz = t->size[i] - sizeof(*req);
+		uint16_t inner_sz = t->size[i + 1];
+
+		t->msg[i] = req;
+		*req = (struct cxlmi_cci_msg) {
+			.category = CXL_MCTP_CATEGORY_REQ,
+			/* the outermost tag must be unique on the socket */
+			.tag = mctp && !cxlmi_is_mock_endpoint(ep) && !i ?
+				mctp->tag++ : 0x10 + i,
+		};
+		cci_msg_set_pl_length(req, pl_sz);
+
+		if (tunnel_hop_is_crawl_out(h)) {
+			struct tunnel_5701_req *r = (void *)req->payload;
+
+			req->command_set = PBR_SWITCH;
+			req->command = FABRIC_CRAWL_OUT;
+			r->target = cpu_to_le16(h->id);
+			r->target_type =
+				h->type == CXLMI_TUNNEL_HOP_PBR_PID ?
+				TUNNEL_5701_TARGET_PID :
+				TUNNEL_5701_TARGET_PORT;
+			r->command_size = cpu_to_le16(inner_sz);
+		} else {
+			struct tunnel_5300_req *r = (void *)req->payload;
+
+			req->command_set = MLD_PORT;
+			req->command = TUNNEL_MANAGEMENT_COMMAND;
+			r->target_type =
+				h->type == CXLMI_TUNNEL_HOP_LD_POOL ?
+				TUNNEL_5300_TARGET_LD_POOL_CCI :
+				TUNNEL_5300_TARGET_PORT_OR_LD;
+			/* "Valid only when Target Type is 0" */
+			r->id = h->id;
+			r->command_size = cpu_to_le16(inner_sz);
+		}
+		off += t->size[i] - inner_sz;
+	}
+	t->msg[n] = (struct cxlmi_cci_msg *)(buf + off);
+	memcpy(t->msg[n], req_msg, req_msg_sz);
 	return 0;
 }
 
-static int send_mctp_tunnel1(struct cxlmi_endpoint *ep,
-			     struct cxlmi_tunnel_info *ti,
-			     struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
-			     struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
-			     size_t rsp_msg_sz_min)
+/* The size of the reply to t->msg[0] that carries a reply of @rsp_msg_sz */
+static size_t tunnel_rsp_size(const struct tunnel_msgs *t, size_t rsp_msg_sz)
 {
-	struct cxlmi_cmd_fmapi_tunnel_command_req *t_req;
-	struct cxlmi_cmd_fmapi_tunnel_command_rsp *t_rsp;
-	struct cxlmi_cci_msg *t_req_msg, *t_rsp_msg;
+	return t->n * (sizeof(struct cxlmi_cci_msg) +
+		       sizeof(struct tunnel_rsp)) + rsp_msg_sz;
+}
+
+/*
+ * Unwrap a reply to t->msg[0]: @pl, of @pl_len bytes, is its payload, a
+ * tunnel response whose CCI header the caller has checked. At each hop,
+ * Response Length must be the bytes that are left, and the message must
+ * answer the request the hop carried. The command's reply is copied to
+ * @rsp_msg, and the rest of @rsp_msg set to 0.
+ *
+ * Returns 0; a return code from a hop or the command; or -1 with errno
+ * EPROTO for a reply that does not add up.
+ */
+static int tunnel_unwrap(struct cxlmi_endpoint *ep,
+			 const struct tunnel_msgs *t,
+			 uint8_t *pl, size_t pl_len,
+			 struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			 size_t rsp_msg_sz_min)
+{
+	for (int i = 0; i < t->n; i++) {
+		struct tunnel_rsp *t_rsp = (struct tunnel_rsp *)pl;
+		struct cxlmi_cci_msg *inner;
+		size_t len;
+		int rc;
+
+		if (pl_len < sizeof(*t_rsp)) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Tunnel response %d too short: %zu bytes\n",
+				  i, pl_len);
+			errno = EPROTO;
+			return -1;
+		}
+		len = pl_len - sizeof(*t_rsp);
+		if (le16_to_cpu(t_rsp->length) != len) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Tunnel %d length %u not consistent with received length %zu\n",
+				  i, le16_to_cpu(t_rsp->length), len);
+			errno = EPROTO;
+			return -1;
+		}
+		inner = (struct cxlmi_cci_msg *)t_rsp->message;
+
+		if (i < t->n - 1) {
+			rc = sanity_check_mctp_rsp(ep, t->msg[i + 1], inner,
+					len, false,
+					sizeof(*inner) + sizeof(*t_rsp));
+			if (rc)
+				return rc;
+			pl = inner->payload;
+			pl_len = len - sizeof(*inner);
+			continue;
+		}
+
+		/* the command's own reply */
+		rc = sanity_check_mctp_rsp(ep, t->msg[t->n], inner, len,
+					   rsp_msg_sz_min == rsp_msg_sz,
+					   rsp_msg_sz_min);
+		if (rc)
+			return rc;
+		if (len > rsp_msg_sz) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Tunneled response of %zu bytes, more than %zu\n",
+				  len, rsp_msg_sz);
+			errno = EPROTO;
+			return -1;
+		}
+		memcpy(rsp_msg, inner, len);
+		memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
+	}
+	return 0;
+}
+
+/*
+ * Over MCTP, every hop's command is an FM-API one (5300h or 5701h): the
+ * request of the first hop goes on the FM-API socket, whatever it carries.
+ */
+static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
+			    const struct cxlmi_tunnel_info *ti, int n,
+			    struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
+			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			    size_t rsp_msg_sz_min)
+{
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	size_t t_req_msg_sz, t_rsp_msg_sz, len_max, len_min;
-	int rc;
+	struct cxlmi_cci_msg *t_rsp_msg = NULL;
+	struct tunnel_msgs t;
+	size_t t_rsp_msg_sz;
 	ssize_t len;
+	int rc;
 
-	cxlmi_msg(ep->ctx, LOG_DEBUG, "1 Level tunnel of opcode %02x%02x\n",
-		  req_msg->command_set, req_msg->command);
+	cxlmi_msg(ep->ctx, LOG_DEBUG, "%d level tunnel of opcode %02x%02x\n",
+		  n, req_msg->command_set, req_msg->command);
 
-	rc = build_tunnel_req(ep, tunnel1_target(ti),
-			      req_msg, req_msg_sz, &t_req_msg, &t_req_msg_sz);
+	rc = tunnel_wrap(ep, ti, n, req_msg, req_msg_sz, &t);
 	if (rc)
-		return rc;
+		goto out;
 
-	/* Outer CCI message + tunnel header + inner message */
-	t_rsp_msg_sz = sizeof(*t_rsp_msg) + sizeof(*t_rsp) + rsp_msg_sz;
-	/* These length will be update as tunnel unwound */
-	len_min = sizeof(*t_rsp_msg) + sizeof(*t_rsp) + rsp_msg_sz_min;
-	len_max = sizeof(*t_rsp_msg) + sizeof(*t_rsp) + rsp_msg_sz;
+	t_rsp_msg_sz = tunnel_rsp_size(&t, rsp_msg_sz);
 	t_rsp_msg = calloc(1, t_rsp_msg_sz);
 	if (!t_rsp_msg) {
 		rc = -1;
-		goto free_req;
+		goto out;
 	}
 
-	len = sendto(mctp->fmapi_sd, t_req_msg, t_req_msg_sz, 0,
+	len = sendto(mctp->fmapi_sd, t.msg[0], t.size[0], 0,
 		     (struct sockaddr *)&mctp->fmapi_addr,
 		     sizeof(mctp->fmapi_addr));
-	if (len != t_req_msg_sz) {
+	if (len != (ssize_t)t.size[0]) {
 		if (len >= 0)	/* sent in part: no errno from sendto() */
 			errno = EIO;
 		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request\n");
 		rc = -1;
-		goto free_rsp;
+		goto out;
 	}
 
-	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t_req_msg, t_rsp_msg,
+	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t.msg[0], t_rsp_msg,
 			    t_rsp_msg_sz);
 	if (len < 0) {
 		rc = -1;
-		goto free_rsp;
+		goto out;
 	}
 
 	/*
-	 * For the outer tunnel response, don't use fixed-length check.
-	 * The inner response length varies depending on whether the tunneled
-	 * command succeeded or failed (error responses have no payload).
-	 * Only check minimum length for the outer CCI + tunnel header.
+	 * The first hop's reply: its length depends on what it carries, e.g.
+	 * a failed command has no payload. Only its header must be there.
 	 */
-	rc = sanity_check_mctp_rsp(ep, t_req_msg, t_rsp_msg, len,
-				   false, sizeof(*t_rsp_msg) + sizeof(*t_rsp));
+	rc = sanity_check_mctp_rsp(ep, t.msg[0], t_rsp_msg, len, false,
+				   sizeof(*t_rsp_msg) + sizeof(struct tunnel_rsp));
 	if (rc)
-		goto free_rsp;
+		goto out;
 
-	/* Update lengths to unwind the outer tunnel */
-	len -= sizeof(*t_rsp_msg) + sizeof(*t_rsp);
-	len_max -= sizeof(*t_rsp_msg) + sizeof(*t_rsp);
-	len_min -= sizeof(*t_rsp_msg) + sizeof(*t_rsp);
-
-	/* Unwind one level of tunnel */
-	t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)t_req_msg->payload;
-	t_rsp = (struct cxlmi_cmd_fmapi_tunnel_command_rsp *)t_rsp_msg->payload;
-
-	if (le16_to_cpu(t_rsp->length) != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length is not consistent with received length\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_rsp;
-	}
-
-	/* Need to exclude the tunneled command header from sizes as used for PL check */
-	rc = sanity_check_mctp_rsp(ep, t_req->message, t_rsp->message, len,
-			      len_min == len_max, len_min);
-	if (rc)
-		goto free_rsp;
-
-	extract_rsp_msg_from_tunnel(t_rsp_msg, rsp_msg, rsp_msg_sz);
-
-free_rsp:
+	rc = tunnel_unwrap(ep, &t, t_rsp_msg->payload,
+			   len - sizeof(*t_rsp_msg), rsp_msg, rsp_msg_sz,
+			   rsp_msg_sz_min);
+out:
 	free(t_rsp_msg);
-free_req:
-	free(t_req_msg);
-	return rc;
-}
-
-static int send_mctp_tunnel2(struct cxlmi_endpoint *ep,
-			     struct cxlmi_tunnel_info *ti,
-			     struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
-			     struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
-			     size_t rsp_msg_sz_min)
-{
-	struct cxlmi_cci_msg *inner_req, *outer_req, *inner_rsp, *outer_rsp;
-	size_t inner_req_sz, outer_req_sz, outer_rsp_sz, len_min, len_max;
-	struct cxlmi_cmd_fmapi_tunnel_command_req *inner_t_req, *outer_t_req;
-	struct cxlmi_cmd_fmapi_tunnel_command_rsp *inner_t_rsp, *outer_t_rsp;
-	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	int rc;
-	ssize_t len;
-
-	cxlmi_msg(ep->ctx, LOG_DEBUG, "2 Level tunnel of opcode %02x%02x\n",
-		  req_msg->command_set, req_msg->command);
-
-	rc = build_tunnel_req(ep, ti->ld, req_msg, req_msg_sz,
-			      &inner_req, &inner_req_sz);
-	if (rc)
-		return rc;
-
-	rc = build_tunnel_req(ep, ti->port, inner_req, inner_req_sz,
-			      &outer_req, &outer_req_sz);
-	if (rc)
-		goto free_inner_req;
-
-	/*
-	 * Outer tunnel message + outer tunnel header +
-	 * inner tunnel message + inner tunnel header +
-	 * inner message
-	 */
-	outer_rsp_sz = sizeof(*outer_rsp) + sizeof(*outer_t_rsp) +
-		sizeof(*inner_rsp) + sizeof(*inner_t_rsp) + rsp_msg_sz;
-	len_min = sizeof(*outer_rsp) + sizeof(*outer_t_rsp) +
-		sizeof(*inner_rsp) + sizeof(*inner_t_rsp) + rsp_msg_sz_min;
-	len_max = outer_rsp_sz;
-	outer_rsp = calloc(1, outer_rsp_sz);
-	if (!outer_rsp) {
-		rc = -1;
-		goto free_outer_req;
-	}
-
-	len = sendto(mctp->fmapi_sd, outer_req, outer_req_sz, 0,
-		     (struct sockaddr *)&mctp->fmapi_addr,
-		     sizeof(mctp->fmapi_addr));
-	if (len != outer_req_sz) {
-		if (len >= 0)	/* sent in part: no errno from sendto() */
-			errno = EIO;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request\n");
-		rc = -1;
-		goto free_outer_rsp;
-	}
-
-	len = mctp_recv_rsp(ep, mctp->fmapi_sd, outer_req, outer_rsp,
-			    outer_rsp_sz);
-	if (len < 0) {
-		rc = -1;
-		goto free_outer_rsp;
-	}
-
-	/*
-	 * For the outer tunnel response, don't use fixed-length check.
-	 * The inner response length varies depending on whether the tunneled
-	 * command succeeded or failed (error responses have no payload).
-	 */
-	rc = sanity_check_mctp_rsp(ep, outer_req, outer_rsp, len,
-				   false, sizeof(*outer_rsp) + sizeof(*outer_t_rsp));
-	if (rc)
-		goto free_outer_rsp;
-
-	len -= sizeof(*outer_rsp) + sizeof(*outer_t_rsp);
-	len_min -= sizeof(*outer_rsp) + sizeof(*outer_t_rsp);
-	len_max -= sizeof(*outer_rsp) + sizeof(*outer_t_rsp);
-
-	outer_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)outer_req->payload;
-	outer_t_rsp = (struct cxlmi_cmd_fmapi_tunnel_command_rsp *)outer_rsp->payload;
-
-	if (le16_to_cpu(outer_t_rsp->length) != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length not consistent with received length\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_outer_rsp;
-	}
-
-	/*
-	 * For the inner (first-level) tunnel, also don't use fixed-length check.
-	 * The innermost response length varies based on command success/failure.
-	 */
-	rc = sanity_check_mctp_rsp(ep, outer_t_req->message,
-				   outer_t_rsp->message, len,
-				   false, sizeof(*inner_rsp) + sizeof(*inner_t_rsp));
-	if (rc)
-		goto free_outer_rsp;
-
-	/*
-	 * TODO: Consider doing the extra copies so that
-	 * extract_rsp_msg_from_tunnel() could be used
-	 */
-	inner_rsp = outer_t_rsp->message;
-	inner_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)inner_req->payload;
-	inner_t_rsp = (struct cxlmi_cmd_fmapi_tunnel_command_rsp *)inner_rsp->payload;
-
-	len -= sizeof(*inner_rsp) + sizeof(*inner_t_rsp);
-	len_min -= sizeof(*inner_rsp) + sizeof(*inner_t_rsp);
-	len_max -= sizeof(*inner_rsp) + sizeof(*inner_t_rsp);
-
-	if (le16_to_cpu(inner_t_rsp->length) != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length not consistent with received length\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_outer_rsp;
-	}
-	rc = sanity_check_mctp_rsp(ep, inner_t_req->message,
-				   inner_t_rsp->message, len,
-				   len_min == len_max, len_min);
-	if (rc)
-		goto free_outer_rsp;
-
-	extract_rsp_msg_from_tunnel(inner_rsp, rsp_msg, rsp_msg_sz);
-
- free_outer_rsp:
-	free(outer_rsp);
- free_outer_req:
-	free(outer_req);
- free_inner_req:
-	free(inner_req);
-
+	tunnel_msgs_free(&t);
 	return rc;
 }
 
@@ -927,292 +962,68 @@ err:
 	return -1;
 }
 
-static int
-send_ioctl_tunnel1(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
-		   struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
-		   struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
-		   size_t rsp_msg_sz_min)
+/*
+ * Over the mailbox ioctl, the kernel sends the first hop's command (5300h
+ * or 5701h) as a raw command, in a CCI message of its own: hand it the
+ * payload of t.msg[0], and unwrap the payload it returns.
+ */
+static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
+			     const struct cxlmi_tunnel_info *ti, int n,
+			     struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
+			     struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			     size_t rsp_msg_sz_min)
 {
-	struct cxlmi_cmd_fmapi_tunnel_command_req *t_req;
-	struct cxlmi_cmd_fmapi_tunnel_command_rsp *t_rsp;
-	size_t t_req_sz, t_rsp_sz, len_min, len_max;
 	struct cxl_send_command cmd;
-	uint16_t tunnel_len;
-	int rc, len;
+	struct tunnel_msgs t;
+	uint8_t *t_rsp = NULL;
+	size_t t_rsp_sz;
+	int rc;
 
 	cxlmi_msg(ep->ctx, LOG_DEBUG,
-		  "Tunneling over switch CCI mailbox by IOCTL\n");
+		  "%d level tunnel of opcode %02x%02x by IOCTL\n",
+		  n, req_msg->command_set, req_msg->command);
 
-	/*
-	 * Step 1. Wrap the CCI message in a tunnel command
-	 * that we will send via ioctl.
-	 */
-	t_req_sz = sizeof(*t_req) + req_msg_sz;
-	t_req = calloc(1, t_req_sz);
-	if (!t_req)
-		return -1;
+	rc = tunnel_wrap(ep, ti, n, req_msg, req_msg_sz, &t);
+	if (rc)
+		goto out;
 
-	*t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.command_size = cpu_to_le16(req_msg_sz),
-	};
-	set_tunnel_target(t_req, tunnel1_target(ti));
-	memcpy(t_req->message, req_msg, req_msg_sz);
-	/* These will be updated to reflect current parsing state */
-	len_min = sizeof(*t_req) + rsp_msg_sz_min;
-	len_max = sizeof(*t_req) + rsp_msg_sz;
-
-	t_rsp_sz = sizeof(*t_rsp) + rsp_msg_sz;
-	t_rsp = calloc(t_rsp_sz, 1);
+	t_rsp_sz = tunnel_rsp_size(&t, rsp_msg_sz) - sizeof(struct cxlmi_cci_msg);
+	t_rsp = calloc(1, t_rsp_sz);
 	if (!t_rsp) {
 		rc = -1;
-		goto free_tunnel_req;
+		goto out;
 	}
 
 	cmd = (struct cxl_send_command) {
 		.id = CXL_MEM_COMMAND_ID_RAW,
-		.raw.opcode = 0 | (0x53 << 8),
-		.in.payload = (__u64)(uintptr_t)t_req,
-		.in.size = t_req_sz,
+		.raw.opcode = t.msg[0]->command | t.msg[0]->command_set << 8,
+		.in.payload = (__u64)(uintptr_t)t.msg[0]->payload,
+		.in.size = t.size[0] - sizeof(*t.msg[0]),
 		.out.payload = (__u64)(uintptr_t)t_rsp,
 		.out.size = t_rsp_sz,
 	};
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
-	if (rc < 0)
-		goto free_tunnel_rsp;
+	if (rc < 0) {
+		int errno_save = errno;
+
+		cxlmi_msg(ep->ctx, LOG_ERR, "ioctl failed %d\n", rc);
+		errno = errno_save;
+		goto out;
+	}
 
 	if (cmd.retval) {
 		if (cmd.retval != CXLMI_RET_BACKGROUND)
 			cxlmi_msg(ep->ctx, LOG_ERR, "bad return value %d\n",
 				  cmd.retval);
 		rc = cmd.retval;
-		goto free_tunnel_rsp;
-	}
-	len = cmd.out.size;
-
-	/*
-	 * Only the tunnel header and the tunnelled CCI message header are
-	 * sure to be there: a failed command may have no payload, or a short
-	 * one. Its Return Code is checked before its length, below.
-	 */
-	if (len < (int)(sizeof(*t_rsp) + sizeof(*rsp_msg))) {
-		cxlmi_msg(ep->ctx, LOG_ERR, "IOCTL output too small %d < %zu\n",
-			  len, sizeof(*t_rsp) + sizeof(*rsp_msg));
-		errno = EPROTO;
-		rc = -1;
-		goto free_tunnel_rsp;
+		goto out;
 	}
 
-	len -= sizeof(*t_rsp);
-	len_min -= sizeof(*t_rsp);
-	len_max -= sizeof(*t_rsp);
-
-	tunnel_len = le16_to_cpu(t_rsp->length);
-	if (tunnel_len != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length not consistent with ioctl data returned\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
-	rc = sanity_check_mctp_rsp(ep, t_req->message, t_rsp->message, len,
-			      len_max == len_min, len_min);
-	if (rc) {
-		/*
-		 * For a return code, sanity_check_mctp_rsp() has logged it,
-		 * unless it is Background Command Started: not an error.
-		 */
-		if (rc < 0)
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Inner tunnel response failed\n");
-		goto free_tunnel_rsp;
-	}
-
-	memcpy(rsp_msg, t_rsp->message, rsp_msg_sz);
-
- free_tunnel_rsp:
+	rc = tunnel_unwrap(ep, &t, t_rsp, cmd.out.size, rsp_msg, rsp_msg_sz,
+			   rsp_msg_sz_min);
+out:
 	free(t_rsp);
- free_tunnel_req:
-	free(t_req);
-	return rc;
-}
-
-
-/*
- * 2 level tunnel - so there are two tunnel_command_req, tunnel_comamnd_rsp
- * buried in an ioctl message
- */
-static int
-send_ioctl_tunnel2(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
-		   struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
-		   struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
-		   size_t rsp_msg_sz_min)
-{
-	struct cxlmi_cci_msg *inner_req, *inner_rsp;
-	size_t inner_req_sz;
-	struct cxlmi_cmd_fmapi_tunnel_command_req *outer_t_req, *inner_t_req;
-	struct cxlmi_cmd_fmapi_tunnel_command_rsp *outer_t_rsp, *inner_t_rsp;
-	size_t outer_t_req_sz, outer_t_rsp_sz, len_min, len_max;
-	struct cxl_send_command cmd;
-	uint16_t outer_tunnel_len;
-	int rc, len;
-
-	cxlmi_msg(ep->ctx, LOG_DEBUG,
-		  "Tunneling 2 levels over switch CCI mailbox by IOCTL\n");
-
-	/*
-	 * Step 1. Wrap to be the tunneled CCI message including payload in a
-	 * CCI message that is a Tunneled request.
-	 *      12             4            req_msg_sz
-	 * | CCIMessage | TunnelHdr | req_msg (CCIMessage +PL) |
-	 */
-	rc = build_tunnel_req(ep, ti->ld, req_msg, req_msg_sz, &inner_req,
-			      &inner_req_sz);
-	if (rc)
-		return rc;
-
-	/*
-	 * Step 2. Wrap the now already inner wrapped CCI message in
-	 * tunnel command that we will send via ioctl.
-	 * |      4        12 + 4 + req_msg_sz
-	 * | Tunnel Hdr | Inner Req as above   |
-	 */
-	outer_t_req_sz = sizeof(*outer_t_req) + inner_req_sz;
-	outer_t_req = calloc(1, outer_t_req_sz);
-	if (!outer_t_req) {
-		rc = -1;
-		goto free_inner_req;
-	}
-	*outer_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req) {
-		.command_size = cpu_to_le16(inner_req_sz),
-	};
-	set_tunnel_target(outer_t_req, ti->port);
-	memcpy(outer_t_req->message, inner_req, inner_req_sz);
-
-	/*
-	 * Allocate the whole response in one go
-	 *       4           12           4             resp_msg_sz
-	 * | TunnelHdr | CCIMessage | TunnelHdr | rsp_msg (CCIMessage + PL) |
-	 */
-	outer_t_rsp_sz = sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message) +
-		sizeof(*inner_t_rsp) + rsp_msg_sz;
-	/*
-	 * Also compute the max/min good response size - this will be updated as
-	 * the tunnelling is unwound.
-	 */
-	len_min = sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message) +
-		sizeof(*inner_t_rsp) + rsp_msg_sz_min;
-	len_max = outer_t_rsp_sz;
-
-	outer_t_rsp = calloc(outer_t_rsp_sz, 1);
-	if (!outer_t_rsp) {
-		rc = -1;
-		goto free_tunnel_req;
-	}
-
-	cmd = (struct cxl_send_command) {
-		.id = CXL_MEM_COMMAND_ID_RAW,
-		.raw.opcode = 0 | (0x53 << 8),
-		.in.payload = (__u64)(uintptr_t)outer_t_req,
-		.in.size = outer_t_req_sz,
-		.out.payload = (__u64)(uintptr_t)outer_t_rsp,
-		.out.size = outer_t_rsp_sz,
-	};
-	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
-	if (rc < 0)
-		goto free_tunnel_rsp;
-
-	if (cmd.retval) {
-		if (cmd.retval != CXLMI_RET_BACKGROUND)
-			cxlmi_msg(ep->ctx, LOG_ERR, "Bad return value %d\n",
-				  cmd.retval);
-		rc = cmd.retval;
-		goto free_tunnel_rsp;
-	}
-	len = cmd.out.size;
-
-	/*
-	 * Check overall message size: only the outer tunnel header and the
-	 * header of the inner 5300h's reply are sure to be there. As over
-	 * MCTP, each level's Return Code is checked before its length.
-	 */
-	if (len < (int)(sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message))) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		       "IOCTL output too small %d < %zu\n", len,
-		       sizeof(*outer_t_rsp) + sizeof(*outer_t_rsp->message));
-		errno = EPROTO;
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
-
-	/* Check the length in the tunnel header */
-	len -= sizeof(*outer_t_rsp);
-	len_min -= sizeof(*outer_t_rsp);
-	len_max -= sizeof(*outer_t_rsp);
-
-	outer_tunnel_len = le16_to_cpu(outer_t_rsp->length);
-	if (outer_tunnel_len != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length not consistent with ioctl data returned\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
-
-	/*
-	 * Check the outer tunnel: the inner 5300h's reply, which carries its
-	 * own tunnel header unless it failed.
-	 */
-	rc = sanity_check_mctp_rsp(ep, outer_t_req->message, outer_t_rsp->message, len,
-			      false, sizeof(*inner_t_rsp->message) +
-			      sizeof(*inner_t_rsp));
-	if (rc) {
-		/*
-		 * For a return code, sanity_check_mctp_rsp() has logged it,
-		 * unless it is Background Command Started. The 5300h does not
-		 * list that code (CXL r4.0 7.6.7.3.1); if one reports it
-		 * anyway, it is returned unlogged, as from any other level.
-		 */
-		if (rc < 0)
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Outer tunnel response failed\n");
-		goto free_tunnel_rsp;
-	}
-
-	len -= sizeof(*inner_t_rsp) + sizeof(*inner_t_rsp->message);
-	len_min -= sizeof(*inner_t_rsp) + sizeof(*inner_t_rsp->message);
-	len_max -= sizeof(*inner_t_rsp) + sizeof(*inner_t_rsp->message);
-
-	inner_t_req = (struct cxlmi_cmd_fmapi_tunnel_command_req *)inner_req->payload;
-	inner_rsp = outer_t_rsp->message;
-	inner_t_rsp = (struct cxlmi_cmd_fmapi_tunnel_command_rsp *)inner_rsp->payload;
-	if (le16_to_cpu(inner_t_rsp->length) != len) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-		  "Tunnel length not consistent with ioctl data returned\n");
-		errno = EPROTO;
-		rc = -1;
-		goto free_tunnel_rsp;
-	}
-	rc = sanity_check_mctp_rsp(ep, inner_t_req->message, inner_t_rsp->message, len,
-			      len_max == len_min, len_min);
-	if (rc) {
-		/*
-		 * For a return code, sanity_check_mctp_rsp() has logged it,
-		 * unless it is Background Command Started: not an error.
-		 */
-		if (rc < 0)
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Inner tunnel response failed\n");
-		goto free_tunnel_rsp;
-	}
-	extract_rsp_msg_from_tunnel(inner_rsp, rsp_msg, rsp_msg_sz);
- free_tunnel_rsp:
-	free(outer_t_rsp);
-
- free_tunnel_req:
-	free(outer_t_req);
-
- free_inner_req:
-	free(inner_req);
+	tunnel_msgs_free(&t);
 	return rc;
 }
 
@@ -1245,7 +1056,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		 struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 		 size_t rsp_msg_sz_min)
 {
-	int rc = -1;
+	int rc = -1, hops;
 	bool fmapi_cmd = cxlmi_cmd_is_fmapi(req_msg->command_set);
 
 	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep)) {
@@ -1253,20 +1064,17 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		return -1;
 	}
 
-	/* ensure valid tunnel info before anything else */
-	if (ti) {
-		if (ti->level < 0 || ti->level > 2) {
-			errno = EINVAL;
-			return -1;
-		}
-	}
+	/* ensure a valid tunnel path before anything else */
+	hops = tunnel_num_hops(ti);
+	if (hops < 0)
+		return -1;
 
 	/*
-	 * Over MCTP every level of tunnel is a Tunnel Management Command
-	 * (5300h), sent on the FM-API socket whatever it carries.
+	 * Over MCTP every hop of a tunnel is an FM-API command (5300h or
+	 * 5701h), sent on the FM-API socket whatever it carries.
 	 */
-	if (ti && ti->level > 0 && ep->transport_data &&
-	    !cxlmi_is_mock_endpoint(ep) && !cxlmi_endpoint_has_fmapi(ep)) {
+	if (hops && ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
+	    !cxlmi_endpoint_has_fmapi(ep)) {
 		errno = EOPNOTSUPP;
 		return -1;
 	}
@@ -1278,25 +1086,19 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		rc = send_mock_cmd(ep, ti, req_msg, req_msg_sz,
 				   rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
 	} else if (ep->transport_data) {
-		if (!ti || ti->level == 0)
+		if (!hops)
 			rc = send_mctp_direct(ep, fmapi_cmd, req_msg, req_msg_sz,
 				      rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
-		else if (ti->level == 1)
-			rc = send_mctp_tunnel1(ep, ti, req_msg, req_msg_sz,
-				       rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
-		else if (ti->level == 2)
-			rc = send_mctp_tunnel2(ep, ti, req_msg, req_msg_sz,
-				       rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
+		else
+			rc = send_mctp_tunnel(ep, ti, hops, req_msg, req_msg_sz,
+				      rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
 	} else {
-		if (!ti || ti->level == 0)
+		if (!hops)
 			rc = send_ioctl_direct(ep, req_msg, req_msg_sz,
 				       rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
-		else if (ti->level == 1)
-			rc = send_ioctl_tunnel1(ep, ti, req_msg, req_msg_sz,
+		else
+			rc = send_ioctl_tunnel(ep, ti, hops, req_msg, req_msg_sz,
 				       rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
-		else if (ti->level == 2)
-			rc = send_ioctl_tunnel2(ep, ti, req_msg, req_msg_sz,
-					rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
 	}
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))

@@ -2903,6 +2903,16 @@ static int test_mock_timeout(void)
 	return 0;
 }
 
+/* The number of hops of @ti, up to the first of type 0 */
+static int nr_hops(const struct cxlmi_tunnel_info *ti)
+{
+	int n = 0;
+
+	while (n < CXLMI_TUNNEL_MAX_HOPS && ti->hops[n].type)
+		n++;
+	return n;
+}
+
 /* The tunnel a command was sent through is recorded with it */
 static int test_mock_last_tunnel(void)
 {
@@ -2915,52 +2925,126 @@ static int test_mock_last_tunnel(void)
 
 	cxlmi_cmd_identify(test_ep, &sw, &id);
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &ti), 0, "get failed");
-	ASSERT_EQ(ti.level, 1, "switch tunnel level");
-	ASSERT_EQ(ti.port, 5, "switch tunnel port");
+	ASSERT_EQ(nr_hops(&ti), 1, "switch tunnel hops");
+	ASSERT_EQ(ti.hops[0].type, CXLMI_TUNNEL_HOP_PORT, "switch hop type");
+	ASSERT_EQ(ti.hops[0].id, 5, "switch tunnel port");
 
 	cxlmi_cmd_identify(test_ep, &sw_ld, &id);
 	cxlmi_mock_get_last_tunnel(test_ep, &ti);
-	ASSERT_EQ(ti.level, 2, "switch and MLD tunnel level");
-	ASSERT_EQ(ti.port, 3, "switch and MLD tunnel port");
-	ASSERT_EQ(ti.ld, 1, "switch and MLD tunnel LD");
+	ASSERT_EQ(nr_hops(&ti), 2, "switch and MLD hops");
+	ASSERT_EQ(ti.hops[0].type, CXLMI_TUNNEL_HOP_PORT, "hop 0 type");
+	ASSERT_EQ(ti.hops[0].id, 3, "switch and MLD tunnel port");
+	ASSERT_EQ(ti.hops[1].type, CXLMI_TUNNEL_HOP_LD, "hop 1 type");
+	ASSERT_EQ(ti.hops[1].id, 1, "switch and MLD tunnel LD");
 
 	cxlmi_cmd_identify(test_ep, CXLMI_NO_TUNNEL, &id);
 	cxlmi_mock_get_last_tunnel(test_ep, &ti);
-	ASSERT_EQ(ti.level, 0, "no tunnel level");
-	ASSERT_EQ(ti.port, -1, "no tunnel port");
+	ASSERT_EQ(nr_hops(&ti), 0, "no tunnel hops");
 
 	teardown();
 	return 0;
 }
 
-/*
- * A tunnel level other than 0, 1 or 2 is refused before the command is
- * sent, on a mock endpoint as on the others.
- */
-static int test_mock_bad_tunnel_level(void)
+/* Send Identify through @ti: 0 if it was sent, else errno, nothing sent */
+static int send_through(struct cxlmi_tunnel_info *ti)
 {
 	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
-	unsigned int sent, returned;
-	int level, rc, err;
+	unsigned int before = 0, sent = 0;
+	int rc, err;
+
+	cxlmi_mock_clear_responses(test_ep);
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	cxlmi_mock_get_stats(test_ep, &before, NULL);
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, ti, &id);
+	err = errno;
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	sent -= before;
+	if (rc == 0)
+		return sent == 1 ? 0 : -100;
+	return rc == -1 && sent == 0 ? err : -101;
+}
+
+/*
+ * A path the library can't send is refused before anything is sent, on a
+ * mock endpoint as on the others: an ID larger than its hop type's field,
+ * an unknown type, or a hop past the end that is not 0.
+ */
+static int test_mock_bad_tunnel_path(void)
+{
+	struct {
+		const char *what;
+		struct cxlmi_tunnel_info ti;
+		int err;
+	} cases[] = {
+		{ "port 255", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 255 }), 0 },
+		{ "port 256", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 256 }), EINVAL },
+		{ "LD 255", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD, 255 }), 0 },
+		{ "LD 256", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD, 256 }), EINVAL },
+		{ "LD Pool", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD_POOL, 0 }), 0 },
+		{ "LD Pool id 1", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD_POOL, 1 }), EINVAL },
+		{ "PBR port 255", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PORT, 255 }), 0 },
+		{ "PBR port 256", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PORT, 256 }), EINVAL },
+		{ "PID FFFh", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0xfff }), 0 },
+		{ "PID 1000h", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0x1000 }), EINVAL },
+		{ "type 6", CXLMI_TUNNEL_INITIALIZER({ 6, 0 }), EINVAL },
+		{ "hop after the end", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_NONE, 0 },
+			{ CXLMI_TUNNEL_HOP_PORT, 1 }), EINVAL },
+		{ "id after the end", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_NONE, 1 }), EINVAL },
+		{ "no hops", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_NONE, 0 }), 0 },
+	};
+	struct cxlmi_tunnel_info full;
+	size_t i;
+	int err;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	for (level = -1; level <= 3; level += 4) {
-		struct cxlmi_tunnel_info ti = {
-			.port = 1, .ld = 1, .level = level,
-		};
-
-		cxlmi_mock_clear_responses(test_ep);
-		cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
-					&rsp, sizeof(rsp));
-		errno = 0;
-		rc = cxlmi_cmd_identify(test_ep, &ti, &id);
-		err = errno;
-		cxlmi_mock_get_stats(test_ep, &sent, &returned);
-		ASSERT_EQ(rc, -1, "a bad tunnel level should fail");
-		ASSERT_EQ(err, EINVAL, "errno");
-		ASSERT_EQ(sent, 0, "nothing should be sent");
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		err = send_through(&cases[i].ti);
+		if (err != cases[i].err) {
+			fprintf(stderr, "\n    %s: got %d, expected %d\n",
+				cases[i].what, err, cases[i].err);
+			teardown();
+			return 1;
+		}
 	}
+	memset(&full, 0, sizeof(full));
+	for (i = 0; i < CXLMI_TUNNEL_MAX_HOPS; i++)
+		full.hops[i] = (struct cxlmi_tunnel_hop) {
+			CXLMI_TUNNEL_HOP_PORT, (uint16_t)i };
+	err = send_through(&full);
+	ASSERT_EQ(err, 0, "a path of CXLMI_TUNNEL_MAX_HOPS hops");
 	teardown();
+	return 0;
+}
+
+/* The DEFINE_CXLMI_TUNNEL_*() helpers build the paths they say */
+static int test_tunnel_macros(void)
+{
+	DEFINE_CXLMI_TUNNEL(sw_ld_want, { CXLMI_TUNNEL_HOP_PORT, 3 },
+			    { CXLMI_TUNNEL_HOP_LD, 1 });
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(sw_ld, 3, 1);
+	DEFINE_CXLMI_TUNNEL_SWITCH(sw, 5);
+	DEFINE_CXLMI_TUNNEL_MLD(ld, 7);
+	DEFINE_CXLMI_TUNNEL_MHD(mhd);
+	int port = 2, id = 0xabc;
+	DEFINE_CXLMI_TUNNEL(pbr, { CXLMI_TUNNEL_HOP_PBR_PID, (uint16_t)id },
+			    { CXLMI_TUNNEL_HOP_PORT, (uint16_t)port });
+
+	ASSERT_TRUE(!memcmp(&sw_ld, &sw_ld_want, sizeof(sw_ld)), "SWITCH_MLD");
+	ASSERT_EQ(nr_hops(&sw_ld), 2, "SWITCH_MLD hops");
+	ASSERT_TRUE(nr_hops(&sw) == 1 && sw.hops[0].type == CXLMI_TUNNEL_HOP_PORT &&
+		    sw.hops[0].id == 5, "SWITCH");
+	ASSERT_TRUE(nr_hops(&ld) == 1 && ld.hops[0].type == CXLMI_TUNNEL_HOP_LD &&
+		    ld.hops[0].id == 7, "MLD");
+	ASSERT_TRUE(nr_hops(&mhd) == 1 &&
+		    mhd.hops[0].type == CXLMI_TUNNEL_HOP_LD_POOL &&
+		    mhd.hops[0].id == 0, "MHD");
+	ASSERT_TRUE(nr_hops(&pbr) == 2 && pbr.hops[0].id == 0xabc &&
+		    pbr.hops[1].id == 2, "from variables");
 	return 0;
 }
 
@@ -14944,7 +15028,8 @@ int main(void)
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy_payload);
 	RUN_TEST(test_mock_last_tunnel);
-	RUN_TEST(test_mock_bad_tunnel_level);
+	RUN_TEST(test_mock_bad_tunnel_path);
+	RUN_TEST(test_tunnel_macros);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_mock_timeout);

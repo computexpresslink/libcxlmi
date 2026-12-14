@@ -91,8 +91,8 @@ int cxlmi_mock_get_last_command(struct cxlmi_endpoint *ep,
  * cxlmi_mock_get_last_tunnel() - Get the tunnel the last command sent to a
  * mock endpoint was sent through.
  * @ep: Mock endpoint object
- * @ti: Output: the tunnel information the command was sent with; its level
- *      is 0, and its port and LD -1, if it was sent through none.
+ * @ti: Output: the tunnel path the command was sent with; zeroed, a path
+ *      of no hops, if it was sent through none.
  *
  * The mock does not wrap a command in Tunnel Management Commands: it
  * answers the inner command. This says where a real endpoint would have

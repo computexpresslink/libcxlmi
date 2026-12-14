@@ -104,16 +104,18 @@ All test programs support two transport mechanisms:
 #### Tunneling Options
 
 All test programs support tunneling options for sending commands through CXL
-switches to downstream devices or to specific Logical Devices (LDs) within
-Multi-Logical Devices (MLDs):
+switches to downstream devices, to specific Logical Devices (LDs) within
+Multi-Logical Devices (MLDs), and across a PBR fabric. Each option adds one
+hop to the path, in this order: `-P`, `-p`, `-m`, `-l`.
 
-| Option | Description | Tunnel Type |
+| Option | Description | Tunnel Path |
 |--------|-------------|-------------|
 | (none) | Direct command to target device | No tunneling |
-| `-p <port>` | Tunnel through switch to FM-owned LD | Level 1 (`DEFINE_CXLMI_TUNNEL_SWITCH`) |
-| `-l <ld>` | Tunnel to specific LD in MLD | Level 1 (`DEFINE_CXLMI_TUNNEL_MLD`) |
-| `-p <port> -l <ld>` | Tunnel through switch to LD in MLD | Level 2 (`DEFINE_CXLMI_TUNNEL_SWITCH_MLD`) |
-| `-m` | Tunnel to MHD LD Pool CCI | Level 1 (`DEFINE_CXLMI_TUNNEL_MHD`) |
+| `-p <port>` | Tunnel through switch to FM-owned LD | `DEFINE_CXLMI_TUNNEL_SWITCH` |
+| `-l <ld>` | Tunnel to specific LD in MLD | `DEFINE_CXLMI_TUNNEL_MLD` |
+| `-p <port> -l <ld>` | Tunnel through switch to LD in MLD | `DEFINE_CXLMI_TUNNEL_SWITCH_MLD` |
+| `-m` | Tunnel to MHD LD Pool CCI | `DEFINE_CXLMI_TUNNEL_MHD` |
+| `-P <pid>` | Fabric Crawl Out to the component with PBR-ID `<pid>` | A `CXLMI_TUNNEL_HOP_PBR_PID` hop first |
 
 **Examples:**
 
@@ -127,16 +129,19 @@ Multi-Logical Devices (MLDs):
 # Tunnel to LD 1 in an MLD
 ./build/tests/cxl-test-memdev mctp:11,9 -l 1
 
-# Two-level tunnel: through switch port 0 to LD 1 in downstream MLD
+# Two-hop tunnel: through switch port 0 to LD 1 in downstream MLD
 ./build/tests/cxl-test-memdev mctp:11,8 -p 0 -l 1
 
 # Tunnel to MHD LD Pool CCI
 ./build/tests/cxl-test-fmapi mctp:11,8 -m
+
+# Fabric Crawl Out to PBR-ID 0x12, then LD 1 of that MLD
+./build/tests/cxl-test-memdev mctp:11,8 -P 0x12 -l 1
 ```
 
 **Notes:**
 - When no tunneling options are specified, commands are sent directly to the target
-- The tunneling level is automatically determined by the combination of options
+- The number of hops is determined by the combination of options
 - FM-API switch commands (like `identify_sw_device`) should typically run without
   tunneling against the switch CCI directly
 - MLD component commands require tunneling to reach the MLD device
@@ -560,7 +565,7 @@ QEMU_BIN=~/qemu/build/qemu-system-x86_64 \
            [via port 0, LD 0] vendor_id: 0x8086
 [PASS] fmapi: mctp:11,8
 
-Tunneling: switch port 0 -> FM-owned LD (level 1)
+Tunneling: switch port 0 -> command
 --- generic: mctp:11,8 ---
   [PASS] identify
   ...
@@ -648,10 +653,10 @@ The MCTP test run exercises:
 **Tunneling Test Coverage:**
 
 The FM-API test program includes built-in tunneling tests that exercise:
-- `tunnel_switch_identify` - Level 1 tunnel through switch to downstream device
-- `tunnel_switch_get_health_info` - Level 1 tunnel through switch to downstream device
-- `tunnel_mld_identify` - Level 1 tunnel to LD in MLD
-- `tunnel_switch_mld_identify` - Level 2 tunnel through switch to LD in MLD
+- `tunnel_switch_identify` - One-hop tunnel through switch to downstream device
+- `tunnel_switch_get_health_info` - One-hop tunnel through switch to downstream device
+- `tunnel_mld_identify` - One-hop tunnel to LD in MLD
+- `tunnel_switch_mld_identify` - Two-hop tunnel through switch to LD in MLD
 
 These tests use auto-detected tunnel targets when available, or can be manually
 configured with `-p` and `-l` options.
@@ -999,17 +1004,19 @@ sudo ./build/tests/mctp-loopback-tests
 Run by `meson test` as a regular user, or on a kernel without MCTP, it is
 skipped.
 
-The send paths of both transports, direct and through one or two levels of
-Tunnel Management Command (5300h), are covered by `tests/tunnel-tests.c`,
+The send paths of both transports, direct and through paths of Tunnel
+Management Command (5300h) and Fabric Crawl Out (5701h) hops of up to
+`CXLMI_TUNNEL_MAX_HOPS`, are covered by `tests/tunnel-tests.c`,
 which `meson test` runs and which needs no device, kernel support or
 privileges. Its `tests/fake-transport.c` defines `open()`, `close()`,
 `ioctl()`, `socket()` and `sendto()` in the test executable, so the library's
 calls reach a fake component: `/dev/cxl/<name>` and `CXL_MEM_SEND_COMMAND`
 behave as the kernel's mailbox ioctl does, and an `AF_MCTP` socket is one end
-of a local socket pair. The component answers 5300h by answering the message
-inside it, checks the Command Size of each level, and records the Target Type
-and ID it was sent. A test sets how it replies: the return code of the
-tunnelled command or of a 5300h at any level, a wrong tag or Response
+of a local socket pair. The component answers 5300h and 5701h by answering
+the message inside it, checks the Command Size and reserved fields of each
+hop, and records the command, Target Type and target it was sent. A test sets
+how it replies: the return code of the tunnelled command or of any hop, a
+wrong tag or Response
 Length, a short reply, a reply held back until the next command, replies to
 other requests that keep coming, the payload of the reply, or a failing ioctl
 or send. A case that runs

@@ -11,14 +11,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* depth 0 is the request the library sends; each 5300h nests one deeper */
-#define FAKE_MAX_DEPTH 4
+/*
+ * depth 0 is the request the library sends; each 5300h or 5701h nests one
+ * deeper
+ */
+#define FAKE_MAX_DEPTH 10
 
-/* one Tunnel Management Command request, as received at some depth */
+/*
+ * one Tunnel Management Command (5300h) or Fabric Crawl Out (5701h)
+ * request, as received at some depth
+ */
 struct fake_hop {
 	int seen;
-	uint8_t id;		/* Port or LD ID */
-	uint8_t target_type;	/* bits[3:0] of byte 1 */
+	uint16_t opcode;	/* 0x5300 or 0x5701 */
+	uint16_t id;		/* Port or LD ID; 5701h: Target */
+	uint8_t target_type;	/* bits[3:0] of its byte */
 	uint16_t command_size;	/* decoded little-endian */
 };
 

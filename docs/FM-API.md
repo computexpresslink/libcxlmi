@@ -409,64 +409,38 @@ int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
 
 ## Tunnel Management Command (5300h)
 
-Tunneling is supported through `struct cxlmi_tunnel_info`, passed as needed by the
-user when sending a command.  When sent to an MLD, the provided command is tunneled
-by the FM-owned LD to the specified LD. This can include an additional layer of
-tunneling for commands issued on LDs in an MLD that is accessible through an
-MLD port  of a CXL Switch. Tunneling targets are: CXL Switches, valid LDs within
-an MLD (single level tunneling), switch MLD ports (double level tunneling). For
-each of these, the below helper macros are provided to create (stack-allocated
-variable) and arm the tunneling information.
+A command is tunneled by passing the path to its target, a
+`struct cxlmi_tunnel_info`, instead of NULL. Each hop of the path is a
+Tunnel Management Command (5300h) or a Fabric Crawl Out (5701h), so the same
+path can cross switch ports, LDs of an MLD, the LD Pool CCI of a
+Multi-Headed Device, and a PBR fabric.
 
 For more information refer to [Issuing CCI Commands](https://github.com/computexpresslink/libcxlmi/tree/main?tab=readme-ov-file#issuing-cci-commands).
 
    ```C
-/**
- * Tunneling Commands to an LD in an MLD.
- *
- * @name: tunnel variable name
- * @ld: Logical Device (LD) id within an MLD
- */
+enum cxlmi_tunnel_hop_type {
+	CXLMI_TUNNEL_HOP_NONE = 0,
+	CXLMI_TUNNEL_HOP_PORT = 1,	/* 5300h, Target Type 0h: switch port */
+	CXLMI_TUNNEL_HOP_LD = 2,	/* 5300h, Target Type 0h: LD of an MLD */
+	CXLMI_TUNNEL_HOP_LD_POOL = 3,	/* 5300h, Target Type 1h: LD Pool CCI */
+	CXLMI_TUNNEL_HOP_PBR_PORT = 4,	/* 5701h, Target Type 0h: PBR switch port */
+	CXLMI_TUNNEL_HOP_PBR_PID = 5,	/* 5701h, Target Type 1h: PBR-ID */
+};
+
+struct cxlmi_tunnel_hop {
+	uint8_t type;
+	uint16_t id;
+};
+
+struct cxlmi_tunnel_info {
+	struct cxlmi_tunnel_hop hops[CXLMI_TUNNEL_MAX_HOPS];
+};
+
+DEFINE_CXLMI_TUNNEL(name, ...)
 DEFINE_CXLMI_TUNNEL_MLD(name, ld)
-
-/**
- * Tunneling Commands to an MLD through a CXL Switch.
- *
- * @name: tunnel variable name
- * @port: switch downstream port number
- */
 DEFINE_CXLMI_TUNNEL_SWITCH(name, port)
-
-/**
- * Tunneling Commands to an LD in an MLD through a CXL Switch.
- *
- * @name: tunnel variable name
- * @port: switch downstream port number (outer tunnel)
- * @ld: Logical Device (LD) id within an MLD (inner tunnel)
- */
 DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)
-
-/**
- * Tunneling Commands to the LD Pool CCI in a Multi-Headed Device.
- *
- * @name: tunnel variable name
- */
 DEFINE_CXLMI_TUNNEL_MHD(name)
-
-/**
- * Inline tunnel specifiers for use directly in function calls.
- *
- * Usage:
- *   cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &rsp);
- *   cxlmi_cmd_memdev_identify(ep, CXLMI_TUNNEL_MLD(ld), &rsp);
- *   cxlmi_cmd_fmapi_get_ld_info(ep, CXLMI_TUNNEL_SWITCH(port), &rsp);
- *   cxlmi_cmd_memdev_identify(ep, CXLMI_TUNNEL_SWITCH_MLD(port, ld), &rsp);
- */
-CXLMI_NO_TUNNEL
-CXLMI_TUNNEL_MLD(ld)
-CXLMI_TUNNEL_SWITCH(port)
-CXLMI_TUNNEL_SWITCH_MLD(port, ld)
-CXLMI_TUNNEL_MHD
    ```
 
 ## Send LD CXL.io Configuration Request (5301h)

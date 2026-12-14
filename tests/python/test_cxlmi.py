@@ -30,56 +30,38 @@ class TestContext(unittest.TestCase):
         cxlmi.cxlmi_free_ctx(ctx)
 
 class TestTunneling(unittest.TestCase):
-    """Test tunneling helper functions"""
+    """Test building tunnel paths"""
+
+    def path(self, *hops):
+        ti = cxlmi.struct_cxlmi_tunnel_info()
+        for n, (t, i) in enumerate(hops):
+            ti.hops[n].type = t
+            ti.hops[n].id = i
+        return ti
 
     def test_tunnel_mld(self):
-        """Test MLD tunnel creation"""
-        # The generated bindings expose the tunnel struct directly.
-        ti = cxlmi.struct_cxlmi_tunnel_info()
-        ti.ld = 5
-        ti.port = -1
-        ti.level = 1
-        ti.mhd = False
-        self.assertEqual(ti.ld, 5)
-        self.assertEqual(ti.port, -1)
-        self.assertEqual(ti.level, 1)
-        self.assertEqual(ti.mhd, False)
-
-    def test_tunnel_switch(self):
-        """Test Switch tunnel creation"""
-        ti = cxlmi.struct_cxlmi_tunnel_info()
-        ti.port = 3
-        ti.ld = -1
-        ti.level = 1
-        ti.mhd = False
-        self.assertEqual(ti.port, 3)
-        self.assertEqual(ti.ld, -1)
-        self.assertEqual(ti.level, 1)
-        self.assertEqual(ti.mhd, False)
+        """An LD of an MLD: one hop"""
+        ti = self.path((cxlmi.CXLMI_TUNNEL_HOP_LD, 5))
+        self.assertEqual(ti.hops[0].type, cxlmi.CXLMI_TUNNEL_HOP_LD)
+        self.assertEqual(ti.hops[0].id, 5)
+        self.assertEqual(ti.hops[1].type, cxlmi.CXLMI_TUNNEL_HOP_NONE)
 
     def test_tunnel_switch_mld(self):
-        """Test Switch+MLD tunnel creation"""
-        ti = cxlmi.struct_cxlmi_tunnel_info()
-        ti.port = 2
-        ti.ld = 4
-        ti.level = 2
-        ti.mhd = False
-        self.assertEqual(ti.port, 2)
-        self.assertEqual(ti.ld, 4)
-        self.assertEqual(ti.level, 2)
-        self.assertEqual(ti.mhd, False)
+        """A switch port, then an LD: two hops"""
+        ti = self.path((cxlmi.CXLMI_TUNNEL_HOP_PORT, 2),
+                       (cxlmi.CXLMI_TUNNEL_HOP_LD, 4))
+        self.assertEqual(ti.hops[0].type, cxlmi.CXLMI_TUNNEL_HOP_PORT)
+        self.assertEqual(ti.hops[0].id, 2)
+        self.assertEqual(ti.hops[1].type, cxlmi.CXLMI_TUNNEL_HOP_LD)
+        self.assertEqual(ti.hops[1].id, 4)
 
-    def test_tunnel_mhd(self):
-        """Test MHD tunnel creation"""
-        ti = cxlmi.struct_cxlmi_tunnel_info()
-        ti.port = -1
-        ti.ld = -1
-        ti.level = 1
-        ti.mhd = True
-        self.assertEqual(ti.port, -1)
-        self.assertEqual(ti.ld, -1)
-        self.assertEqual(ti.level, 1)
-        self.assertEqual(ti.mhd, True)
+    def test_tunnel_pbr(self):
+        """Fabric Crawl Out to a PBR-ID, then the LD Pool CCI of an MHD"""
+        ti = self.path((cxlmi.CXLMI_TUNNEL_HOP_PBR_PID, 0xabc),
+                       (cxlmi.CXLMI_TUNNEL_HOP_LD_POOL, 0))
+        self.assertEqual(ti.hops[0].id, 0xabc)
+        self.assertEqual(ti.hops[1].type, cxlmi.CXLMI_TUNNEL_HOP_LD_POOL)
+        self.assertEqual(len(ti.hops), 8)
 
 class TestEndpointIteration(unittest.TestCase):
     """Test endpoint iteration functionality"""

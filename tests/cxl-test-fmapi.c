@@ -1796,7 +1796,7 @@ out:
  * These tests verify that commands can be properly tunneled:
  * - Through a CXL Switch to downstream devices (DEFINE_CXLMI_TUNNEL_SWITCH)
  * - To an LD within an MLD (DEFINE_CXLMI_TUNNEL_MLD)
- * - Two-level: through switch to an LD in an MLD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD)
+ * - Two hops: through switch to an LD in an MLD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD)
  */
 
 static void test_tunnel_switch_identify(struct cxlmi_endpoint *ep)
@@ -1904,7 +1904,7 @@ static void test_tunnel_switch_mld_identify(struct cxlmi_endpoint *ep)
 
 	rc = cxlmi_cmd_identify(ep, &ti, &rsp);
 	if (is_unsupported(rc)) {
-		TEST_SKIP("tunnel_switch_mld_identify", "two-level tunneling not supported");
+		TEST_SKIP("tunnel_switch_mld_identify", "two-hop tunneling not supported");
 		return;
 	}
 	if (rc) {
@@ -1932,7 +1932,7 @@ static void run_tunnel_tests(struct cxlmi_endpoint *ep)
 	/* Test tunneling to LD within MLD */
 	test_tunnel_mld_identify(ep);
 
-	/* Test two-level tunneling: switch -> MLD -> LD */
+	/* Test two-hop tunneling: switch -> MLD -> LD */
 	test_tunnel_switch_mld_identify(ep);
 }
 

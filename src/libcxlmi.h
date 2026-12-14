@@ -377,41 +377,85 @@ enum cxlmi_cmd_retcode {
 const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code);
 
 /**
- * cxlmi_tunnel_info - Tunneling information associated with a specific command
- * @port: switch downstream port number
- * @ld: Logical Device (LD) id within an MLD
- * @level: tunneling level 1 or 2.
- * @mhd: Multi-Headed Device
+ * enum cxlmi_tunnel_hop_type - How one hop of a tunnel reaches its target
+ * @CXLMI_TUNNEL_HOP_NONE: no hop: the path ends here
+ * @CXLMI_TUNNEL_HOP_PORT: Tunnel Management Command (5300h), Target Type
+ *	0h, to the egress port @id (0-255) of a switch: the FM-owned LD of
+ *	the MLD on that port, or the device there
+ * @CXLMI_TUNNEL_HOP_LD: Tunnel Management Command (5300h), Target Type 0h,
+ *	to LD-ID @id (0-255) of an MLD
+ * @CXLMI_TUNNEL_HOP_LD_POOL: Tunnel Management Command (5300h), Target
+ *	Type 1h, to the LD Pool CCI of a Multi-Headed Device; @id is 0
+ * @CXLMI_TUNNEL_HOP_PBR_PORT: Fabric Crawl Out (5701h), Target Type 0h, out
+ *	port @id (0-255) of a PBR switch, to the component on its far end
+ * @CXLMI_TUNNEL_HOP_PBR_PID: Fabric Crawl Out (5701h), Target Type 1h, to
+ *	the component of a PBR fabric with PID @id (0-FFFh)
  *
- * When sent to an MLD, the provided command is tunneled by the FM-owned LD
- * to the specified LD. When sent to a Switch, the provided command is tunneled
- * to an MLD through a CXL Switch. There can include an additional layer of
- * tunneling for  commands issued on LDs in an MLD that is accessible through
- * an MLD port of a CXL Switch.
- *
- * Possible targets are:
- *   - tunneling to an LD in an MLD
- *   - tunneling to an MLD through a Switch
- *   - tunneling to an LD in an MLD through a Switch
- *   - tunneling to the LD Pool CCI in a MHD
- *
- * At level 1, @mhd set targets the LD Pool CCI, and @port and @ld are not
- * used; otherwise the target is @ld if it is not -1, else @port. At level
- * 2, @port is the outer target and @ld the inner one, and @mhd is not used.
- * At either level, a target of -1 is the LD Pool CCI.
+ * CXL r4.0 Table 7-39 and Table 7-115.
  */
-struct cxlmi_tunnel_info {
-	int port;
-	int ld;
-	int level;
-	bool mhd;
+enum cxlmi_tunnel_hop_type {
+	CXLMI_TUNNEL_HOP_NONE = 0,
+	CXLMI_TUNNEL_HOP_PORT = 1,
+	CXLMI_TUNNEL_HOP_LD = 2,
+	CXLMI_TUNNEL_HOP_LD_POOL = 3,
+	CXLMI_TUNNEL_HOP_PBR_PORT = 4,
+	CXLMI_TUNNEL_HOP_PBR_PID = 5,
 };
 
-#define CXLMI_TUNNEL_INITIALIZER(_port, _ld, _level, _mhd)	\
-		{ .port = _port \
-		, .ld = _ld \
-		, .level = _level \
-		, .mhd = _mhd }
+/**
+ * struct cxlmi_tunnel_hop - One hop of a tunnel
+ * @type: &enum cxlmi_tunnel_hop_type
+ * @id: the target, as @type says
+ */
+struct cxlmi_tunnel_hop {
+	uint8_t type;
+	uint16_t id;
+};
+
+#define CXLMI_TUNNEL_MAX_HOPS 8
+
+/**
+ * struct cxlmi_tunnel_info - The path a command is tunneled through
+ * @hops: the hops, the first sent to the endpoint
+ *
+ * The endpoint forwards the command to the target of @hops[0], which
+ * forwards it to the target of @hops[1], and so on: the command runs at
+ * the target of the last hop. Each hop wraps the command in a Tunnel
+ * Management Command (5300h) or a Fabric Crawl Out (5701h), CXL r4.0
+ * Sections 7.6.7.3.1 and 7.7.13.2, and each reply is unwrapped and
+ * checked.
+ *
+ * The path ends at the first hop of type %CXLMI_TUNNEL_HOP_NONE, and the
+ * hops after it must be 0. A zeroed struct, like a NULL one, sends the
+ * command to the endpoint itself. A path the library can't send, e.g. an
+ * @id too large for its type, fails the command with errno EINVAL before
+ * anything is sent.
+ *
+ * Components limit how many hops they forward through (three for a
+ * Multi-Headed Device, two for Fabric Crawl Out) and answer Unsupported
+ * past that; the library does not enforce those limits.
+ *
+ * Declare one with the DEFINE_CXLMI_TUNNEL*() macros below; their hops
+ * may be variables, e.g. one hop further than a component already
+ * reached.
+ */
+struct cxlmi_tunnel_info {
+	struct cxlmi_tunnel_hop hops[CXLMI_TUNNEL_MAX_HOPS];
+};
+
+/*
+ * A path from its hops, each a { type, id } pair, first hop first:
+ *
+ *   DEFINE_CXLMI_TUNNEL(t, { CXLMI_TUNNEL_HOP_PBR_PID, 0x12 },
+ *			    { CXLMI_TUNNEL_HOP_LD, 1 });
+ *
+ * In C++, a type or id that is a variable must be cast, as a narrowing
+ * conversion is an error there: { (uint8_t)type, (uint16_t)id }.
+ */
+#define CXLMI_TUNNEL_INITIALIZER(...)	{ { __VA_ARGS__ } }
+
+#define DEFINE_CXLMI_TUNNEL(name, ...)					\
+	struct cxlmi_tunnel_info name = CXLMI_TUNNEL_INITIALIZER(__VA_ARGS__)
 
 /**
  * Tunneling Commands to an LD in an MLD.
@@ -420,7 +464,7 @@ struct cxlmi_tunnel_info {
  * @ld: Logical Device (LD) id within an MLD
  */
 #define DEFINE_CXLMI_TUNNEL_MLD(name, ld)				\
-	struct cxlmi_tunnel_info name =	 CXLMI_TUNNEL_INITIALIZER(-1, ld, 1, 0)
+	DEFINE_CXLMI_TUNNEL(name, { CXLMI_TUNNEL_HOP_LD, (uint16_t)(ld) })
 
 /**
  * Tunneling Commands to an MLD through a CXL Switch.
@@ -429,7 +473,7 @@ struct cxlmi_tunnel_info {
  * @port: switch downstream port number
  */
 #define DEFINE_CXLMI_TUNNEL_SWITCH(name, port)				\
-	struct cxlmi_tunnel_info name =	CXLMI_TUNNEL_INITIALIZER(port, -1, 1, 0)
+	DEFINE_CXLMI_TUNNEL(name, { CXLMI_TUNNEL_HOP_PORT, (uint16_t)(port) })
 
 /**
  * Tunneling Commands to an LD in an MLD through a CXL Switch.
@@ -439,7 +483,8 @@ struct cxlmi_tunnel_info {
  * @ld: Logical Device (LD) id within an MLD (inner tunnel)
  */
 #define DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)			\
-	struct cxlmi_tunnel_info name =  CXLMI_TUNNEL_INITIALIZER(port, ld, 2, 0)
+	DEFINE_CXLMI_TUNNEL(name, { CXLMI_TUNNEL_HOP_PORT, (uint16_t)(port) }, \
+			    { CXLMI_TUNNEL_HOP_LD, (uint16_t)(ld) })
 
 /**
  * Tunneling Commands to the LD Pool CCI in a Multi-Headed Device.
@@ -447,10 +492,12 @@ struct cxlmi_tunnel_info {
  * @name: tunnel variable name
  */
 #define DEFINE_CXLMI_TUNNEL_MHD(name)					\
-	struct cxlmi_tunnel_info name =  CXLMI_TUNNEL_INITIALIZER(-1, -1, 1, 1)
+	DEFINE_CXLMI_TUNNEL(name, { CXLMI_TUNNEL_HOP_LD_POOL, 0 })
 
-/**
- * Inline tunnel specifiers for use directly in function calls.
+/*
+ * Inline tunnel specifiers for use directly in function calls, in C only:
+ * they are compound literals, which C++ does not have. In C++, use the
+ * DEFINE_CXLMI_TUNNEL*() macros.
  *
  * Usage:
  *   cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &rsp);
@@ -460,17 +507,21 @@ struct cxlmi_tunnel_info {
  */
 #define CXLMI_NO_TUNNEL  NULL
 
-#define CXLMI_TUNNEL_MLD(ld) \
-	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(-1, ld, 1, 0))
-
-#define CXLMI_TUNNEL_SWITCH(port) \
-	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(port, -1, 1, 0))
-
-#define CXLMI_TUNNEL_SWITCH_MLD(port, ld) \
-	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(port, ld, 2, 0))
-
-#define CXLMI_TUNNEL_MHD \
-	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(-1, -1, 1, 1))
+#ifndef __cplusplus
+#define CXLMI_TUNNEL_MLD(ld)						\
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(		\
+		{ CXLMI_TUNNEL_HOP_LD, (uint16_t)(ld) }))
+#define CXLMI_TUNNEL_SWITCH(port)					\
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(		\
+		{ CXLMI_TUNNEL_HOP_PORT, (uint16_t)(port) }))
+#define CXLMI_TUNNEL_SWITCH_MLD(port, ld)				\
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(		\
+		{ CXLMI_TUNNEL_HOP_PORT, (uint16_t)(port) },		\
+		{ CXLMI_TUNNEL_HOP_LD, (uint16_t)(ld) }))
+#define CXLMI_TUNNEL_MHD						\
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(		\
+		{ CXLMI_TUNNEL_HOP_LD_POOL, 0 }))
+#endif
 
 /*
  * Definitions for Generic Component Commands, per CXL r3.1 Table 8-37.

@@ -140,14 +140,11 @@ is not accurate for flex arrays. Thus, it can be safely ignored.
 This is a limitation of ctypeslib2, which parses the clang AST to generate the bindings.
 Pre-processor macros are not included in the AST, thus are not translated to Python.
 
-    This includes all of the tunnel initialization helper macros:
-        - `DEFINE_CXLMI_TUNNEL_MLD(name, ld)`, `CXLMI_TUNNEL_MLD(ld)` - MLD tunnel info
-        - `DEFINE_CXLMI_TUNNEL_SWITCH(name, port)`, `CXLMI_TUNNEL_SWITCH(port)` - Switch tunnel info
-        - `DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)`, `CXLMI_TUNNEL_SWITCH_MLD(port, ld)` - Switch→MLD tunnel info
-        - `DEFINE_CXLMI_TUNNEL_MHD(name)`, `CXLMI_TUNNEL_MHD` - MHD tunnel info
-        - `CXLMI_NO_TUNNEL` - No tunneling (pass `None` instead)
-
-    tunnel_info structs can still be manually initialized. See `examples/python/tunnel_example.py` for examples each of the tunneling situations above.
+    This includes all of the tunnel helper macros (`DEFINE_CXLMI_TUNNEL*()`,
+    `CXLMI_TUNNEL*()` and `CXLMI_TUNNEL_MAX_HOPS`); for `CXLMI_NO_TUNNEL`,
+    pass `None`. Fill in a tunnel path's `hops` instead, with the
+    `CXLMI_TUNNEL_HOP_*` hop types, which are an enum and so are exposed.
+    See `examples/python/tunnel_example.py`.
 
     Unsupported constants include (non-comprehensive):
 
@@ -173,22 +170,11 @@ Unspecified fields default to zero / false / null.
 
 For example:
 ```python
-# Default initialize tunnel_info
-ti = cxlmi.struct_cxlmi_tunnel_info()
-
-# Initialize all fields
-ti = cxlmi.struct_cxlmi_tunnel_info(
-    port=3,
-    ld=2,
-    level=0,
-    mhd=True
-)
+# Default initialize
+ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
 
 # Initialize some fields
-ti = cxlmi.struct_cxlmi_tunnel_info(
-    port=3,
-    ld=2,
-)
+req = cxlmi.struct_cxlmi_cmd_get_log_req(offset=0, length=64)
 ```
 
 This applies to all structs.
@@ -583,11 +569,12 @@ cxlmi.cxlmi_close(ep)
   the common case where Python owns the struct:
 
 ```python
+# switch port 2, then LD 0 of the MLD on it
 ti = cxlmi.struct_cxlmi_tunnel_info()
-ti.port = -1
-ti.ld = 0
-ti.level = 1
-ti.mhd = False
+ti.hops[0].type = cxlmi.CXLMI_TUNNEL_HOP_PORT
+ti.hops[0].id = 2
+ti.hops[1].type = cxlmi.CXLMI_TUNNEL_HOP_LD
+ti.hops[1].id = 0
 # pass ctypes.byref(ti) or ti directly depending on the function signature
 ```
 

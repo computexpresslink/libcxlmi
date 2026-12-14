@@ -3,8 +3,8 @@
  * This file is part of libcxlmi.
  *
  * A fake CXL component behind both of libcxlmi's transports, so that the
- * library's real send paths (send_ioctl_direct/tunnel1/tunnel2 and
- * send_mctp_direct/tunnel1/tunnel2) run without a device, a kernel driver
+ * library's real send paths (send_ioctl_direct/tunnel and
+ * send_mctp_direct/tunnel) run without a device, a kernel driver
  * or privileges. The mock endpoint cannot do this: send_cmd_cci() hands a
  * mock endpoint its command before choosing a transport.
  *
@@ -29,8 +29,9 @@
  * poll() and recvfrom() (fortified or not) read it from a real socket.
  *
  * The component answers a Tunnel Management Command (5300h, CXL r4.0
- * 7.6.7.3.1) by answering the message inside it, one level deeper, and
- * wraps that reply as in Table 7-40. Every multi-byte field is encoded and
+ * 7.6.7.3.1) or a Fabric Crawl Out (5701h, 7.7.13.2) by answering the
+ * message inside it, one level deeper, and wraps that reply as in Table
+ * 7-40 or 7-116. Every multi-byte field is encoded and
  * decoded a byte at a time, little-endian, so that on a big-endian host
  * these checks fail a library that sends or reads one in host order.
  */
@@ -71,7 +72,8 @@
 #endif
 
 #define CCI_HDR 12
-#define TUNNEL_HDR 4
+#define TUNNEL_HDR 4	/* 5300h request, and 5300h and 5701h response */
+#define CRAWL_HDR 6	/* 5701h request */
 #define FAKE_PAYLOAD_SIZE 4096	/* the mailbox payload size */
 #define FAKE_BUF (1 << 16)
 
@@ -217,22 +219,40 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		fake.bad_header_hits++;
 	}
 
-	if (req[4] == 0x53 && req[3] == 0x00 && depth < FAKE_MAX_DEPTH - 1) {
+	if (((req[4] == 0x53 && req[3] == 0x00) ||
+	     (req[4] == 0x57 && req[3] == 0x01)) && depth < FAKE_MAX_DEPTH - 1) {
 		const uint8_t *t = req + CCI_HDR;
 		struct fake_hop *h = &fake.hop[depth];
+		int crawl = req[4] == 0x57;
+		size_t hdr = crawl ? CRAWL_HDR : TUNNEL_HDR;
 		size_t inner;
 
-		if (req_len < CCI_HDR + TUNNEL_HDR) {
+		if (req_len < CCI_HDR + hdr) {
 			fake.bad_request++;
 			rc = CXLMI_RET_PAYLOADLEN;
 			goto out;
 		}
 		h->seen = 1;
-		h->id = t[0];
-		h->target_type = t[1] & 0xf;
-		h->command_size = get16(t + 2);
-		/* Table 7-39: Number of valid bytes in Management Command */
-		if (h->command_size != req_len - CCI_HDR - TUNNEL_HDR) {
+		h->opcode = req[4] << 8 | req[3];
+		if (crawl) {
+			/* Table 7-115 */
+			h->id = get16(t);
+			h->target_type = t[2] & 0xf;
+			h->command_size = get16(t + 4);
+			/* reserved: bits 7:4 of 2h, 3h, and Target's spare bits */
+			if ((t[2] >> 4) || t[3] || h->target_type > 1 ||
+			    h->id > (h->target_type ? 0xfff : 0xff))
+				fake.bad_request++;
+		} else {
+			/* Table 7-39 */
+			h->id = t[0];
+			h->target_type = t[1] & 0xf;
+			h->command_size = get16(t + 2);
+			if ((t[1] >> 4) || h->target_type > 1)
+				fake.bad_request++;
+		}
+		/* Number of valid bytes in Management Command */
+		if (h->command_size != req_len - CCI_HDR - hdr) {
 			fake.bad_request++;
 			rc = CXLMI_RET_PAYLOADLEN;
 			goto out;
@@ -241,9 +261,9 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 			rc = fake.rc_at_depth[depth];
 			goto out;
 		}
-		inner = respond(t + TUNNEL_HDR, h->command_size,
+		inner = respond(t + hdr, h->command_size,
 				rsp + CCI_HDR + TUNNEL_HDR, depth + 1);
-		/* Table 7-40 */
+		/* Table 7-40, Table 7-116 */
 		put16(rsp + CCI_HDR, inner + fake.len_skew[depth]);
 		put16(rsp + CCI_HDR + 2, 0);
 		n = TUNNEL_HDR + inner;

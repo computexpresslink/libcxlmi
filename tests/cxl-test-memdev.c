@@ -1209,7 +1209,7 @@ static void usage(const char *progname)
 	fprintf(stderr, "\nExamples:\n");
 	fprintf(stderr, "  %s mctp:50              Direct to device at MCTP addr 50\n", progname);
 	fprintf(stderr, "  %s -p 2 mctp:50         Via switch port 2 to Type3 device\n", progname);
-	fprintf(stderr, "  %s -p 2 -l 0 mctp:50     Via switch port 2 to MLD LD0 (level 2)\n", progname);
+	fprintf(stderr, "  %s -p 2 -l 0 mctp:50     Via switch port 2 to MLD LD0 (two hops)\n", progname);
 }
 
 int main(int argc, char **argv)

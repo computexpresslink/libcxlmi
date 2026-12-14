@@ -21,7 +21,7 @@
 #include "fake-transport.h"
 #include "test-common.h"
 
-/* the cxl-test-* programs' -p, -l and -m options */
+/* the cxl-test-* programs' -P, -p, -l and -m options */
 TEST_DECLARE_TUNNEL_CONFIG;
 
 #define SENTINEL 9999	/* not an errno value: errno was not set */
@@ -55,15 +55,84 @@ static void check(bool ok, const char *fmt, ...)
 	printf("\n");
 }
 
+/*
+ * The tunnel paths every tunnel test runs over: 5300h hops, 5701h hops,
+ * both in one path, and the longest path the library takes.
+ */
 static const struct {
 	const char *name;
 	struct cxlmi_tunnel_info ti;
 } tunnels[] = {
-	{ "SWITCH(3)",       { .port = 3,  .ld = -1, .level = 1 } },
-	{ "MLD(5)",          { .port = -1, .ld = 5,  .level = 1 } },
-	{ "SWITCH_MLD(2,1)", { .port = 2,  .ld = 1,  .level = 2 } },
+	{ "SWITCH(3)", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 3 }) },
+	{ "MLD(5)", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD, 5 }) },
+	{ "SWITCH_MLD(2,1)",
+	  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 2 }, { CXLMI_TUNNEL_HOP_LD, 1 }) },
+	{ "MHD", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD_POOL, 0 }) },
+	{ "port 2 -> LD Pool -> LD 1",
+	  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 2 }, { CXLMI_TUNNEL_HOP_LD_POOL, 0 },
+				   { CXLMI_TUNNEL_HOP_LD, 1 }) },
+	{ "PID ABCh", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0xabc }) },
+	{ "PID 123h -> PBR port 7 -> LD 1",
+	  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
+				   { CXLMI_TUNNEL_HOP_PBR_PORT, 7 }, { CXLMI_TUNNEL_HOP_LD, 1 }) },
+	{ "8 hops",
+	  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0xfff },
+				   { CXLMI_TUNNEL_HOP_PBR_PORT, 255 }, { CXLMI_TUNNEL_HOP_PORT, 0 },
+				   { CXLMI_TUNNEL_HOP_PORT, 255 }, { CXLMI_TUNNEL_HOP_LD_POOL, 0 },
+				   { CXLMI_TUNNEL_HOP_LD, 0 }, { CXLMI_TUNNEL_HOP_LD, 255 },
+				   { CXLMI_TUNNEL_HOP_PBR_PID, 0 }) },
 };
 #define NR_TUNNELS (sizeof(tunnels) / sizeof(tunnels[0]))
+/* the timing tests run over the first ones only: what they test is per hop 0 */
+#define NR_TIMED_TUNNELS 4
+
+static int nhops(const struct cxlmi_tunnel_info *ti)
+{
+	int n = 0;
+
+	while (n < CXLMI_TUNNEL_MAX_HOPS && ti->hops[n].type)
+		n++;
+	return n;
+}
+
+static bool crawl_out(const struct cxlmi_tunnel_hop *h)
+{
+	return h->type == CXLMI_TUNNEL_HOP_PBR_PORT ||
+		h->type == CXLMI_TUNNEL_HOP_PBR_PID;
+}
+
+/* the Command Size of hop @d's request, carrying Identify (12 bytes) */
+static unsigned int command_size(const struct cxlmi_tunnel_info *ti, int d)
+{
+	if (d == nhops(ti) - 1)
+		return 12;
+	return 12 + (crawl_out(&ti->hops[d + 1]) ? 6 : 4) +
+		command_size(ti, d + 1);
+}
+
+/*
+ * Each hop's request is the command and Target Type of its hop type, with
+ * its ID (0 for the LD Pool CCI, whose "Port or LD ID" is "Valid only
+ * when Target Type is 0"), and a Command Size of what it carries; and
+ * nothing is tunnelled past the last.
+ */
+static bool hops_sent(const struct cxlmi_tunnel_info *ti)
+{
+	int n = nhops(ti), d;
+
+	for (d = 0; d < n; d++) {
+		const struct cxlmi_tunnel_hop *h = &ti->hops[d];
+		const struct fake_hop *f = &fake.hop[d];
+		int type = h->type == CXLMI_TUNNEL_HOP_LD_POOL ||
+			h->type == CXLMI_TUNNEL_HOP_PBR_PID;
+
+		if (!f->seen || f->opcode != (crawl_out(h) ? 0x5701 : 0x5300) ||
+		    f->id != h->id || f->target_type != type ||
+		    f->command_size != command_size(ti, d))
+			return false;
+	}
+	return !fake.hop[n].seen;
+}
 
 /* @log: where the library logs, at LOG_ERR; NULL for a temporary file */
 static void env_open(struct env *e, FILE *log, int eid)
@@ -120,19 +189,26 @@ static bool identify_parsed(const struct cxlmi_cmd_identify_rsp *id)
 		id->component_type == 18;
 }
 
+/* sent directly: with no path, or with a path of no hops, a zeroed one */
 static void test_direct(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err;
+	struct cxlmi_tunnel_info zero;
+	int t, rc, err, z;
 
 	for (t = 0; t < T_NR; t++) {
-		fake_reset();
-		rc = identify(e->ep[t], NULL, &id, &err);
-		check(rc == 0 && identify_parsed(&id) &&
-		      fake.top_opcode == 0x0001 && fake.inner_depth == 0 &&
-		      !fake.hop[0].seen && !fake.bad_request,
-		      "%s direct Identify: rc=%d opcode=%04x depth=%d",
-		      tname[t], rc, fake.top_opcode, fake.inner_depth);
+		for (z = 0; z < 2; z++) {
+			memset(&zero, 0, sizeof(zero));
+			fake_reset();
+			rc = identify(e->ep[t], z ? &zero : NULL, &id, &err);
+			check(rc == 0 && identify_parsed(&id) &&
+			      fake.top_opcode == 0x0001 &&
+			      fake.inner_depth == 0 &&
+			      !fake.hop[0].seen && !fake.bad_request,
+			      "%s direct Identify, %s: rc=%d opcode=%04x depth=%d",
+			      tname[t], z ? "zeroed path" : "no path", rc,
+			      fake.top_opcode, fake.inner_depth);
+		}
 	}
 }
 
@@ -196,7 +272,10 @@ static void test_variable_length(struct env *e)
 	}
 }
 
-/* the 5300h requests carry the target and Command Size of Table 7-39 */
+/*
+ * The 5300h and 5701h requests carry the target and Command Size of Table
+ * 7-39 and Table 7-115, and the command runs at the last hop's target.
+ */
 static void test_tunnel_success(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
@@ -206,29 +285,17 @@ static void test_tunnel_success(struct env *e)
 	for (t = 0; t < T_NR; t++) {
 		for (i = 0; i < NR_TUNNELS; i++) {
 			struct cxlmi_tunnel_info ti = tunnels[i].ti;
-			bool hops;
+			uint16_t top = crawl_out(&ti.hops[0]) ? 0x5701 : 0x5300;
 
 			fake_reset();
 			rc = identify(e->ep[t], &ti, &id, &err);
-			if (ti.level == 1)
-				hops = fake.hop[0].id ==
-					(ti.ld >= 0 ? ti.ld : ti.port) &&
-					fake.hop[0].command_size == 12 &&
-					!fake.hop[1].seen;
-			else
-				hops = fake.hop[0].id == ti.port &&
-					fake.hop[0].command_size == 12 + 4 + 12 &&
-					fake.hop[1].seen &&
-					fake.hop[1].id == ti.ld &&
-					fake.hop[1].target_type == 0 &&
-					fake.hop[1].command_size == 12;
 			check(rc == 0 && identify_parsed(&id) &&
-			      fake.top_opcode == 0x5300 && fake.hop[0].seen &&
-			      fake.hop[0].target_type == 0 && hops &&
+			      fake.top_opcode == top && hops_sent(&ti) &&
 			      fake.inner_opcode == 0x0001 &&
-			      fake.inner_depth == ti.level && !fake.bad_request,
-			      "%s %s Identify: rc=%d hop0 id=%u type=%u size=%u",
-			      tname[t], tunnels[i].name, rc, fake.hop[0].id,
+			      fake.inner_depth == nhops(&ti) && !fake.bad_request,
+			      "%s %s Identify: rc=%d top=%04x depth=%d hop0 id=%u type=%u size=%u",
+			      tname[t], tunnels[i].name, rc, fake.top_opcode,
+			      fake.inner_depth, fake.hop[0].id,
 			      fake.hop[0].target_type,
 			      fake.hop[0].command_size);
 		}
@@ -309,7 +376,7 @@ static void test_wrong_tag(struct env *e)
 		for (i = 0; i < NR_TUNNELS; i++) {
 			struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
-			for (d = t == T_IOCTL; d <= ti.level; d++) {
+			for (d = t == T_IOCTL; d <= nhops(&ti); d++) {
 				want = t == T_MCTP && !d ? ETIMEDOUT : EPROTO;
 				fake_reset();
 				fake.tag_xor[d] = 0x40;
@@ -340,12 +407,12 @@ static void test_late_reply(struct env *e)
 	size_t i;
 
 	check(cxlmi_endpoint_set_timeout(ep, 50) == 0, "cannot set the timeout");
-	/* i == NR_TUNNELS: sent directly */
-	for (i = 0; i <= NR_TUNNELS; i++) {
+	/* i == NR_TIMED_TUNNELS: sent directly */
+	for (i = 0; i <= NR_TIMED_TUNNELS; i++) {
 		struct cxlmi_tunnel_info ti, *tip = NULL;
 		const char *name = "direct";
 
-		if (i < NR_TUNNELS) {
+		if (i < NR_TIMED_TUNNELS) {
 			ti = tunnels[i].ti;
 			tip = &ti;
 			name = tunnels[i].name;
@@ -397,12 +464,12 @@ static void test_stream_of_other_replies(struct env *e)
 	size_t i;
 
 	check(cxlmi_endpoint_set_timeout(ep, 100) == 0, "cannot set the timeout");
-	/* i == NR_TUNNELS: sent directly */
-	for (i = 0; i <= NR_TUNNELS; i++) {
+	/* i == NR_TIMED_TUNNELS: sent directly */
+	for (i = 0; i <= NR_TIMED_TUNNELS; i++) {
 		struct cxlmi_tunnel_info ti, *tip = NULL;
 		const char *name = "direct";
 
-		if (i < NR_TUNNELS) {
+		if (i < NR_TIMED_TUNNELS) {
 			ti = tunnels[i].ti;
 			tip = &ti;
 			name = tunnels[i].name;
@@ -697,7 +764,7 @@ static void test_response_length(struct env *e, int t)
 	for (i = 0; i < NR_TUNNELS; i++) {
 		struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
-		for (d = 0; d < ti.level; d++) {
+		for (d = 0; d < nhops(&ti); d++) {
 			for (skew = -1; skew <= 1; skew += 2) {
 				fake_reset();
 				fake.len_skew[d] = skew;
@@ -772,7 +839,7 @@ static void test_inner_error(struct env *e, int t)
 			fake.inner_err_pl_len = pl;
 			rc = identify(e->ep[t], &ti, &id, &err);
 			check(rc == CXLMI_RET_UNSUPPORTED &&
-			      fake.inner_depth == ti.level,
+			      fake.inner_depth == nhops(&ti),
 			      "%s %s, tunnelled command Unsupported, %zu byte payload: rc=%d errno=%d",
 			      tname[t], tunnels[i].name, pl, rc, err);
 		}
@@ -780,12 +847,12 @@ static void test_inner_error(struct env *e, int t)
 }
 
 /*
- * The 5300h at depth @d itself fails (0: the one the library sends; 1: the
- * one inside it, at 2 levels), or reports Background Command Started. The
- * caller gets that return code, as for any command. Background Command
- * Started is not one of the 5300h's return codes (CXL r4.0 7.6.7.3.1), but
- * a component or the kernel could still report it, and the caller must
- * then see that code, not -1.
+ * The 5300h or 5701h at depth @d itself fails (0: the one the library
+ * sends; 1: the one inside it; ...), or reports Background Command
+ * Started. The caller gets that return code, as for any command.
+ * Background Command Started is not one of their return codes (CXL r4.0
+ * 7.6.7.3.1, 7.7.13.2), but a component or the kernel could still report
+ * it, and the caller must then see that code, not -1.
  */
 static void test_tunnel_error(struct env *e, int t, int d)
 {
@@ -799,14 +866,14 @@ static void test_tunnel_error(struct env *e, int t, int d)
 	for (i = 0; i < NR_TUNNELS; i++) {
 		struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
-		if (d >= ti.level)
+		if (d >= nhops(&ti))
 			continue;
 		for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 			fake_reset();
 			fake.rc_at_depth[d] = codes[c];
 			rc = identify(e->ep[t], &ti, &id, &err);
 			check(rc == codes[c] && fake.inner_depth == -1,
-			      "%s %s, 5300h at depth %d returns %u: rc=%d errno=%d",
+			      "%s %s, hop at depth %d returns %u: rc=%d errno=%d",
 			      tname[t], tunnels[i].name, d, codes[c], rc, err);
 		}
 	}
@@ -815,23 +882,77 @@ static void test_tunnel_error(struct env *e, int t, int d)
 /* send_cmd_cci() refuses, before sending anything, and says why */
 static void test_refused(struct env *e)
 {
+	static const struct {
+		const char *name;
+		struct cxlmi_tunnel_info ti;
+	} bad[] = {
+		{ "port 256", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 256 }) },
+		{ "PID 1000h", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_PORT, 1 }, { CXLMI_TUNNEL_HOP_PBR_PID, 0x1000 }) },
+		{ "hop type 9", CXLMI_TUNNEL_INITIALIZER({ 9, 1 }) },
+	};
+	/* a vendor command too large for a 16-bit Command Size */
+	size_t big_sz = 0x10000;
+	uint8_t *big = calloc(1, big_sz);
 	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err, level, hits;
+	uint8_t out[16];
+	size_t out_sz, i;
+	int t, rc, err, hits;
 
 	for (t = 0; t < T_NR; t++) {
-		for (level = -1; level <= 3; level += 4) {
-			struct cxlmi_tunnel_info ti = {
-				.port = 1, .ld = 1, .level = level,
-			};
+		for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+			struct cxlmi_tunnel_info ti = bad[i].ti;
 
 			fake_reset();
 			hits = fake.ioctl_hits + fake.sendto_hits;
 			rc = identify(e->ep[t], &ti, &id, &err);
 			check(rc == -1 && err == EINVAL &&
 			      fake.ioctl_hits + fake.sendto_hits == hits,
-			      "%s tunnel level %d: rc=%d errno=%d, %d sent",
-			      tname[t], level, rc, err,
+			      "%s tunnel path %s: rc=%d errno=%d, %d sent",
+			      tname[t], bad[i].name, rc, err,
+			      fake.ioctl_hits + fake.sendto_hits - hits);
+		}
+
+		for (i = 0; i < NR_TUNNELS && big; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			fake_reset();
+			hits = fake.ioctl_hits + fake.sendto_hits;
+			out_sz = sizeof(out);
+			errno = SENTINEL;
+			rc = cxlmi_cmd_vendor_specific(e->ep[t], &ti, 0xc000,
+						       big, big_sz, out, 0,
+						       &out_sz);
+			err = errno;
+			check(rc == -1 && err == E2BIG &&
+			      fake.ioctl_hits + fake.sendto_hits == hits,
+			      "%s %s, %zu byte command, larger than a Command Size: rc=%d errno=%d, %d sent",
+			      tname[t], tunnels[i].name, big_sz, rc, err,
+			      fake.ioctl_hits + fake.sendto_hits - hits);
+		}
+
+		/*
+		 * A command that fits the last hop's Command Size, exactly,
+		 * but not inside the hop before it: 12 + 0xFFF3 = 0xFFFF.
+		 */
+		for (i = 0; i < NR_TUNNELS && big; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			if (nhops(&ti) < 2)
+				continue;
+			fake_reset();
+			hits = fake.ioctl_hits + fake.sendto_hits;
+			out_sz = sizeof(out);
+			errno = SENTINEL;
+			rc = cxlmi_cmd_vendor_specific(e->ep[t], &ti, 0xc000,
+						       big, 0xffff - 12, out, 0,
+						       &out_sz);
+			err = errno;
+			check(rc == -1 && err == E2BIG &&
+			      fake.ioctl_hits + fake.sendto_hits == hits,
+			      "%s %s, a 0xFFFF byte command, too large for the hop before the last: rc=%d errno=%d, %d sent",
+			      tname[t], tunnels[i].name, rc, err,
 			      fake.ioctl_hits + fake.sendto_hits - hits);
 		}
 
@@ -849,11 +970,12 @@ static void test_refused(struct env *e)
 		if (t == T_MCTP)
 			cxlmi_endpoint_enable_fmapi(e->ep[t]);
 	}
+	free(big);
 }
 
 /*
- * Over MCTP a tunnel is a Tunnel Management Command (5300h), an FM-API
- * command, whatever it carries: without FM-API there is nothing to send
+ * Over MCTP each hop is a Tunnel Management Command (5300h) or a Fabric
+ * Crawl Out (5701h), an FM-API command, whatever it carries: without FM-API there is nothing to send
  * it on. Try an endpoint that never had FM-API, and one that had it
  * disabled.
  */
@@ -911,9 +1033,8 @@ static int log_lines(struct env *e, long mark, char *buf, size_t sz)
 
 /*
  * A malformed reply (a wrong tag) at each level the library parses below
- * the outermost: -1, EPROTO, and the log says what is wrong. Over the ioctl it also says at
- * which level: the inner 5300h's reply ("Outer") or the tunnelled
- * command's ("Inner").
+ * the outermost: -1, EPROTO, and one line in the log says what is wrong,
+ * over both transports.
  */
 static void test_logging_malformed(struct env *e, int t, size_t i,
 				   char *buf, size_t sz)
@@ -921,30 +1042,21 @@ static void test_logging_malformed(struct env *e, int t, size_t i,
 	struct cxlmi_tunnel_info ti = tunnels[i].ti;
 	struct cxlmi_cmd_identify_rsp id;
 	int rc, err, d, lines;
-	const char *level;
 	long mark;
-	bool ok;
 
 	/*
 	 * From depth 1: the kernel checks the outermost ioctl message, and
 	 * over MCTP an outermost reply with another tag is not malformed but
 	 * another request's (test_wrong_tag()).
 	 */
-	for (d = 1; d <= ti.level; d++) {
+	for (d = 1; d <= nhops(&ti); d++) {
 		fake_reset();
 		fake.tag_xor[d] = 0x40;
 		mark = ftell(e->log);
 		rc = identify(e->ep[t], &ti, &id, &err);
 		lines = log_lines(e, mark, buf, sz);
-		ok = rc == -1 && err == EPROTO && strstr(buf, "wrong tag");
-		if (t == T_IOCTL) {
-			level = d == ti.level ? "Inner tunnel response failed" :
-				"Outer tunnel response failed";
-			ok = ok && lines == 2 && strstr(buf, level);
-		} else {
-			ok = ok && lines == 1;
-		}
-		check(ok,
+		check(rc == -1 && err == EPROTO && strstr(buf, "wrong tag") &&
+		      lines == 1,
 		      "%s %s, wrong tag at depth %d: rc=%d errno=%d, logged %d lines \"%s\"",
 		      tname[t], tunnels[i].name, d, rc, err, lines, buf);
 	}
@@ -960,7 +1072,7 @@ static void test_logging(struct env *e)
 	uint8_t fw[sizeof(struct cxlmi_cmd_transfer_fw_req) + 128];
 	struct cxlmi_cmd_identify_rsp id;
 	char buf[1024];
-	int t, rc, err, lines;
+	int t, rc, err, lines, d;
 	size_t i;
 	long mark;
 
@@ -991,14 +1103,14 @@ static void test_logging(struct env *e)
 			      "%s %s, tunnelled command Invalid Input: rc=%d, logged %d lines \"%s\"",
 			      tname[t], tunnels[i].name, rc, lines, buf);
 
-			/* the 5300h the library sends */
+			/* the 5300h or 5701h the library sends */
 			fake_reset();
 			fake.rc_at_depth[0] = CXLMI_RET_BACKGROUND;
 			mark = ftell(e->log);
 			rc = identify(e->ep[t], &ti, &id, &err);
 			lines = log_lines(e, mark, buf, sizeof(buf));
 			check(rc == CXLMI_RET_BACKGROUND && lines == 0,
-			      "%s %s, 5300h Background Command Started: rc=%d, logged \"%s\"",
+			      "%s %s, hop 0 Background Command Started: rc=%d, logged \"%s\"",
 			      tname[t], tunnels[i].name, rc, buf);
 
 			fake_reset();
@@ -1007,121 +1119,86 @@ static void test_logging(struct env *e)
 			rc = identify(e->ep[t], &ti, &id, &err);
 			lines = log_lines(e, mark, buf, sizeof(buf));
 			check(rc == CXLMI_RET_INPUT && lines == 1,
-			      "%s %s, 5300h Invalid Input: rc=%d, logged %d lines \"%s\"",
+			      "%s %s, hop 0 Invalid Input: rc=%d, logged %d lines \"%s\"",
 			      tname[t], tunnels[i].name, rc, lines, buf);
 
 			test_logging_malformed(e, t, i, buf, sizeof(buf));
 
-			if (ti.level < 2)
-				continue;
-			fake_reset();
-			fake.rc_at_depth[1] = CXLMI_RET_INPUT;
-			mark = ftell(e->log);
-			rc = identify(e->ep[t], &ti, &id, &err);
-			lines = log_lines(e, mark, buf, sizeof(buf));
-			check(rc == CXLMI_RET_INPUT && lines == 1,
-			      "%s %s, inner 5300h Invalid Input: rc=%d, logged %d lines \"%s\"",
-			      tname[t], tunnels[i].name, rc, lines, buf);
+			for (d = 1; d < nhops(&ti); d++) {
+				fake_reset();
+				fake.rc_at_depth[d] = CXLMI_RET_INPUT;
+				mark = ftell(e->log);
+				rc = identify(e->ep[t], &ti, &id, &err);
+				lines = log_lines(e, mark, buf, sizeof(buf));
+				check(rc == CXLMI_RET_INPUT && lines == 1,
+				      "%s %s, hop %d Invalid Input: rc=%d, logged %d lines \"%s\"",
+				      tname[t], tunnels[i].name, d, rc, lines,
+				      buf);
+			}
 		}
 	}
 }
 
 /*
- * cxl-test-* -m: "Tunnel to MHD LD Pool CCI (DEFINE_CXLMI_TUNNEL_MHD)".
- * The LD Pool CCI is targeted with Target Type 1 (Table 7-39).
+ * The cxl-test-* options build the paths of the DEFINE_CXLMI_TUNNEL_*()
+ * macros: -m DEFINE_CXLMI_TUNNEL_MHD, -p and -l DEFINE_CXLMI_TUNNEL_SWITCH_MLD,
+ * and -P, -p, -m and -l each add a hop, in that order.
  */
-static void test_cxl_test_mhd_option(struct env *e)
-{
-	DEFINE_CXLMI_TUNNEL_MHD(mhd);
-	char *argv[] = { "cxl-test", "-m", NULL };
-	struct cxlmi_cmd_identify_rsp id;
-	struct cxlmi_tunnel_info *ti;
-	int t, rc, err;
-
-	(void)print_tunnel_config;
-	check(parse_tunnel_arg(2, argv, 1) == 1, "-m not parsed");
-	ti = get_tunnel_info();
-	check(ti && ti->port == mhd.port && ti->ld == mhd.ld &&
-	      ti->level == mhd.level && ti->mhd == mhd.mhd,
-	      "-m gives {port %d, ld %d, level %d, mhd %d}, not DEFINE_CXLMI_TUNNEL_MHD's {%d, %d, %d, %d}",
-	      ti ? ti->port : 0, ti ? ti->ld : 0, ti ? ti->level : 0,
-	      ti ? ti->mhd : 0, mhd.port, mhd.ld, mhd.level, mhd.mhd);
-	if (!ti)
-		return;
-
-	for (t = 0; t < T_NR; t++) {
-		fake_reset();
-		rc = identify(e->ep[t], ti, &id, &err);
-		check(rc == 0 && fake.hop[0].seen &&
-		      fake.hop[0].target_type == 1 && fake.hop[0].id == 0xff &&
-		      !fake.hop[1].seen && identify_parsed(&id) &&
-		      !fake.bad_request,
-		      "%s -m: rc=%d, sent Target Type %u ID %u",
-		      tname[t], rc, fake.hop[0].target_type, fake.hop[0].id);
-	}
-}
-
-/*
- * The LD Pool CCI of a Multi-Headed Device is targeted with Target Type 1
- * (Table 7-39); its Port or LD ID is "Valid only when Target Type is 0".
- * At one level, mhd selects it, as do a port and an ld of -1. At two, a
- * port or ld of -1 makes that level's target the LD Pool CCI. The library
- * sends ID FFh with Target Type 1, on both transports.
- */
-static void test_ld_pool_cci(struct env *e)
+static void test_cxl_test_options(struct env *e)
 {
 	static const struct {
-		const char *name;
+		const char *args;
 		struct cxlmi_tunnel_info ti;
-		int type0, type1;	/* Target Type at depth 0, 1 */
-		int id0, id1;		/* Port or LD ID: FFh for Type 1 */
 	} cases[] = {
-		{ "DEFINE_CXLMI_TUNNEL_MHD",
-		  { .port = -1, .ld = -1, .level = 1, .mhd = true },
-		  1, -1, 0xff, -1 },
-		{ "mhd with port 3",
-		  { .port = 3, .ld = -1, .level = 1, .mhd = true },
-		  1, -1, 0xff, -1 },
-		{ "mhd with ld 2",
-		  { .port = -1, .ld = 2, .level = 1, .mhd = true },
-		  1, -1, 0xff, -1 },
-		{ "port and ld -1, without mhd",
-		  { .port = -1, .ld = -1, .level = 1 },
-		  1, -1, 0xff, -1 },
-		{ "LD Pool CCI -> LD 1",
-		  { .port = -1, .ld = 1, .level = 2 },
-		  1, 0, 0xff, 1 },
-		{ "switch port 2 -> LD Pool CCI",
-		  { .port = 2, .ld = -1, .level = 2 },
-		  0, 1, 2, 0xff },
+		{ "-m", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_LD_POOL, 0 }) },
+		{ "-p 2 -l 1",
+		  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PORT, 2 }, { CXLMI_TUNNEL_HOP_LD, 1 }) },
+		{ "-l 1 -m -p 2 -P 0x123",
+		  CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
+					   { CXLMI_TUNNEL_HOP_PORT, 2 }, { CXLMI_TUNNEL_HOP_LD_POOL, 0 },
+					   { CXLMI_TUNNEL_HOP_LD, 1 }) },
 	};
+	DEFINE_CXLMI_TUNNEL_MHD(mhd);
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(sw_ld, 2, 1);
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err;
+	struct cxlmi_tunnel_info *ti;
+	char args[64], *argv[16], *tok;
+	int argc, a, n, t, rc, err;
 	size_t i;
 
-	for (t = 0; t < T_NR; t++) {
-		for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-			struct cxlmi_tunnel_info ti = cases[i].ti;
-			bool ok;
+	(void)print_tunnel_config;
+	check(!memcmp(&mhd, &cases[0].ti, sizeof(mhd)) &&
+	      !memcmp(&sw_ld, &cases[1].ti, sizeof(sw_ld)),
+	      "the DEFINE_CXLMI_TUNNEL_*() macros give other paths");
 
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		tunnel_port = tunnel_ld = tunnel_pid = -1;
+		tunnel_mhd = false;
+		snprintf(args, sizeof(args), "%s", cases[i].args);
+		argc = 0;
+		argv[argc++] = "cxl-test";
+		for (tok = strtok(args, " "); tok; tok = strtok(NULL, " "))
+			argv[argc++] = tok;
+		for (a = 1; a < argc; a += n) {
+			n = parse_tunnel_arg(argc, argv, a);
+			if (!n)
+				break;
+		}
+		ti = get_tunnel_info();
+		check(a == argc && ti && !memcmp(ti, &cases[i].ti, sizeof(*ti)),
+		      "%s: not parsed into its path", cases[i].args);
+		if (!ti)
+			continue;
+		for (t = 0; t < T_NR; t++) {
 			fake_reset();
-			rc = identify(e->ep[t], &ti, &id, &err);
-			ok = rc == 0 && fake.hop[0].seen &&
-				fake.hop[0].target_type == cases[i].type0 &&
-				fake.hop[0].id == cases[i].id0;
-			if (ti.level == 2)
-				ok = ok && fake.hop[1].seen &&
-					fake.hop[1].target_type == cases[i].type1 &&
-					fake.hop[1].id == cases[i].id1;
-			else
-				ok = ok && !fake.hop[1].seen;
-			check(ok && fake.inner_depth == ti.level,
-			      "%s %s: rc=%d, Target Type %u/%u, ID %u/%u",
-			      tname[t], cases[i].name, rc,
-			      fake.hop[0].target_type, fake.hop[1].target_type,
-			      fake.hop[0].id, fake.hop[1].id);
+			rc = identify(e->ep[t], ti, &id, &err);
+			check(rc == 0 && hops_sent(ti) && identify_parsed(&id) &&
+			      !fake.bad_request,
+			      "%s %s: rc=%d", tname[t], cases[i].args, rc);
 		}
 	}
+	tunnel_port = tunnel_ld = tunnel_pid = -1;
+	tunnel_mhd = false;
 }
 
 /*
@@ -1143,6 +1220,7 @@ static FILE *full_log(void)
 int main(void)
 {
 	struct env e;
+	int d;
 
 	fake_reset();
 	env_open(&e, NULL, 8);
@@ -1169,15 +1247,14 @@ int main(void)
 	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);
 	test_inner_error(&e, T_IOCTL);
-	test_tunnel_error(&e, T_MCTP, 0);
-	test_tunnel_error(&e, T_MCTP, 1);
-	test_tunnel_error(&e, T_IOCTL, 0);
-	test_tunnel_error(&e, T_IOCTL, 1);
+	for (d = 0; d < CXLMI_TUNNEL_MAX_HOPS; d++) {
+		test_tunnel_error(&e, T_MCTP, d);
+		test_tunnel_error(&e, T_IOCTL, d);
+	}
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
 	test_logging(&e);
-	test_cxl_test_mhd_option(&e);
-	test_ld_pool_cci(&e);
+	test_cxl_test_options(&e);
 
 	env_close(&e);
 

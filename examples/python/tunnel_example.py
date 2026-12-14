@@ -7,11 +7,20 @@ This example shows how to:
 1. Create tunnel info structures
 2. Send commands through CXL Switches
 3. Send commands to Logical Devices in MLDs
-4. Use multi-level tunneling
+4. Use multi-hop tunneling
 """
 
 import sys
 import cxlmi
+
+
+def tunnel_path(*hops):
+    """A tunnel path of (hop type, ID) hops, in the order they are taken"""
+    ti = cxlmi.struct_cxlmi_tunnel_info()
+    for n, (hop_type, hop_id) in enumerate(hops):
+        ti.hops[n].type = hop_type
+        ti.hops[n].id = hop_id
+    return ti
 
 
 def example_tunnel_to_mld(ep, ld_id):
@@ -19,7 +28,7 @@ def example_tunnel_to_mld(ep, ld_id):
     print(f"\nTunneling to LD {ld_id} in MLD:")
 
     # Create MLD tunnel info
-    ti = cxlmi.struct_cxlmi_tunnel_info(port=-1, ld=ld_id, level=1, mhd=False)
+    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_LD, ld_id))
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -40,7 +49,7 @@ def example_tunnel_to_switch_port(ep, port):
     print(f"\nTunneling through Switch port {port}:")
 
     # Create Switch tunnel info
-    ti = cxlmi.struct_cxlmi_tunnel_info(port=port, ld=-1, level=1, mhd=False)
+    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_PORT, port))
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -56,11 +65,12 @@ def example_tunnel_to_switch_port(ep, port):
 
 
 def example_tunnel_switch_to_mld(ep, port, ld_id):
-    """Example: Multi-level tunnel through switch to MLD"""
+    """Example: Multi-hop tunnel through switch to MLD"""
     print(f"\nTunneling through Switch port {port} to LD {ld_id}:")
 
-    # Create Switch+MLD tunnel info (2-level tunneling)
-    ti = cxlmi.struct_cxlmi_tunnel_info(port=port, ld=ld_id, level=2, mhd=False)
+    # Create Switch+MLD tunnel info (two hops)
+    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_PORT, port),
+                     (cxlmi.CXLMI_TUNNEL_HOP_LD, ld_id))
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -80,7 +90,7 @@ def example_tunnel_to_mhd(ep):
     print(f"\nTunneling to MHD LD Pool:")
 
     # Create MHD tunnel info
-    ti = cxlmi.struct_cxlmi_tunnel_info(port=-1, ld=-1, level=1, mhd=True)
+    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_LD_POOL, 0))
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -132,7 +142,7 @@ def main():
             example_tunnel_to_switch_port(ep, port=0)
             example_tunnel_to_switch_port(ep, port=1)
 
-            # Example 3: Multi-level tunneling
+            # Example 3: Multi-hop tunneling
             example_tunnel_switch_to_mld(ep, port=0, ld_id=0)
 
             # Example 4: MHD tunneling

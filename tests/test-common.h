@@ -32,78 +32,58 @@
 /*
  * Tunneling configuration - declare in each test file with TEST_DECLARE_TUNNEL_CONFIG
  *
- * Tunneling modes:
+ * The options add hops to the path, in this order: -P, -p, -m, -l.
  *   No options:           Direct command (no tunneling)
- *   -p <port>:            Level 1 tunnel through switch to FM-owned LD (DEFINE_CXLMI_TUNNEL_SWITCH)
- *   -l <ld>:              Level 1 tunnel to LD in MLD (DEFINE_CXLMI_TUNNEL_MLD)
- *   -p <port> -l <ld>:    Level 2 tunnel through switch to LD in MLD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD)
- *   -m:                   Tunnel to MHD LD Pool CCI (DEFINE_CXLMI_TUNNEL_MHD)
+ *   -p <port>:            Through a switch port (DEFINE_CXLMI_TUNNEL_SWITCH)
+ *   -l <ld>:              To an LD in an MLD (DEFINE_CXLMI_TUNNEL_MLD)
+ *   -p <port> -l <ld>:    Through a switch port to an LD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD)
+ *   -m:                   To the LD Pool CCI of an MHD (DEFINE_CXLMI_TUNNEL_MHD)
+ *   -p <port> -m:         Through a switch port to the LD Pool CCI of an MHD
+ *   -P <pid>:             Fabric Crawl Out to the component with PBR-ID <pid>
  */
 #define TEST_DECLARE_TUNNEL_CONFIG \
 	static int tunnel_port = -1; \
 	static int tunnel_ld = -1; \
+	static int tunnel_pid = -1; \
 	static bool tunnel_mhd = false; \
 	\
 	static struct cxlmi_tunnel_info *get_tunnel_info(void) \
 	{ \
 		static struct cxlmi_tunnel_info ti; \
+		int n = 0; \
 		\
+		memset(&ti, 0, sizeof(ti)); \
+		if (tunnel_pid >= 0) \
+			ti.hops[n++] = (struct cxlmi_tunnel_hop) { \
+				CXLMI_TUNNEL_HOP_PBR_PID, (uint16_t)tunnel_pid }; \
+		if (tunnel_port >= 0) \
+			ti.hops[n++] = (struct cxlmi_tunnel_hop) { \
+				CXLMI_TUNNEL_HOP_PORT, (uint16_t)tunnel_port }; \
+		if (tunnel_mhd) \
+			ti.hops[n++] = (struct cxlmi_tunnel_hop) { \
+				CXLMI_TUNNEL_HOP_LD_POOL, 0 }; \
+		if (tunnel_ld >= 0) \
+			ti.hops[n++] = (struct cxlmi_tunnel_hop) { \
+				CXLMI_TUNNEL_HOP_LD, (uint16_t)tunnel_ld }; \
 		/* No tunneling options = direct command */ \
-		if (tunnel_port < 0 && tunnel_ld < 0 && !tunnel_mhd) \
-			return NULL; \
-		\
-		/* MHD tunneling (DEFINE_CXLMI_TUNNEL_MHD) */ \
-		if (tunnel_mhd) { \
-			ti.level = 1; \
-			ti.port = -1; \
-			ti.ld = -1; \
-			ti.mhd = true; \
-			return &ti; \
-		} \
-		\
-		/* Level 2: switch + LD in MLD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD) */ \
-		if (tunnel_port >= 0 && tunnel_ld >= 0) { \
-			ti.level = 2; \
-			ti.port = tunnel_port; \
-			ti.ld = tunnel_ld; \
-			ti.mhd = false; \
-			return &ti; \
-		} \
-		\
-		/* Level 1: switch to FM-owned LD (DEFINE_CXLMI_TUNNEL_SWITCH) */ \
-		if (tunnel_port >= 0) { \
-			ti.level = 1; \
-			ti.port = tunnel_port; \
-			ti.ld = -1; \
-			ti.mhd = false; \
-			return &ti; \
-		} \
-		\
-		/* Level 1: LD in MLD (DEFINE_CXLMI_TUNNEL_MLD) */ \
-		if (tunnel_ld >= 0) { \
-			ti.level = 1; \
-			ti.port = 0; \
-			ti.ld = tunnel_ld; \
-			ti.mhd = false; \
-			return &ti; \
-		} \
-		\
-		return NULL; \
+		return n ? &ti : NULL; \
 	} \
 	\
 	static void print_tunnel_config(void) \
 	{ \
-		if (tunnel_mhd) { \
-			printf("Tunneling: MHD LD Pool CCI\n"); \
-		} else if (tunnel_port >= 0 && tunnel_ld >= 0) { \
-			printf("Tunneling: switch port %d -> LD %d (level 2)\n", \
-			       tunnel_port, tunnel_ld); \
-		} else if (tunnel_port >= 0) { \
-			printf("Tunneling: switch port %d -> FM-owned LD (level 1)\n", \
-			       tunnel_port); \
-		} else if (tunnel_ld >= 0) { \
-			printf("Tunneling: LD %d in MLD (level 1)\n", tunnel_ld); \
-		} \
+		if (tunnel_pid < 0 && tunnel_port < 0 && !tunnel_mhd && \
+		    tunnel_ld < 0) \
+			return; \
+		printf("Tunneling:"); \
+		if (tunnel_pid >= 0) \
+			printf(" PBR-ID %d ->", tunnel_pid); \
+		if (tunnel_port >= 0) \
+			printf(" switch port %d ->", tunnel_port); \
+		if (tunnel_mhd) \
+			printf(" MHD LD Pool CCI ->"); \
+		if (tunnel_ld >= 0) \
+			printf(" LD %d ->", tunnel_ld); \
+		printf(" command\n"); \
 	} \
 	\
 	static int parse_tunnel_arg(int argc, char **argv, int argidx) \
@@ -116,6 +96,11 @@
 		if ((strcmp(argv[argidx], "-l") == 0 || \
 		     strcmp(argv[argidx], "--ld") == 0) && argidx + 1 < argc) { \
 			tunnel_ld = atoi(argv[argidx + 1]); \
+			return 2; \
+		} \
+		if ((strcmp(argv[argidx], "-P") == 0 || \
+		     strcmp(argv[argidx], "--pid") == 0) && argidx + 1 < argc) { \
+			tunnel_pid = strtol(argv[argidx + 1], NULL, 0); \
 			return 2; \
 		} \
 		if (strcmp(argv[argidx], "-m") == 0 || \
@@ -132,10 +117,11 @@
 static inline void print_tunnel_usage(void)
 {
 	fprintf(stderr, "\nTunneling options:\n");
-	fprintf(stderr, "  -p, --port <num>      Tunnel through switch to FM-owned LD (level 1)\n");
-	fprintf(stderr, "  -l, --ld <num>        Tunnel to LD in MLD (level 1)\n");
-	fprintf(stderr, "  -p <port> -l <ld>     Tunnel through switch to LD in MLD (level 2)\n");
-	fprintf(stderr, "  -m, --mhd             Tunnel to MHD LD Pool CCI\n");
+	fprintf(stderr, "  -P, --pid <pid>       Fabric Crawl Out to the component with this PBR-ID\n");
+	fprintf(stderr, "  -p, --port <num>      Tunnel through this switch port\n");
+	fprintf(stderr, "  -m, --mhd             Tunnel to the LD Pool CCI of an MHD\n");
+	fprintf(stderr, "  -l, --ld <num>        Tunnel to this LD of an MLD\n");
+	fprintf(stderr, "  The hops are taken in that order: e.g. -p 2 -l 1 is port 2, then LD 1\n");
 }
 
 /*

@@ -68,6 +68,64 @@ for hdr in $(cd "$incdir" && find . -name '*.h' | sed 's|^\./||' | sort); do
 	fi
 done
 
+# Every tunnel macro must expand to valid code, in C and C++ (the
+# CXLMI_TUNNEL*() compound literals in C only), with every hop type.
+cat >"$tmp/tunnel.c" <<'EOF'
+#include <libcxlmi.h>
+
+int f(struct cxlmi_endpoint *ep, int port, unsigned int ld);
+int f(struct cxlmi_endpoint *ep, int port, unsigned int ld)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(h, port, ld);
+	DEFINE_CXLMI_TUNNEL_MLD(a, 1);
+	DEFINE_CXLMI_TUNNEL_SWITCH(b, 2);
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(c, 3, 4);
+	DEFINE_CXLMI_TUNNEL_MHD(d);
+	DEFINE_CXLMI_TUNNEL(e, { CXLMI_TUNNEL_HOP_PBR_PID, 0xfff },
+			    { CXLMI_TUNNEL_HOP_PBR_PORT, 5 },
+			    { CXLMI_TUNNEL_HOP_PORT, 6 },
+			    { CXLMI_TUNNEL_HOP_LD_POOL, 0 },
+			    { CXLMI_TUNNEL_HOP_LD, 7 });
+	struct cxlmi_tunnel_info g = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_LD, 9 });
+	/* variables, as the header says to write them */
+	enum cxlmi_tunnel_hop_type type = CXLMI_TUNNEL_HOP_PBR_PID;
+	DEFINE_CXLMI_TUNNEL(v, { (uint8_t)type, (uint16_t)port },
+			    { CXLMI_TUNNEL_HOP_LD, (uint16_t)ld });
+	int rc = 0;
+
+	rc |= cxlmi_cmd_identify(ep, &a, &id);
+	rc |= cxlmi_cmd_identify(ep, &b, &id);
+	rc |= cxlmi_cmd_identify(ep, &c, &id);
+	rc |= cxlmi_cmd_identify(ep, &d, &id);
+	rc |= cxlmi_cmd_identify(ep, &e, &id);
+	rc |= cxlmi_cmd_identify(ep, &g, &id);
+	rc |= cxlmi_cmd_identify(ep, &h, &id);
+	rc |= cxlmi_cmd_identify(ep, &v, &id);
+	rc |= cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &id);
+#ifndef __cplusplus
+	rc |= cxlmi_cmd_identify(ep, CXLMI_TUNNEL_MLD(1), &id);
+	rc |= cxlmi_cmd_identify(ep, CXLMI_TUNNEL_SWITCH(2), &id);
+	rc |= cxlmi_cmd_identify(ep, CXLMI_TUNNEL_SWITCH_MLD(port, ld), &id);
+	rc |= cxlmi_cmd_identify(ep, CXLMI_TUNNEL_MHD, &id);
+#endif
+	return rc;
+}
+EOF
+check "tunnel macros, C11" \
+	"$cc" -std=c11 -Wall -Wextra -Wpedantic -Werror $cflags -fsyntax-only \
+	"$tmp/tunnel.c"
+if command -v "$cxx" >/dev/null 2>&1; then
+	# not -Wpedantic: the payload structs' flexible array members are
+	# a GNU extension in C++
+	for std in c++17 c++20; do
+		check "tunnel macros, $std" \
+			"$cxx" -std=$std -Wall -Wextra -Werror \
+			$cflags -fsyntax-only -x c++ "$tmp/tunnel.c"
+	done
+fi
+
 cat >"$tmp/consumer.c" <<'EOF'
 #include <libcxlmi.h>
 

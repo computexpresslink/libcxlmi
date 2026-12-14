@@ -115,13 +115,21 @@ When sending any CXL command, the passed parameters, in addition to the
 corresponding endpoint and respective payload information, must indicate the
 way the command will be issued: either directly (such as the case of a SLD) or
 through tunneling (such as the CXL-spec images below). For the library, this
-is done by passing a `struct cxlmi_tunnel_info` armed with the necessary
-information - otherwise, direct calls can simply pass NULL. The possible tunnel
-targets can be armed with the respective helper: `DEFINE_CXLMI_TUNNEL_SWITCH()`,
-which needs the port number to be passed, `DEFINE_CXLMI_TUNNEL_MLD()` which needs
-the LD id, `DEFINE_CXLMI_TUNNEL_SWITCH_MLD()`, which needs both for the
-respective outer and inner tunnels as arguments, and `DEFINE_CXLMI_TUNNEL_MHD()`,
-which targets the LD Pool CCI of a Multi-Headed Device and needs neither.
+is done by passing a `struct cxlmi_tunnel_info`, the path to the target, as a
+list of up to `CXLMI_TUNNEL_MAX_HOPS` `{ type, id }` hops - otherwise, direct
+calls can simply pass NULL. Each hop is a Tunnel Management Command (5300h)
+or a Fabric Crawl Out (5701h), and the command runs at the target of the last
+hop. A hop goes out a switch port (`CXLMI_TUNNEL_HOP_PORT`), to an LD of an
+MLD (`CXLMI_TUNNEL_HOP_LD`), to the LD Pool CCI of a Multi-Headed Device
+(`CXLMI_TUNNEL_HOP_LD_POOL`), or across a PBR fabric, out a PBR switch port
+(`CXLMI_TUNNEL_HOP_PBR_PORT`) or to a PBR-ID (`CXLMI_TUNNEL_HOP_PBR_PID`). A
+path is declared with `DEFINE_CXLMI_TUNNEL(name, hops...)`, whose hops may
+be variables, e.g. while crawling a fabric. The common paths have their own
+helpers: `DEFINE_CXLMI_TUNNEL_SWITCH()`, which needs the port
+number, `DEFINE_CXLMI_TUNNEL_MLD()`, which needs the LD id,
+`DEFINE_CXLMI_TUNNEL_SWITCH_MLD()`, which needs both, and
+`DEFINE_CXLMI_TUNNEL_MHD()`, which targets the LD Pool CCI of a Multi-Headed
+Device and needs neither.
 
 1. Tunneling Commands to an MLD through a CXL Switch.
 
@@ -196,6 +204,32 @@ that is accessible through an MLD port of a CXL Switch.
    }
    ```
 
+5. Tunneling Commands across a PBR fabric, and building a path hop by hop.
+
+   ```C
+   struct cxlmi_cmd_identify_rsp id;
+   /* the component with PBR-ID 12h, then LD 1 of that MLD */
+   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_PBR_PID, 0x12 },
+			   { CXLMI_TUNNEL_HOP_LD, 1 });
+
+   rc = cxlmi_cmd_identify(ep, &ti, &id);
+   ```
+
+   While crawling, the hops come from what was found so far, e.g. each
+   port of the switch with PBR-ID `pid`:
+
+   ```C
+   struct cxlmi_cmd_identify_rsp id;
+
+   for (port = 0; port < num_ports; port++) {
+	   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_PBR_PID, pid },
+				   { CXLMI_TUNNEL_HOP_PORT, port });
+
+	   rc = cxlmi_cmd_identify(ep, &ti, &id);
+	   /* ... */
+   }
+   ```
+
 Commands with simple payload input/output can use stack-allocated variables,
 while more complex ones require the user to already provide the respective payload
 buffer. Next are a few examples for sending commands directly.
@@ -254,7 +288,7 @@ When sending a command to a device, a return of `0` indicates success.
 Otherwise `-1` is returned to indicate a problem sending the command, while
 `> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`
 (through a tunnel, that of the tunneled command or of the Tunnel Management
-Command at any level), which can be translated to a string with
+Command or Fabric Crawl Out of any hop), which can be translated to a string with
 `cxlmi_cmd_retcode_tostr()`.
 Upon error, the return payload is undefined and should be considered invalid.
 Over MCTP, a command that gets no reply within the endpoint's timeout returns
@@ -266,14 +300,17 @@ a tunnel has another tag, it answers another command, or its length does not
 match the command's or its own payload length field) returns `-1` with
 `errno` set to `EPROTO`. So does a command tunnelled over the Linux mailbox
 ioctl whose reply fails those checks, and a tunnelled command, over either
-transport, whose reply fails the check of a Tunnel Management Command's
-Response Length against the reply it carries. A command that is
+transport, whose reply fails the check of a hop's Response Length against
+the reply it carries. A command that is
 refused before anything is sent
 returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
-has a `level` other than 0, 1 or 2, or to `EOPNOTSUPP` if the endpoint does
+is not a path the library can send (for example a hop's ID too large for its
+type, or a hop after the end of the path that is not 0), to `E2BIG` if a message to tunnel
+is larger than a 16-bit Command Size, or to `EOPNOTSUPP` if the endpoint does
 not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`) and the command is
-an FM-API command or, over MCTP, is sent through a tunnel (each level of a
-tunnel is a Tunnel Management Command, which is an FM-API command).
+an FM-API command or, over MCTP, is sent through a tunnel (each hop of a
+tunnel is a Tunnel Management Command or a Fabric Crawl Out, both FM-API
+commands).
 
    ```C
    err = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &ret);

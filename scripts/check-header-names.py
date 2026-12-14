@@ -20,8 +20,8 @@ HEADERS = ['src/libcxlmi.h', 'src/cxlmi/api-types.h', 'src/cxlmi/log.h']
 
 PREFIX = re.compile(r'^(cxlmi_|CXLMI_|DEFINE_CXLMI_|LIBCXLMI_)')
 RESERVED = re.compile(r'\b(_[A-Z_]\w*)\b')
-# Not ours to rename
-ALLOWED = {'__attribute__', '__cplusplus'}
+# Not ours to rename: the language's own
+ALLOWED = {'__attribute__', '__cplusplus', '__VA_ARGS__'}
 
 
 def uncomment(text):
