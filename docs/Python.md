@@ -154,7 +154,7 @@ Pre-processor macros are not included in the AST, thus are not translated to Pyt
     ```text
     CXLMI_MAX_SUPPORTED_EVENT_RECORDS  # 20
     CXLMI_MAX_SUPPORTED_LOGS           # 7
-    CXL_MAILBOX_MAX_PAYLOAD_SIZE       # 2048 bytes
+    CXLMI_MAX_FEATURE_DATA_SIZE        # 2048 bytes
     ```
 
 ## Usage

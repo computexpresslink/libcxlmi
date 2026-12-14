@@ -1009,7 +1009,7 @@ int main(int argc, char **argv)
 	struct cxlmi_endpoint *ep, *tmp;
 	int rc = EXIT_FAILURE;
 
-	ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx) {
 		fprintf(stderr, "cannot create new context object\n");
 		goto exit;

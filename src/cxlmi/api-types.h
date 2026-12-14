@@ -2,13 +2,11 @@
 /*
  * This file is part of libcxlmi.
  */
-#ifndef _LIBCXLMI_API_TYPES_H
-#define _LIBCXLMI_API_TYPES_H
+#ifndef LIBCXLMI_API_TYPES_H
+#define LIBCXLMI_API_TYPES_H
 
 #include <stdint.h>
 #include <stdbool.h>
-
-#include <linux/types.h>
 
 /* CXL r3.1 Figure 7-19: CCI Message Format */
 struct cxlmi_cci_msg {
@@ -271,10 +269,13 @@ struct cxlmi_cmd_get_feature_req {
 	uint8_t selection;
 } __attribute__((packed));
 
-/* CXL r3.2 Figure 8-14: Mailbox Registers */
-#define CXL_MAILBOX_MAX_PAYLOAD_SIZE (1 << 11)
+/*
+ * The most feature data one Get Feature returns: a limit of the library,
+ * not of the spec. Read larger features in parts, with Offset.
+ */
+#define CXLMI_MAX_FEATURE_DATA_SIZE (1 << 11)
 struct cxlmi_cmd_get_feature_rsp {
-	uint8_t feature_data[CXL_MAILBOX_MAX_PAYLOAD_SIZE];
+	uint8_t feature_data[CXLMI_MAX_FEATURE_DATA_SIZE];
 } __attribute__((packed));
 
 /* CXL r3.2 Section 8.2.10.6.3 Set Feature (Opcode 0502h) */

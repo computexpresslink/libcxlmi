@@ -2,8 +2,8 @@
 /*
  * This file is part of libcxlmi.
  */
-#ifndef __LIBCXLMI_H__
-#define __LIBCXLMI_H__
+#ifndef LIBCXLMI_H
+#define LIBCXLMI_H
 
 #include <stddef.h>
 #include <stdio.h>
@@ -407,7 +407,7 @@ struct cxlmi_tunnel_info {
 	bool mhd;
 };
 
-#define __TUNNEL_INITIALIZER(_port, _ld, _level, _mhd)	\
+#define CXLMI_TUNNEL_INITIALIZER(_port, _ld, _level, _mhd)	\
 		{ .port = _port \
 		, .ld = _ld \
 		, .level = _level \
@@ -420,7 +420,7 @@ struct cxlmi_tunnel_info {
  * @ld: Logical Device (LD) id within an MLD
  */
 #define DEFINE_CXLMI_TUNNEL_MLD(name, ld)				\
-	struct cxlmi_tunnel_info name =	 __TUNNEL_INITIALIZER(-1, ld, 1, 0)
+	struct cxlmi_tunnel_info name =	 CXLMI_TUNNEL_INITIALIZER(-1, ld, 1, 0)
 
 /**
  * Tunneling Commands to an MLD through a CXL Switch.
@@ -429,7 +429,7 @@ struct cxlmi_tunnel_info {
  * @port: switch downstream port number
  */
 #define DEFINE_CXLMI_TUNNEL_SWITCH(name, port)				\
-	struct cxlmi_tunnel_info name =	__TUNNEL_INITIALIZER(port, -1, 1, 0)
+	struct cxlmi_tunnel_info name =	CXLMI_TUNNEL_INITIALIZER(port, -1, 1, 0)
 
 /**
  * Tunneling Commands to an LD in an MLD through a CXL Switch.
@@ -439,7 +439,7 @@ struct cxlmi_tunnel_info {
  * @ld: Logical Device (LD) id within an MLD (inner tunnel)
  */
 #define DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)			\
-	struct cxlmi_tunnel_info name =  __TUNNEL_INITIALIZER(port, ld, 2, 0)
+	struct cxlmi_tunnel_info name =  CXLMI_TUNNEL_INITIALIZER(port, ld, 2, 0)
 
 /**
  * Tunneling Commands to the LD Pool CCI in a Multi-Headed Device.
@@ -447,7 +447,7 @@ struct cxlmi_tunnel_info {
  * @name: tunnel variable name
  */
 #define DEFINE_CXLMI_TUNNEL_MHD(name)					\
-	struct cxlmi_tunnel_info name =  __TUNNEL_INITIALIZER(-1, -1, 1, 1)
+	struct cxlmi_tunnel_info name =  CXLMI_TUNNEL_INITIALIZER(-1, -1, 1, 1)
 
 /**
  * Inline tunnel specifiers for use directly in function calls.
@@ -461,16 +461,16 @@ struct cxlmi_tunnel_info {
 #define CXLMI_NO_TUNNEL  NULL
 
 #define CXLMI_TUNNEL_MLD(ld) \
-	(&(struct cxlmi_tunnel_info)__TUNNEL_INITIALIZER(-1, ld, 1, 0))
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(-1, ld, 1, 0))
 
 #define CXLMI_TUNNEL_SWITCH(port) \
-	(&(struct cxlmi_tunnel_info)__TUNNEL_INITIALIZER(port, -1, 1, 0))
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(port, -1, 1, 0))
 
 #define CXLMI_TUNNEL_SWITCH_MLD(port, ld) \
-	(&(struct cxlmi_tunnel_info)__TUNNEL_INITIALIZER(port, ld, 2, 0))
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(port, ld, 2, 0))
 
 #define CXLMI_TUNNEL_MHD \
-	(&(struct cxlmi_tunnel_info)__TUNNEL_INITIALIZER(-1, -1, 1, 1))
+	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(-1, -1, 1, 1))
 
 /*
  * Definitions for Generic Component Commands, per CXL r3.1 Table 8-37.

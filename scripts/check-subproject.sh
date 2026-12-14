@@ -56,7 +56,7 @@ int main(void)
 	struct cxlmi_cmd_get_supported_logs_rsp *logs = NULL;
 	struct cxlmi_ctx *ctx;
 
-	ctx = cxlmi_new_ctx(stderr, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stderr, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx)
 		return 1;
 	cxlmi_free_ctx(ctx);

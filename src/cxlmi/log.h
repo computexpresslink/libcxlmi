@@ -3,18 +3,13 @@
  * This file is part of libcxlmi.
  */
 
-#ifndef _LIBCXLMI_LOG_H
-#define _LIBCXLMI_LOG_H
+#ifndef LIBCXLMI_LOG_H
+#define LIBCXLMI_LOG_H
 
-#include <stdio.h>
-#include <stdbool.h>
+/* The log levels cxlmi_new_ctx() takes are syslog's, LOG_ERR and so on */
 #include <syslog.h>
 
-#ifndef MAX_LOGLEVEL
-#  define MAX_LOGLEVEL LOG_DEBUG
-#endif
-#ifndef DEFAULT_LOGLEVEL
-#  define DEFAULT_LOGLEVEL LOG_NOTICE
-#endif
+/* A log level for cxlmi_new_ctx(), and the one used without a context */
+#define CXLMI_DEFAULT_LOGLEVEL LOG_NOTICE
 
 #endif

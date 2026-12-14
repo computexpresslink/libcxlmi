@@ -426,7 +426,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+    ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
     if (!ctx) {
         fprintf(stderr, "cannot create new context object\n");
         free(ext_list);

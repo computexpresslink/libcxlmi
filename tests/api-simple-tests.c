@@ -143,7 +143,7 @@ static int test_ep_duplicates_mctp(unsigned int nid, int8_t eid)
 	struct cxlmi_ctx *ctx;
 	int rc = 0, nerr = 0;
 
-	ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx) {
 		fprintf(stderr, "cannot create new context object\n");
 		return -1;
@@ -182,7 +182,7 @@ static int test_ep_duplicates_ioctl(char *devname)
 	struct cxlmi_ctx *ctx;
 	int nerr = 0;
 
-	ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx) {
 		fprintf(stderr, "cannot create new context object\n");
 		return -1;
@@ -217,7 +217,7 @@ static int test_mixed_ep(unsigned int nid, int8_t eid, char *devname)
 	struct cxlmi_ctx *ctx;
 	int nerr = 0;
 
-	ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx) {
 		fprintf(stderr, "cannot create new context object\n");
 		return -1;
@@ -253,7 +253,7 @@ static int test_scan_ioctl(void)
 	int nerr = 0;
 	int scan_result;
 
-	ctx = cxlmi_new_ctx(stdout, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx) {
 		fprintf(stderr, "cannot create new context object\n");
 		return -1;

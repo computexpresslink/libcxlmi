@@ -681,7 +681,7 @@ Return payload:
 
    ```C
 struct cxlmi_cmd_get_feature_rsp {
-	uint8_t feature_data[CXL_MAILBOX_MAX_PAYLOAD_SIZE];
+	uint8_t feature_data[CXLMI_MAX_FEATURE_DATA_SIZE];
 };
    ```
 

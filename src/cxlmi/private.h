@@ -378,6 +378,9 @@ struct cxlmi_endpoint {
 void __attribute__((format(printf, 4, 5)))
 __cxlmi_msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, ...);
 
+/* Messages above this level are compiled out */
+#define MAX_LOGLEVEL LOG_DEBUG
+
 #define cxlmi_msg(c, lvl, format, ...)					\
 	do {								\
 		if ((lvl) <= MAX_LOGLEVEL)				\

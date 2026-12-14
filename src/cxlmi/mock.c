@@ -287,7 +287,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		mock->last_tunnel = *ti;
 	else
 		mock->last_tunnel = (struct cxlmi_tunnel_info)
-			__TUNNEL_INITIALIZER(-1, -1, 0, 0);
+			CXLMI_TUNNEL_INITIALIZER(-1, -1, 0, 0);
 
 	req_pl_size = cci_msg_pl_length(req_msg);
 

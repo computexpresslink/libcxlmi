@@ -26,7 +26,7 @@ jobs:
           shellcheck --severity=warning scripts/*.sh
 
   exports:
-    name: Exports
+    name: Public headers
     runs-on: ubuntu-24.04
 
     steps:
@@ -34,6 +34,9 @@ jobs:
 
       - name: Check that every public function is marked CXLMI_EXPORT
         run: scripts/check-exports.py
+
+      - name: Check the names the installed headers define
+        run: scripts/check-header-names.py
 
   doc-examples:
     name: Doc examples

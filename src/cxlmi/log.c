@@ -49,7 +49,7 @@ cxlmi_vmsg(struct cxlmi_ctx *c, int lvl,
 
 	if (c && lvl > c->log_level)
 		return;
-	if (!c && lvl > DEFAULT_LOGLEVEL)
+	if (!c && lvl > CXLMI_DEFAULT_LOGLEVEL)
 		return;
 
 	if (c && c->log_timestamp) {

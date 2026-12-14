@@ -71,7 +71,7 @@ int main(void)
 {
 	struct cxlmi_ctx *ctx;
 
-	ctx = cxlmi_new_ctx(stderr, DEFAULT_LOGLEVEL);
+	ctx = cxlmi_new_ctx(stderr, CXLMI_DEFAULT_LOGLEVEL);
 	if (!ctx)
 		return 1;
 	cxlmi_free_ctx(ctx);
@@ -95,12 +95,12 @@ EOF
 cat >"$tmp/app/first.c" <<'EOF'
 #include "log.h"
 #include <libcxlmi.h>
-void f(void) { app_log("x"); (void)cxlmi_new_ctx(stderr, DEFAULT_LOGLEVEL); }
+void f(void) { app_log("x"); (void)cxlmi_new_ctx(stderr, CXLMI_DEFAULT_LOGLEVEL); }
 EOF
 cat >"$tmp/app/second.c" <<'EOF'
 #include <libcxlmi.h>
 #include "log.h"
-void f(void) { app_log("x"); (void)cxlmi_new_ctx(stderr, DEFAULT_LOGLEVEL); }
+void f(void) { app_log("x"); (void)cxlmi_new_ctx(stderr, CXLMI_DEFAULT_LOGLEVEL); }
 EOF
 for order in first second; do
 	check "app log.h included $order" \

@@ -1334,12 +1334,18 @@ directory each and give the commits that made the change:
 scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 ```
 
-The Lint workflow also checks that every function the installed headers
-declare is defined with `CXLMI_EXPORT`, so none is dropped from the
-library when it is built with hidden visibility:
+The Lint workflow also checks the installed headers:
+
+- every function they declare is defined with `CXLMI_EXPORT`, so none is
+  dropped from the library when it is built with hidden visibility;
+- every macro, struct, union, enum and enumerator they define starts with
+  `cxlmi_`, `CXLMI_`, `DEFINE_CXLMI_` or (include guards) `LIBCXLMI_`, and
+  none is a reserved identifier, so they don't collide with an
+  application's own names.
 
 ```bash
 scripts/check-exports.py
+scripts/check-header-names.py
 ```
 
 ## Doc Checks
