@@ -80,7 +80,7 @@ The QEMU side is more involved. A short summary of what the device is supposed t
 1. A bunch of sanity checks to see if the extents in the request are valid
     - There are multiple ways for the FM to select which extents we want the device to give to the host. Only the "prescriptive" selection policy is currently supported, which means sending an explicit list of extents with their starting device physical address (DPA) and length
 2. Adding those extents to the "pending list" while we wait for the host to accept them
-3. Creating an event record for this information, putting it in thee event log, and triggering an interrupt to the host
+3. Creating an event record for this information, putting it in the event log, and triggering an interrupt to the host
 
 ### libcxlmi Implementation:
 The spec defines the request and response payload. Command 0x5604 only has a request payload and does not expect a response. Following how other commands are implemented:

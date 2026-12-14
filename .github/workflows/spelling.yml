@@ -23,4 +23,4 @@ jobs:
           sudo apt-get install -y codespell
 
       - name: Run codespell
-        run: codespell src/ tests/ examples/
+        run: codespell src/ tests/ examples/ docs/ scripts/ README.md .github/ meson.build meson_options.txt
