@@ -419,4 +419,12 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		 struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 		 size_t rsp_msg_sz_min);
 
+/*
+ * for mock.c: check a reply as the MCTP transport receives it, len bytes of
+ * it; -1 with errno EPROTO if it fails
+ */
+int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
+			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
+			  size_t len, bool fixed_length, size_t min_length);
+
 #endif /* _LIBCXLMI_PRIVATE_H */

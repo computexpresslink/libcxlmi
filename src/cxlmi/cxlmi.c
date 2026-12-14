@@ -375,9 +375,9 @@ CXLMI_EXPORT void cxlmi_close(struct cxlmi_endpoint *ep)
  * errno EPROTO, as for any other malformed reply. A reply that passes them
  * returns its return code.
  */
-static int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
-			 struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
-			 size_t len, bool fixed_length, size_t min_length)
+int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
+			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
+			  size_t len, bool fixed_length, size_t min_length)
 {
 	uint32_t pl_length;
 	uint16_t return_code;
