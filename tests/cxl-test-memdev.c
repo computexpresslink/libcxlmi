@@ -279,7 +279,7 @@ static void test_get_poison_list(struct cxlmi_endpoint *ep)
 	req.get_poison_list_phy_addr = 0;
 	req.get_poison_list_phy_addr_len = 0x10000; /* 64KB */
 
-	rc = cxlmi_cmd_get_poison_list(ep, get_tunnel_info(), &req, rsp);
+	rc = cxlmi_cmd_memdev_get_poison_list(ep, get_tunnel_info(), &req, rsp);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_poison_list", "not supported");
 		free(rsp);

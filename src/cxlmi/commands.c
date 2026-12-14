@@ -1627,7 +1627,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 }
 
 CXLMI_EXPORT int
-cxlmi_cmd_get_poison_list(struct cxlmi_endpoint *ep,
+cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 		     struct cxlmi_tunnel_info *ti,
 		     struct cxlmi_cmd_memdev_get_poison_list_req *in,
 		     struct cxlmi_cmd_memdev_get_poison_list_rsp *ret)

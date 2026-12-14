@@ -670,7 +670,7 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_set_alert_config()` - Set alert configuration
 - `cxlmi_cmd_memdev_get_shutdown_state()` - Get shutdown state
 - `cxlmi_cmd_memdev_set_shutdown_state()` - Set shutdown state
-- `cxlmi_cmd_get_poison_list()` - Get poison list
+- `cxlmi_cmd_memdev_get_poison_list()` - Get poison list
 - `cxlmi_cmd_memdev_inject_poison()` - Inject poison
 - `cxlmi_cmd_memdev_clear_poison()` - Clear poison
 - `cxlmi_cmd_memdev_get_scan_media_capabilities()` - Get scan media capabilities

@@ -458,7 +458,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 			       i, inject_poison[i].inject_poison_phy_addr);
 		}
 
-		rc[i] = cxlmi_cmd_get_poison_list(ep, NULL, &get_poison_list_req[i],
+		rc[i] = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &get_poison_list_req[i],
 						  plist);
 		if (rc[i])
 			goto out;

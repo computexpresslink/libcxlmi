@@ -2018,7 +2018,7 @@ static int test_cmd_get_poison_list(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -7166,7 +7166,7 @@ static int test_edge_get_poison_list_empty(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -7203,7 +7203,7 @@ static int test_edge_get_poison_list_multiple(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -7701,7 +7701,7 @@ static int test_edge_poison_list_overflow(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -8060,7 +8060,7 @@ static int test_payload_get_poison_list(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS, &ret, sizeof(ret));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -10806,7 +10806,7 @@ static int test_response_memdev_get_poison_list(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -12895,7 +12895,7 @@ static int test_endian_get_poison_list_request(void)
 	uint8_t wire_rsp[32] = {0};
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
 	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, cmd_payload, &cmd_payload_size);
 	teardown();
 
@@ -12963,7 +12963,7 @@ static int test_endian_get_poison_list_response(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				wire_rsp_buf, sizeof(wire_rsp_buf));
-	rc = cxlmi_cmd_get_poison_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -14564,7 +14564,7 @@ static int call_4300(void *ret)
 		.get_poison_list_phy_addr_len = 1,
 	};
 
-	return cxlmi_cmd_get_poison_list(test_ep, NULL, &req, ret);
+	return cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
 }
 
 static int call_4305(void *ret)

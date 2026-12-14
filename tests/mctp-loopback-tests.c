@@ -715,7 +715,7 @@ static void test_commands(bool is_switch)
 			      sizeof(scan->record[0]));
 		if (!poison || !scan)
 			die("out of memory");
-		rc = cxlmi_cmd_get_poison_list(ep, NULL, &poison_req, poison);
+		rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &poison_req, poison);
 		CHECK(rc == 0 && poison->more_err_media_record_cnt == 1 &&
 		      poison->records[0].media_err_addr == 0x40,
 		      "get poison list: %d, %u records", rc,
