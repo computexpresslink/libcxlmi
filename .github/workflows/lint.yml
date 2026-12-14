@@ -17,14 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install shellcheck
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-
+      # The runner image has shellcheck, so this job needs no apt-get,
+      # which fails when one of the image's package sources does.
       # Warnings and errors; the style notes are left to the author.
       - name: Run shellcheck
-        run: shellcheck --severity=warning scripts/*.sh
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning scripts/*.sh
 
   doc-examples:
     name: Doc examples
@@ -33,10 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y meson clang
+      # clang and ninja come with the runner image; meson from PyPI, not
+      # apt-get, which fails when one of the image's package sources does.
+      - name: Install meson
+        run: pipx install meson
 
       # For the config.h that ccan's headers include
       - name: Configure
