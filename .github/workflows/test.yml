@@ -120,6 +120,9 @@ jobs:
       - name: Run tests
         run: meson test -C build --print-errorlogs
 
+      - name: Check the Python examples in the docs
+        run: scripts/check-doc-python.py --build build
+
       - name: Check the generated module loads the library by name
         run: |
           grep -q "ctypes.CDLL('libcxlmi.so')" build/src/python/cxlmi.py

@@ -1334,19 +1334,32 @@ scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 
 ## Doc Checks
 
-CI compiles the C examples in `README.md`, this file and
-`docs/Vendor-Specific-Commands.md` against the library's headers, and checks
-the links between the docs. To run them, with clang and a configured build
-directory:
+CI checks the docs against the code:
+
+- The C examples in `README.md`, this file and
+  `docs/Vendor-Specific-Commands.md` are compiled against the library's
+  headers. The examples may leave things to the reader, such as a buffer to
+  fill in, but every libcxlmi function, structure, field, macro and constant
+  they use must exist and be used with the right arguments.
+- Each payload structure, prototype and `DEFINE_CXLMI_TUNNEL_*()` macro in
+  the command references must match the headers, token for token, ignoring
+  comments, whitespace and `__attribute__((packed))`. Each command function
+  must have a section.
+- The Python examples in `docs/Python.md` are checked against the generated
+  bindings without being run: every name must exist, struct fields must be
+  real, and library functions must get the right number of arguments, none by
+  keyword.
+- The links between the docs must resolve.
+
+To run them, with clang and a configured build directory, and for the Python
+check, a build with `-Dpython=enabled`:
 
 ```bash
 scripts/check-doc-examples.py --build build
+scripts/check-doc-references.py
+scripts/check-doc-python.py --build build
 scripts/check-doc-links.py
 ```
-
-The examples may leave things to the reader, such as a buffer to fill in,
-but every libcxlmi function, structure, field, macro and constant they use
-must exist and be used with the right arguments.
 
 ## Adding New Tests
 
