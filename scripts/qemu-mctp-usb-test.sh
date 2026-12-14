@@ -157,6 +157,8 @@ truncate -s 1M "$WORKDIR/lsa1.raw" "$WORKDIR/lsa2.raw"
 PBR_ARGS=()
 USP_PBR=""
 if [ -n "$PBR" ]; then
+    # The commas are QEMU's, inside one argument
+    # shellcheck disable=SC2054
     PBR_ARGS=(-device cxl-pbr-switch,id=pbr0,sn=0x5000)
     USP_PBR=",pbr-switch=pbr0"
 fi
