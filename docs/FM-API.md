@@ -430,7 +430,7 @@ enum cxlmi_tunnel_hop_type {
 struct cxlmi_tunnel_hop {
 	uint8_t type;
 	uint16_t id;
-};
+} __attribute__((packed));
 
 struct cxlmi_tunnel_info {
 	struct cxlmi_tunnel_hop hops[CXLMI_TUNNEL_MAX_HOPS];

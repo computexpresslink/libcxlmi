@@ -2945,6 +2945,45 @@ static int test_mock_last_tunnel(void)
 	return 0;
 }
 
+/*
+ * A tunnel has no padding, so a caller can compare two with memcmp(), e.g.
+ * the tunnel the mock recorded with one declared with the macros, without
+ * reading its fields
+ */
+static int test_tunnel_memcmp(void)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_tunnel_info got;
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(sw_ld, 3, 1);
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(same, 3, 1);
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(other, 3, 2);
+	DEFINE_CXLMI_TUNNEL(pbr, { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
+			    { CXLMI_TUNNEL_HOP_PBR_PORT, 7 });
+	DEFINE_CXLMI_TUNNEL(pbr_same, { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
+			    { CXLMI_TUNNEL_HOP_PBR_PORT, 7 });
+
+	ASSERT_EQ(sizeof(struct cxlmi_tunnel_hop), 3, "a hop has padding");
+	ASSERT_EQ(sizeof(struct cxlmi_tunnel_info),
+		  3 * CXLMI_TUNNEL_MAX_HOPS, "a tunnel has padding");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+
+	memset(&got, 0xa5, sizeof(got));
+	cxlmi_cmd_identify(test_ep, &sw_ld, &id);
+	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &got), 0, "get failed");
+	ASSERT_TRUE(!memcmp(&got, &same, sizeof(got)), "recorded tunnel differs");
+	ASSERT_TRUE(memcmp(&got, &other, sizeof(got)), "another LD compares equal");
+
+	memset(&got, 0xa5, sizeof(got));
+	cxlmi_cmd_identify(test_ep, &pbr, &id);
+	cxlmi_mock_get_last_tunnel(test_ep, &got);
+	ASSERT_TRUE(!memcmp(&got, &pbr_same, sizeof(got)),
+		    "recorded PBR tunnel differs");
+
+	teardown();
+	return 0;
+}
+
 /* Send Identify through @ti: 0 if it was sent, else errno, nothing sent */
 static int send_through(struct cxlmi_tunnel_info *ti)
 {
@@ -15030,6 +15069,7 @@ int main(void)
 	RUN_TEST(test_mock_last_tunnel);
 	RUN_TEST(test_mock_bad_tunnel_path);
 	RUN_TEST(test_tunnel_macros);
+	RUN_TEST(test_tunnel_memcmp);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_mock_timeout);

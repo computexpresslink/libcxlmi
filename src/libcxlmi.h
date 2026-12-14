@@ -406,11 +406,13 @@ enum cxlmi_tunnel_hop_type {
  * struct cxlmi_tunnel_hop - One hop of a tunnel
  * @type: &enum cxlmi_tunnel_hop_type
  * @id: the target, as @type says
+ *
+ * Packed, so a tunnel has no padding and two can be compared with memcmp().
  */
 struct cxlmi_tunnel_hop {
 	uint8_t type;
 	uint16_t id;
-};
+} __attribute__((packed));
 
 #define CXLMI_TUNNEL_MAX_HOPS 8
 

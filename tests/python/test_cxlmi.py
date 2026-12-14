@@ -39,6 +39,13 @@ class TestTunneling(unittest.TestCase):
             ti.hops[n].id = i
         return ti
 
+    def test_tunnel_layout(self):
+        """A hop is 3 bytes and a tunnel 24, as in C, with no padding"""
+        self.assertEqual(ctypes.sizeof(cxlmi.struct_cxlmi_tunnel_hop), 3)
+        self.assertEqual(ctypes.sizeof(cxlmi.struct_cxlmi_tunnel_info),
+                         3 * len(cxlmi.struct_cxlmi_tunnel_info().hops))
+        self.assertEqual(cxlmi.struct_cxlmi_tunnel_hop.id.offset, 1)
+
     def test_tunnel_mld(self):
         """An LD of an MLD: one hop"""
         ti = self.path((cxlmi.CXLMI_TUNNEL_HOP_LD, 5))
