@@ -1973,6 +1973,9 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_next_endpoint(struct cxlmi_ctx *ctx,
 void arm_cci_request(struct cxlmi_endpoint *ep, struct cxlmi_cci_msg *req,
 		     size_t req_pl_sz, uint8_t cmdset, uint8_t cmd)
 {
+	/* the CCI message header, Table 7-16: the payload starts at 0Ch */
+	CXLMI_BUILD_BUG_ON(sizeof(*req) != 0xc);
+
 	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
 		struct cxlmi_transport_mctp *mctp = ep->transport_data;
 

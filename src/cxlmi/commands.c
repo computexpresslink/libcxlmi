@@ -133,6 +133,7 @@ CXLMI_EXPORT int cxlmi_cmd_set_response_msg_limit(struct cxlmi_endpoint *ep,
 	int rc = 0;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 1);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -199,6 +200,8 @@ CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 	int i, rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->records) != 0x80);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -270,6 +273,8 @@ CXLMI_EXPORT int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 	struct cxlmi_cci_msg rsp;
 	ssize_t req_sz, handles_sz = (in->nr_recs) * sizeof(*(in->handles));
 	int i, rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
 
 	req_sz = sizeof(*req_pl) + handles_sz + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -505,6 +510,8 @@ CXLMI_EXPORT int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 	ssize_t req_sz;
 	int rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x80);
+
 	req_sz = sizeof(*req_pl) + data_sz + sizeof(*req);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -613,6 +620,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 	int rc, i;
 	ssize_t rsp_sz;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->entries) != 0x14);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+
 	arm_cci_request(ep, &req, 0, LOGS, GET_SUPPORTED);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
@@ -659,6 +669,8 @@ CXLMI_EXPORT int cxlmi_cmd_get_log(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz;
 	int rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
+
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -697,6 +709,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_log_cel(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -837,6 +852,10 @@ cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->entries) != 0x14);
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -897,6 +916,8 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->supported_feature_entries[0]) != 0x30);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -1022,6 +1043,8 @@ CXLMI_EXPORT int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl) + feature_data_sz;
 	req = calloc(1, req_sz);
@@ -1402,6 +1425,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_lsa(struct cxlmi_endpoint *ep,
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz, req_pl_sz;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
 	req_pl_sz = sizeof(*req_pl) + data_sz;
 	req_sz = sizeof(*req) + req_pl_sz;
 	req = calloc(1, req_sz);
@@ -1614,6 +1639,10 @@ cxlmi_cmd_get_poison_list(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->records[0]) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
+
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -1793,6 +1822,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	int i, rc;
 	ssize_t rsp_sz;
 
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->record[0]) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
+
 	arm_cci_request(ep, &req, 0, MEDIA_AND_POISON, GET_SCAN_MEDIA_RESULTS);
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
 		 (CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp_pl->record[0]));
@@ -1867,6 +1899,8 @@ int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 12);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->entry) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0xc);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -1923,6 +1957,9 @@ int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 	size_t req_sz, req_pl_sz;
 	uint32_t i;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in->dpa_range_list) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
 	/*
 	 * Refuse more ranges than one request can carry before sizing it:
 	 * the multiplication would otherwise wrap a 32-bit size_t, leaving
@@ -1970,6 +2007,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_security_state(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	int rc;
 	ssize_t rsp_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	arm_cci_request(ep, &req, 0, PERSISTENT_MEM, GET_SECURITY_STATE);
 
@@ -2119,6 +2158,8 @@ cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz, req_pl_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
 
 	req_pl_sz = sizeof(*req_pl) + data_sz;
 	req_sz = sizeof(*req) + req_pl_sz;
@@ -2314,6 +2355,10 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	uint32_t count;
 	int i, rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->extents[0]) != 0x28);
+
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -2394,6 +2439,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
        size_t req_sz, req_pl_sz;
        uint32_t i;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x18);
+
        if (dc_extents_too_many(ep, "Add Dynamic Capacity Response",
 			       in->updated_extent_list_size, sizeof(*req_pl),
 			       sizeof(in->extents[0])))
@@ -2429,6 +2477,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 	size_t req_sz, req_pl_sz;
 	uint32_t i;
 	int rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x18);
 
 	if (dc_extents_too_many(ep, "Release Dynamic Capacity",
 				in->updated_extent_list_size, sizeof(*req_pl),
@@ -2508,6 +2559,10 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->ports) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
 	req_sz = sizeof(*req_pl) + in->num_ports + sizeof(*req);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -2570,6 +2625,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_phys_port_control(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -2790,6 +2847,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz, rsp_pl_sz, rsp_sz_min;
 	int rc = -1;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 3);
+	CXLMI_BUILD_BUG_ON(sizeof(struct cxlmi_cmd_fmapi_vppb_info) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(struct cxlmi_cmd_fmapi_vcs_info_block) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
 	req_sz = sizeof(*req) + sizeof(*req_pl) + in->num_vcs;
 	req = calloc(1, req_sz);
 	if (!req)
@@ -2972,6 +3034,7 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	int rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	/* 4KB maximum */
 	datalen = min(in->transaction_len, 0x1000);
@@ -3077,6 +3140,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->ld_allocation_list) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -3150,6 +3215,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req) +
 		in->number_ld * sizeof(*in->ld_allocation_list);
@@ -3333,6 +3401,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_qos_allocated_bw(struct cxlmi_endpoint *ep,
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -3383,6 +3452,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_allocated_bw(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req) +
 		in->number_ld * sizeof(*ret->qos_allocation_fraction);
@@ -3439,6 +3511,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_qos_bw_limit(struct cxlmi_endpoint *ep,
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -3489,6 +3562,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	int i, rc = -1;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req) +
 		in->number_ld * sizeof(*ret->qos_limit_fraction);
@@ -3545,6 +3621,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 	int rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -3600,6 +3677,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 	int rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl->head_info_list) != 9);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -3704,6 +3783,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_reg_config(struct cxlmi_endpoint *ep,
 	void *p;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 340);
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 
@@ -3826,6 +3906,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *e
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 12);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x18);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->extents[0]) != 0x28);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -3886,6 +3968,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	size_t req_sz, rsp_sz, req_pl_size;
 	uint32_t i;
 
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
+	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
+
 	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Add",
 				in->ext_count, sizeof(*req_pl),
 				sizeof(*in->extents)))
@@ -3930,6 +4015,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz, req_pl_size;
 	uint32_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
+	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
 
 	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Release",
 				in->ext_count, sizeof(*req_pl),
@@ -4035,6 +4123,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x08);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->tags_list[0]) != 0x54);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -5498,6 +5588,11 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 	ssize_t req_sz, rsp_sz, rsp_sz_min;
 	int i, rc = -1;
 	void *p;
+
+	/* a region's configuration, and the response with the most, 8 */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->region_configs[0]) != 0x28);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x158);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 
