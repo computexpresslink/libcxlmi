@@ -29,7 +29,7 @@ The upstream ctypeslib2 release from PyPI works; no fork is needed. ctypes itsel
 is part of the Python standard library.
 
 For example, on Debian or Ubuntu:
-```
+```bash
 # Install clang (the distribution's version, e.g. 14 on Debian 12,
 # 18 on Ubuntu 24.04)
 sudo apt-get install clang
@@ -114,7 +114,7 @@ see this error, update libcxlmi rather than ctypeslib2.
 
 1. "This param type is not defined" warning
 Ex:
-```
+```text
 INFO:cursorhandler:This param type is not declared: uint8_t
 ```
 ctypeslib2 uses the clang AST, which does not expose #define macros. Some uint types
@@ -126,7 +126,7 @@ type conversion.
 
 2. "Bad source code, bitsize == -16 on __" warning
 Ex:
-```
+```text
 WARNING:cursorhandler:Bad source code, bitsize == -16 <0 on records
 ```
 ctypeslib2 can trigger this warning for flex-arrays, as the clang AST internally represents
@@ -151,7 +151,7 @@ Pre-processor macros are not included in the AST, thus are not translated to Pyt
 
     Unsupported constants include (non-comprehensive):
 
-    ```
+    ```text
     CXLMI_MAX_SUPPORTED_EVENT_RECORDS  # 20
     CXLMI_MAX_SUPPORTED_LOGS           # 7
     CXL_MAILBOX_MAX_PAYLOAD_SIZE       # 2048 bytes
@@ -215,12 +215,17 @@ def main():
         if not ep:
             print(f"Failed to open device: {device_name}")
             return 1
+        # ... send commands to ep ...
+        cxlmi.cxlmi_close(ep)
+    finally:
+        cxlmi.cxlmi_free_ctx(ctx)
+    return 0
 ```
 
 ### Byte Strings
 Fixed-size byte-strings are not automatically 0-padded. For example, take the
 set_passphrase request struct:
-```
+```C
 /* CXL r3.1 Section 8.2.9.9.6.2: Set Passphrase (Opcode 4501h) */
 struct cxlmi_cmd_memdev_set_passphrase_req {
 	uint8_t passphrase_type;
@@ -232,13 +237,13 @@ struct cxlmi_cmd_memdev_set_passphrase_req {
 The following Python assignment will fail because ctypes expects an array object of exactly the same type (c_ubyte * 32), not raw bytes.
 
 Even if it did accept the bytes, ctypes never automatically pads them with zeros; it would truncate or reject them depending on context:
-```
+```python
 set_pass = cxlmi.struct_cxlmi_cmd_memdev_set_passphrase_req()
 set_pass.current_passphrase = b'current_pass'
 ```
 
 Use the built-in `ljust` or left-justify method to pad with 0s:
-```
+```python
 set_pass = cxlmi.struct_cxlmi_cmd_memdev_set_passphrase_req()
 set_pass.current_passphrase = b'current_pass'.ljust(32, b'\0')
 ```
