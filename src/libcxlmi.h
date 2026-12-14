@@ -847,10 +847,41 @@ int cxlmi_cmd_fmapi_get_domain_validation_sv(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_domain_validation_sv_req *in,
 			struct cxlmi_cmd_fmapi_get_domain_validation_sv_rsp *ret);
 
+/**
+ * cxlmi_cmd_fmapi_get_vcs_info() - Get Virtual CXL Switch Info (5200h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Start vPPB, vPPB List Limit and Number of VCSs, each at least 1,
+ *	then that many VCS IDs.
+ * @ret: room for 4 + @in->num_vcs * (4 + 4 * @in->vppb_list_limit) bytes.
+ *
+ * Each VCS information block in @ret holds
+ * CXLMI_VCS_INFO_NUM_ENTRIES(block, @in->vppb_list_limit) vPPB entries,
+ * so the blocks differ in size; cxlmi_fmapi_vcs_info_block() finds them.
+ * On success the library has checked that the blocks fill the reply
+ * exactly. Bytes of @ret past the reply are set to 0.
+ *
+ * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if
+ * vPPB List Limit or Number of VCSs is 0, or EPROTO if the reply is not
+ * Number of VCSs blocks, at most @in->num_vcs, that fill it exactly.
+ */
 int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_fmapi_get_vcs_info_req *in,
 				 struct cxlmi_cmd_fmapi_get_vcs_info_rsp *ret);
+
+/**
+ * cxlmi_fmapi_vcs_info_block() - A VCS information block in a Get Virtual
+ * CXL Switch Info response.
+ * @rsp: response filled by a successful cxlmi_cmd_fmapi_get_vcs_info()
+ * @vppb_list_limit: the vPPB List Limit of its request
+ * @index: the block, from 0
+ *
+ * Return: the block, or NULL if @index is not less than @rsp->num_vcs.
+ */
+struct cxlmi_cmd_fmapi_vcs_info_block *
+cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
+			   uint8_t vppb_list_limit, unsigned int index);
 int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_bind_vppb_req *in);

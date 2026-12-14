@@ -759,7 +759,7 @@ struct cxlmi_cmd_fmapi_get_domain_validation_sv_rsp {
 	uint8_t secret_value_uuid[0x10];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.2.1: Get Virtual CXL Switch Info (Opcode 5200h) */
+/* CXL r4.0 Section 7.6.7.2.1: Get Virtual CXL Switch Info (Opcode 5200h) */
 struct cxlmi_cmd_fmapi_get_vcs_info_req {
 	uint8_t start_vppb;
 	uint8_t vppb_list_limit;
@@ -767,6 +767,11 @@ struct cxlmi_cmd_fmapi_get_vcs_info_req {
 	uint8_t vcs_id_list[];
 } __attribute__((packed));
 
+/*
+ * Table 7-34, bytes 4 through 7: one vPPB entry. Bytes 5 and 6 are one
+ * field: for Binding Status 04h (Bound PID, PBR switches) bits 11:0 are
+ * the Bound PID, which CXLMI_VPPB_BOUND_PID() gives.
+ */
 struct cxlmi_cmd_fmapi_vppb_info {
 	uint8_t binding_status;
 	uint8_t bound_port_id;
@@ -774,6 +779,14 @@ struct cxlmi_cmd_fmapi_vppb_info {
 	uint8_t rsv1;
 } __attribute__((packed));
 
+#define CXLMI_VPPB_BOUND_PID(vppb) \
+	((uint16_t)((vppb)->bound_port_id | ((vppb)->bound_ld_id & 0x0f) << 8))
+
+/*
+ * Table 7-34: a VCS information block. It holds
+ * CXLMI_VCS_INFO_NUM_ENTRIES(block, vPPB List Limit) vPPB entries, so
+ * blocks differ in size: find them with cxlmi_fmapi_vcs_info_block().
+ */
 struct cxlmi_cmd_fmapi_vcs_info_block {
 	uint8_t vcs_id;
 	uint8_t vcs_state;
@@ -782,10 +795,16 @@ struct cxlmi_cmd_fmapi_vcs_info_block {
 	struct cxlmi_cmd_fmapi_vppb_info vppbs[];
 } __attribute__((packed));
 
+/* vPPB List Entry Count = min(vPPB List Limit, Number of vPPBs) */
+#define CXLMI_VCS_INFO_NUM_ENTRIES(block, vppb_list_limit) \
+	((block)->num_vppbs < (vppb_list_limit) ? \
+	 (block)->num_vppbs : (vppb_list_limit))
+
+/* Table 7-33: VCS Information List holds Number of VCSs blocks */
 struct cxlmi_cmd_fmapi_get_vcs_info_rsp {
 	uint8_t num_vcs;
 	uint8_t rsv1[3];
-	struct cxlmi_cmd_fmapi_vcs_info_block vcs_info_list[];
+	uint8_t vcs_info_list[];
 } __attribute__((packed));
 
 /* CXL r3.1 Section 7.6.7.2.2: BindvPPB (Opcode 5201h) */

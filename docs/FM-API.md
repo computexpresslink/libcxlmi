@@ -324,7 +324,7 @@ struct cxlmi_cmd_fmapi_vcs_info_block {
 struct cxlmi_cmd_fmapi_get_vcs_info_rsp {
 	uint8_t num_vcs;
 	uint8_t rsv1[3];
-	struct cxlmi_cmd_fmapi_vcs_info_block vcs_info_list[];
+	uint8_t vcs_info_list[];
 };
    ```
 
@@ -335,6 +335,10 @@ int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_fmapi_get_vcs_info_req *in,
 				 struct cxlmi_cmd_fmapi_get_vcs_info_rsp *ret);
+
+struct cxlmi_cmd_fmapi_vcs_info_block *
+cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
+			   uint8_t vppb_list_limit, unsigned int index);
    ```
 
 ## Bind vPPB (5201h)

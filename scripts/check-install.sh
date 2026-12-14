@@ -58,6 +58,10 @@ for hdr in $(cd "$incdir" && find . -name '*.h' | sed 's|^\./||' | sort); do
 	printf '#include <%s>\n' "$hdr" >"$tmp/hdr.c"
 	check "C   header $hdr" \
 		"$cc" -Wall -Werror $cflags -fsyntax-only "$tmp/hdr.c"
+	# Valid ISO C: e.g. no array of a struct with a flexible array member
+	check "C11 pedantic header $hdr" \
+		"$cc" -std=c11 -Wall -Wpedantic -Werror $cflags -fsyntax-only \
+		"$tmp/hdr.c"
 	if command -v "$cxx" >/dev/null 2>&1; then
 		check "C++ header $hdr" \
 			"$cxx" -Wall -Werror $cflags -fsyntax-only -x c++ "$tmp/hdr.c"

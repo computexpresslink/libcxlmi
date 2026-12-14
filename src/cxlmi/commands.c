@@ -2844,13 +2844,19 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
-	ssize_t req_sz, rsp_sz, rsp_pl_sz, rsp_sz_min;
-	int rc = -1;
+	size_t req_sz, rsp_sz, rsp_pl_sz, pl_len, off;
+	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 3);
 	CXLMI_BUILD_BUG_ON(sizeof(struct cxlmi_cmd_fmapi_vppb_info) != 4);
 	CXLMI_BUILD_BUG_ON(sizeof(struct cxlmi_cmd_fmapi_vcs_info_block) != 4);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
+	/* Table 7-32: both "shall have a minimum value of 1" */
+	if (!in->vppb_list_limit || !in->num_vcs) {
+		errno = EINVAL;
+		return -1;
+	}
 
 	req_sz = sizeof(*req) + sizeof(*req_pl) + in->num_vcs;
 	req = calloc(1, req_sz);
@@ -2864,30 +2870,74 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 	req_pl->start_vppb = in->start_vppb;
 	req_pl->vppb_list_limit = in->vppb_list_limit;
 	req_pl->num_vcs = in->num_vcs;
-	for (int i = 0; i < in->num_vcs; i++)
-		req_pl->vcs_id_list[i] = in->vcs_id_list[i];
+	memcpy(req_pl->vcs_id_list, in->vcs_id_list, in->num_vcs);
 
-	rsp_pl_sz = sizeof(*rsp_pl) +
-		in->num_vcs * (sizeof(struct cxlmi_cmd_fmapi_vcs_info_block) +
-			       in->vppb_list_limit * sizeof(struct cxlmi_cmd_fmapi_vppb_info));
+	/* At most Number of VCSs blocks of at most vPPB List Limit entries */
+	rsp_pl_sz = sizeof(*rsp_pl) + in->num_vcs *
+		(sizeof(struct cxlmi_cmd_fmapi_vcs_info_block) +
+		 in->vppb_list_limit * sizeof(struct cxlmi_cmd_fmapi_vppb_info));
 	rsp_sz = sizeof(*rsp) + rsp_pl_sz;
-        rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl) +
-            sizeof(struct cxlmi_cmd_fmapi_vcs_info_block) +
-                sizeof(struct cxlmi_cmd_fmapi_vppb_info);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz,
+			  sizeof(*rsp) + sizeof(*rsp_pl));
 	if (rc)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_get_vcs_info_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	if (pl_len < sizeof(*rsp_pl) || pl_len > rsp_pl_sz ||
+	    rsp_pl->num_vcs > in->num_vcs)
+		goto bad_reply;
 
-	/* Copy response - caller must parse variable-length VCS info blocks */
-	memcpy(ret, rsp_pl, rsp_pl_sz);
+	/*
+	 * Table 7-34: each block is 4 bytes and min(vPPB List Limit, Number
+	 * of vPPBs) 4-byte entries. The blocks must fill the reply exactly,
+	 * so cxlmi_fmapi_vcs_info_block() stays within it. A block read past
+	 * the reply is still within @rsp, which has room for num_vcs blocks
+	 * of vPPB List Limit entries, and fails the check below.
+	 */
+	off = sizeof(*rsp_pl);
+	for (int i = 0; i < rsp_pl->num_vcs; i++) {
+		struct cxlmi_cmd_fmapi_vcs_info_block *b;
 
-	return rc;
+		b = (struct cxlmi_cmd_fmapi_vcs_info_block *)
+			((uint8_t *)rsp_pl + off);
+		off += sizeof(*b) + sizeof(b->vppbs[0]) *
+			CXLMI_VCS_INFO_NUM_ENTRIES(b, in->vppb_list_limit);
+	}
+	if (off != pl_len)
+		goto bad_reply;
+
+	memcpy(ret, rsp_pl, pl_len);
+	memset((uint8_t *)ret + pl_len, 0, rsp_pl_sz - pl_len);
+	return 0;
+
+bad_reply:
+	cxlmi_msg(ep->ctx, LOG_ERR,
+		  "Get VCS Info: %zu byte reply does not hold the VCS blocks it reports\n",
+		  pl_len);
+	errno = EPROTO;
+	return -1;
+}
+
+CXLMI_EXPORT struct cxlmi_cmd_fmapi_vcs_info_block *
+cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
+			   uint8_t vppb_list_limit, unsigned int index)
+{
+	uint8_t *p = rsp->vcs_info_list;
+
+	if (index >= rsp->num_vcs)
+		return NULL;
+	while (index--) {
+		struct cxlmi_cmd_fmapi_vcs_info_block *b = (void *)p;
+
+		p += sizeof(*b) + sizeof(b->vppbs[0]) *
+			CXLMI_VCS_INFO_NUM_ENTRIES(b, vppb_list_limit);
+	}
+	return (struct cxlmi_cmd_fmapi_vcs_info_block *)p;
 }
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,

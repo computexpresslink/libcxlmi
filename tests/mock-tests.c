@@ -1065,6 +1065,250 @@ static int test_cmd_fmapi_phys_port_control(void)
  * FM-API Virtual Switch Commands (0x52)
  * ============================================================ */
 
+/*
+ * Get Virtual CXL Switch Info (5200h), CXL r4.0 Tables 7-32 to 7-34. Each
+ * VCS information block is 4 bytes followed by min(vPPB List Limit, Number
+ * of vPPBs) 4-byte vPPB entries, so blocks are not at a fixed stride.
+ */
+static uint8_t vcs_rsp[256];
+static size_t vcs_rsp_len;
+
+static void vcs_rsp_start(uint8_t num_vcs)
+{
+	memset(vcs_rsp, 0, sizeof(vcs_rsp));
+	vcs_rsp[0] = num_vcs;
+	vcs_rsp_len = 4;
+}
+
+/* Append a block with @entries vPPB entries: status i, port 0x10 + i, LD 0x20 + i */
+static void vcs_rsp_block(uint8_t vcs_id, uint8_t state, uint8_t usp_id,
+			  uint8_t num_vppbs, int entries)
+{
+	uint8_t *b = &vcs_rsp[vcs_rsp_len];
+
+	b[0] = vcs_id;
+	b[1] = state;
+	b[2] = usp_id;
+	b[3] = num_vppbs;
+	for (int i = 0; i < entries; i++) {
+		b[4 + 4 * i] = i % 5;
+		b[5 + 4 * i] = 0x10 + i;
+		b[6 + 4 * i] = 0x20 + i;
+	}
+	vcs_rsp_len += 4 + 4 * entries;
+}
+
+static int vcs_send(struct cxlmi_cmd_fmapi_get_vcs_info_req *req,
+		    struct cxlmi_cmd_fmapi_get_vcs_info_rsp *ret)
+{
+	int rc;
+
+	if (setup())
+		return -2;
+	cxlmi_mock_set_response(test_ep, 0x52, 0x00, CXLMI_RET_SUCCESS,
+				vcs_rsp, vcs_rsp_len);
+	rc = cxlmi_cmd_fmapi_get_vcs_info(test_ep, NULL, req, ret);
+	return rc;
+}
+
+static int test_cmd_fmapi_get_vcs_info_request(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 2];
+	struct cxlmi_cmd_fmapi_get_vcs_info_req *req = (void *)reqbuf;
+	_Alignas(8) uint8_t retbuf[256];
+	uint8_t sent[16];
+	size_t sent_sz = sizeof(sent);
+	int rc;
+
+	req->start_vppb = 1;
+	req->vppb_list_limit = 2;
+	req->num_vcs = 2;
+	req->vcs_id_list[0] = 3;
+	req->vcs_id_list[1] = 5;
+	vcs_rsp_start(2);
+	vcs_rsp_block(3, 1, 0, 1, 1);
+	vcs_rsp_block(5, 1, 1, 0, 0);
+
+	rc = vcs_send(req, (void *)retbuf);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, sent, &sent_sz);
+	teardown();
+
+	ASSERT_EQ(rc, 0, "command failed");
+	ASSERT_EQ(sent_sz, 5, "request is 3 bytes plus one per VCS ID");
+	ASSERT_TRUE(sent[0] == 1 && sent[1] == 2 && sent[2] == 2 &&
+		    sent[3] == 3 && sent[4] == 5, "request bytes");
+	return 0;
+}
+
+/* Two VCSs of different sizes: the second block is past the first's vPPBs */
+static int test_cmd_fmapi_get_vcs_info_blocks(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 3];
+	struct cxlmi_cmd_fmapi_get_vcs_info_req *req = (void *)reqbuf;
+	_Alignas(8) uint8_t retbuf[256];
+	struct cxlmi_cmd_fmapi_get_vcs_info_rsp *ret = (void *)retbuf;
+	struct cxlmi_cmd_fmapi_vcs_info_block *b;
+	int rc;
+
+	req->start_vppb = 0;
+	req->vppb_list_limit = 2;
+	req->num_vcs = 3;
+	req->vcs_id_list[0] = 3;
+	req->vcs_id_list[1] = 5;
+	req->vcs_id_list[2] = 7;
+	vcs_rsp_start(3);
+	vcs_rsp_block(3, 1, 0, 1, 1);	/* 1 vPPB: 1 entry */
+	vcs_rsp_block(5, 1, 4, 6, 2);	/* 6 vPPBs, limit 2: 2 entries */
+	vcs_rsp_block(7, 0, 9, 0, 0);	/* none */
+
+	rc = vcs_send(req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, 0, "command failed");
+	ASSERT_EQ(ret->num_vcs, 3, "num_vcs");
+	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 0);
+	ASSERT_TRUE(b && b->vcs_id == 3 && b->num_vppbs == 1, "block 0");
+	ASSERT_EQ(b->vppbs[0].bound_port_id, 0x10, "block 0 vPPB 0 port");
+	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 1);
+	ASSERT_TRUE(b && b->vcs_id == 5 && b->usp_id == 4 && b->num_vppbs == 6,
+		    "block 1");
+	ASSERT_EQ(CXLMI_VCS_INFO_NUM_ENTRIES(b, req->vppb_list_limit), 2,
+		  "block 1 entries");
+	ASSERT_EQ(b->vppbs[1].binding_status, 1, "block 1 vPPB 1 status");
+	ASSERT_EQ(b->vppbs[1].bound_port_id, 0x11, "block 1 vPPB 1 port");
+	ASSERT_EQ(b->vppbs[1].bound_ld_id, 0x21, "block 1 vPPB 1 LD");
+	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 2);
+	ASSERT_TRUE(b && b->vcs_id == 7 && b->usp_id == 9, "block 2");
+	ASSERT_TRUE(!cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 3),
+		    "no block 3");
+	return 0;
+}
+
+/* FFh: Invalid VCS ID; a block with no vPPBs is 4 bytes */
+static int test_cmd_fmapi_get_vcs_info_invalid_vcs(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 2];
+	struct cxlmi_cmd_fmapi_get_vcs_info_req *req = (void *)reqbuf;
+	_Alignas(8) uint8_t retbuf[256];
+	struct cxlmi_cmd_fmapi_get_vcs_info_rsp *ret = (void *)retbuf;
+	struct cxlmi_cmd_fmapi_vcs_info_block *b;
+	int rc;
+
+	req->vppb_list_limit = 4;
+	req->num_vcs = 2;
+	req->vcs_id_list[0] = 9;
+	req->vcs_id_list[1] = 1;
+	vcs_rsp_start(2);
+	vcs_rsp_block(9, 0xff, 0, 0, 0);
+	vcs_rsp_block(1, 1, 2, 3, 3);
+
+	rc = vcs_send(req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, 0, "command failed");
+	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 0);
+	ASSERT_TRUE(b && b->vcs_state == 0xff, "block 0 invalid");
+	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 1);
+	ASSERT_TRUE(b && b->vcs_id == 1 && b->vppbs[2].bound_ld_id == 0x22,
+		    "block 1");
+	return 0;
+}
+
+/* Bits 11:0 of the 2-byte field at 5h are the Bound PID for status 04h */
+static int test_cmd_fmapi_get_vcs_info_bound_pid(void)
+{
+	struct cxlmi_cmd_fmapi_vppb_info v = {
+		.binding_status = 4, .bound_port_id = 0x34, .bound_ld_id = 0xf2,
+	};
+
+	ASSERT_EQ(CXLMI_VPPB_BOUND_PID(&v), 0x234, "PID is bits 11:0");
+	return 0;
+}
+
+/* A reply whose blocks don't add up to its length is refused */
+static int test_cmd_fmapi_get_vcs_info_bad_length(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 2];
+	struct cxlmi_cmd_fmapi_get_vcs_info_req *req = (void *)reqbuf;
+	_Alignas(8) uint8_t retbuf[256];
+	int rc;
+
+	req->vppb_list_limit = 2;
+	req->num_vcs = 2;
+	req->vcs_id_list[0] = 3;
+	req->vcs_id_list[1] = 5;
+
+	/* Second block's vPPB entry missing */
+	vcs_rsp_start(2);
+	vcs_rsp_block(3, 1, 0, 1, 1);
+	vcs_rsp_block(5, 1, 1, 1, 0);
+	errno = 0;
+	rc = vcs_send(req, (void *)retbuf);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+
+	/* Bytes past the last block */
+	vcs_rsp_start(2);
+	vcs_rsp_block(3, 1, 0, 1, 1);
+	vcs_rsp_block(5, 1, 1, 1, 1);
+	vcs_rsp_len += 4;
+	errno = 0;
+	rc = vcs_send(req, (void *)retbuf);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "long reply refused");
+
+	/* More VCSs than asked for */
+	vcs_rsp_start(3);
+	vcs_rsp_block(3, 1, 0, 0, 0);
+	vcs_rsp_block(5, 1, 1, 0, 0);
+	vcs_rsp_block(6, 1, 1, 0, 0);
+	errno = 0;
+	rc = vcs_send(req, (void *)retbuf);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "extra VCS refused");
+
+	/* Shorter than the 4-byte header */
+	vcs_rsp_start(0);
+	vcs_rsp_len = 2;
+	errno = 0;
+	rc = vcs_send(req, (void *)retbuf);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "no header refused");
+	return 0;
+}
+
+/* vPPB List Limit and Number of VCSs "shall have a minimum value of 1" */
+static int test_cmd_fmapi_get_vcs_info_zero_input(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 1];
+	struct cxlmi_cmd_fmapi_get_vcs_info_req *req = (void *)reqbuf;
+	_Alignas(8) uint8_t retbuf[256];
+	unsigned int sent = 1;
+	int rc;
+
+	vcs_rsp_start(1);
+	vcs_rsp_block(3, 1, 0, 0, 0);
+
+	req->vppb_list_limit = 0;
+	req->num_vcs = 1;
+	req->vcs_id_list[0] = 3;
+	errno = 0;
+	rc = vcs_send(req, (void *)retbuf);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EINVAL && sent == 0, "limit 0");
+
+	req->vppb_list_limit = 1;
+	req->num_vcs = 0;
+	errno = 0;
+	sent = 1;
+	rc = vcs_send(req, (void *)retbuf);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	teardown();
+	ASSERT_TRUE(rc == -1 && errno == EINVAL && sent == 0, "num_vcs 0");
+	return 0;
+}
+
 static int test_cmd_fmapi_bind_vppb(void)
 {
 	struct cxlmi_cmd_fmapi_bind_vppb_req req = {0};
@@ -14813,6 +15057,12 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_domain_validation_sv);
 
 	TEST_SUITE("FM-API Virtual Switch Commands");
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_request);
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_blocks);
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_invalid_vcs);
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_bound_pid);
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_bad_length);
+	RUN_TEST(test_cmd_fmapi_get_vcs_info_zero_input);
 	RUN_TEST(test_cmd_fmapi_bind_vppb);
 	RUN_TEST(test_cmd_fmapi_unbind_vppb);
 	RUN_TEST(test_cmd_fmapi_generate_aer_event);
