@@ -26,3 +26,31 @@ jobs:
       - name: Run shellcheck
         run: shellcheck --severity=warning scripts/*.sh
 
+  doc-examples:
+    name: Doc examples
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson clang
+
+      # For the config.h that ccan's headers include
+      - name: Configure
+        run: meson setup build
+
+      - name: Compile the C examples in the docs
+        run: scripts/check-doc-examples.py --build build
+
+  doc-links:
+    name: Doc links
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the links between the docs
+        run: scripts/check-doc-links.py

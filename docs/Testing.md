@@ -25,7 +25,8 @@ This document covers all testing approaches and how to use them effectively.
 2. [Mock Device Testing](#mock-device-testing-infrastructure)
 3. [Code Coverage](#code-coverage)
 4. [ABI Check](#abi-check)
-5. [Adding New Tests](#adding-new-tests)
+5. [Doc Checks](#doc-checks)
+6. [Adding New Tests](#adding-new-tests)
 
 ---
 
@@ -1330,6 +1331,22 @@ directory each and give the commits that made the change:
 ```bash
 scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 ```
+
+## Doc Checks
+
+CI compiles the C examples in `README.md`, this file and
+`docs/Vendor-Specific-Commands.md` against the library's headers, and checks
+the links between the docs. To run them, with clang and a configured build
+directory:
+
+```bash
+scripts/check-doc-examples.py --build build
+scripts/check-doc-links.py
+```
+
+The examples may leave things to the reader, such as a buffer to fill in,
+but every libcxlmi function, structure, field, macro and constant they use
+must exist and be used with the right arguments.
 
 ## Adding New Tests
 
