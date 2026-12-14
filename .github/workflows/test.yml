@@ -38,14 +38,18 @@ jobs:
       - name: Build
         run: meson compile -C build
 
-      - name: Run mock tests
-        run: ./build/tests/mock-tests
+      # Every test meson knows about: the mock, tunnel and MCTP scan tests.
+      # The MCTP loopback test skips itself here, as it needs root.
+      - name: Run tests
+        run: meson test -C build --print-errorlogs
         env:
           ASAN_OPTIONS: abort_on_error=1:halt_on_error=1
           UBSAN_OPTIONS: abort_on_error=1:halt_on_error=1:print_stacktrace=1
 
-      - name: Run MCTP scan tests
-        run: ./build/tests/scan-mctp-tests
+      - name: Run MCTP loopback tests
+        run: >
+          sudo --preserve-env=ASAN_OPTIONS,UBSAN_OPTIONS
+          ./build/tests/mctp-loopback-tests
         env:
           ASAN_OPTIONS: abort_on_error=1:halt_on_error=1
           UBSAN_OPTIONS: abort_on_error=1:halt_on_error=1:print_stacktrace=1
@@ -73,6 +77,12 @@ jobs:
           valgrind --error-exitcode=1 --leak-check=full --show-leak-kinds=all \
             --track-origins=yes --errors-for-leak-kinds=definite,possible \
             ./build/tests/mock-tests
+
+      - name: Run tunnel tests under Valgrind
+        run: |
+          valgrind --error-exitcode=1 --leak-check=full --show-leak-kinds=all \
+            --track-origins=yes --errors-for-leak-kinds=definite,possible \
+            ./build/tests/tunnel-tests
 
       - name: Run MCTP scan tests under Valgrind
         run: |
