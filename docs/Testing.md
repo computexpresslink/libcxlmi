@@ -1318,8 +1318,10 @@ pull request with `abidiff`, and fails if it changed: a function removed
 or changed, or a structure it uses changed in size or layout. Only what
 the installed headers declare counts, not internal functions or the
 in-tree mock API, and functions that were only added are not a change.
-If a change is intended, say why in a line starting `ABI-Change:` in the
-commit message, e.g.:
+Until the first version is released, there is no ABI to keep yet: the job
+reports a change but does not fail on it. Once a release is tagged
+(`v1.0.0` and so on), an intended change must say why in a line starting
+`ABI-Change:` in the commit message, e.g.:
 
 ```
 ABI-Change: the 5302h request grows a byte, to match CXL r4.0 Table 7-43

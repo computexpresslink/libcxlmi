@@ -17,6 +17,9 @@
 # in-tree mock API, which are not compared. An ABI change passes if a
 # commit in RANGE has a line starting "ABI-Change:" in its message, saying
 # why. Functions that were only added are not a change.
+#
+# Until a version is released (a tag v<digit>... in CURRENT's history),
+# there is no ABI to keep: a change is reported, and passes.
 
 set -u
 
@@ -70,6 +73,12 @@ fi
 
 if [ $((rc & 12)) -eq 0 ]; then
 	echo "No ABI change."
+	exit 0
+fi
+
+if [ -z "$(git -C "$current" tag --list 'v[0-9]*' --merged HEAD 2>/dev/null)" ]; then
+	echo "::notice::ABI changed, as shown above. No version has been" \
+		"released yet, so this is not checked."
 	exit 0
 fi
 

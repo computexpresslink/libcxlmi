@@ -40,7 +40,8 @@ jobs:
           meson setup build -Dlibdbus=enabled
           meson compile -C build
 
-      # With the history, to read the commit messages for ABI-Change:
+      # With the history and tags: whether a version was released, and
+      # the commit messages for ABI-Change:
       - name: Checkout current
         uses: actions/checkout@v7
         with:
