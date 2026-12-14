@@ -2641,6 +2641,24 @@ static int test_mock_mctp_addr(void)
 	return 0;
 }
 
+/* A mock endpoint is not held to the MCTP transport's timeout limit */
+static int test_mock_timeout(void)
+{
+	unsigned int timeout;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	timeout = cxlmi_endpoint_get_timeout(test_ep);
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, timeout), 0,
+		  "setting the default back");
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 10000), 0, "10000 ms");
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep), 10000, "timeout");
+	errno = 0;
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(NULL, 1000), -1, "no endpoint");
+	ASSERT_EQ(errno, EINVAL, "errno");
+	teardown();
+	return 0;
+}
+
 /* The tunnel a command was sent through is recorded with it */
 static int test_mock_last_tunnel(void)
 {
@@ -14685,6 +14703,7 @@ int main(void)
 	RUN_TEST(test_mock_bad_tunnel_level);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
+	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
 
 	TEST_SUITE("Firmware Update Commands");

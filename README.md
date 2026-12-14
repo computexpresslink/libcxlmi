@@ -84,9 +84,13 @@ Issuing CCI commands
 --------------------
 Once an endpoint is open, commands may be sent to the CXL component, for which
 response timeouts are configurable through `cxlmi_endpoint_set_timeout()`,
-taking into account any maximum values defined by the transport. For example,
-for MCTP-based that is 2 seconds. Similarly, the `cxlmi_endpoint_get_timeout()`
-counterpart may be used to obtain the timeout value.
+within any maximum set by the transport. Over MCTP the default is 3 seconds:
+a component has 2 seconds to start its reply (CXL r4.0 Section 9.20.2), plus
+time for the round trip. The maximum is 6 seconds, as long as the kernel keeps
+a request's tag; past it the reply can no longer be delivered. A value above
+the maximum returns `-1` with `errno` set to `EINVAL`, and the timeout is left
+as it was. Similarly, the `cxlmi_endpoint_get_timeout()` counterpart may be
+used to obtain the timeout value.
 
 API for sending commands is very ad-hoc to the CXL specification, such as for
 payload input and output. As such, the user is expected to know what to look

@@ -92,8 +92,16 @@ struct cxlmi_transport_mctp {
 	int tag;
 };
 
-/* 2 secs, see CXL r3.1 Section 9.20.2 */
-#define MCTP_MAX_TIMEOUT 2000
+/*
+ * A component has 2 s to start replying (CXL r4.0 Section 9.20.2), and
+ * requesters "must account for round-trip transmission time in addition
+ * to the command timeout", for which the spec gives no number: allow a
+ * further second by default. Waiting longer than the kernel keeps the
+ * request's tag (mctp_key_lifetime, 6 s from the send) cannot help, as it
+ * then drops the reply.
+ */
+#define MCTP_DEFAULT_TIMEOUT 3000
+#define MCTP_MAX_TIMEOUT 6000
 
 #define MCTP_TYPE_CXL_FMAPI 0x7
 #define MCTP_TYPE_CXL_CCI   0x8
@@ -206,12 +214,6 @@ static struct cxlmi_endpoint *init_endpoint(struct cxlmi_ctx *ctx)
 	return ep;
 }
 
-static int mctp_check_timeout(struct cxlmi_endpoint *ep,
-			      unsigned int timeout_ms)
-{
-	return timeout_ms > MCTP_MAX_TIMEOUT;
-}
-
 CXLMI_EXPORT int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 					    unsigned int timeout_ms)
 {
@@ -220,12 +222,10 @@ CXLMI_EXPORT int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 		return -1;
 	}
 
-	if (ep->transport_data) {
-		int rc;
-
-		rc = mctp_check_timeout(ep, timeout_ms);
-		if (rc)
-			return rc;
+	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
+	    timeout_ms > MCTP_MAX_TIMEOUT) {
+		errno = EINVAL;
+		return -1;
 	}
 	ep->timeout_ms = timeout_ms;
 	return 0;
@@ -1446,7 +1446,7 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
 	mctp->addr = cci_addr;
 
 	ep->transport_data = mctp;
-	ep->timeout_ms = MCTP_MAX_TIMEOUT;
+	ep->timeout_ms = MCTP_DEFAULT_TIMEOUT;
 	endpoint_probe(ep);
 
 	return ep;

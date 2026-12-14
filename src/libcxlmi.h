@@ -143,7 +143,17 @@ unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep);
 /**
  * cxlmi_endpoint_set_timeout - set a timeout for CXL responses
  * @ep: endpoint object
- * @timeout_ms: Timeout for responses, given in milliseconds
+ * @timeout_ms: Timeout for responses, given in milliseconds; 0 waits for ever
+ *
+ * Over MCTP the default is 3000 ms: a component has 2 s to start its reply
+ * (CXL r4.0 Section 9.20.2), and the requester must allow for the round
+ * trip as well. The maximum is 6000 ms, for which the kernel keeps a
+ * request's tag: a reply that comes later is dropped by the kernel. So over
+ * MCTP, 0 waits for ever for a reply that was lost, where 6000 ms waits as
+ * long as one can still come.
+ *
+ * Return: 0, or -1 with errno set to EINVAL if @ep is NULL or, over MCTP,
+ * @timeout_ms is above the maximum; the timeout is then left as it was.
  *
  * Over MCTP, a command waits at most this long from when it is sent. A reply
  * that comes after its command timed out is skipped by a later command, as

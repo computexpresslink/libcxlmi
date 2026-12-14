@@ -639,6 +639,54 @@ static void test_cxlio_mem_request_length(struct env *e)
 	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
 }
 
+/*
+ * The MCTP timeout: by default above the component's 2 s (CXL r4.0 Section
+ * 9.20.2: requesters must also allow for the round trip), and up to the 6 s
+ * for which the kernel keeps a request's tag; a value it refuses is an
+ * error, -1 with EINVAL, and leaves the timeout as it was. The ioctl
+ * transport does not use it, so takes any.
+ */
+static void test_timeout_limits(struct env *e)
+{
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	int rc;
+
+	check(timeout > 2000 && timeout <= 6000,
+	      "mctp default timeout %u ms", timeout);
+
+	errno = 0;
+	rc = cxlmi_endpoint_set_timeout(ep, 2500);
+	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 2500,
+	      "mctp timeout 2500 ms: rc=%d errno=%d", rc, errno);
+	errno = 0;
+	rc = cxlmi_endpoint_set_timeout(ep, 6000);
+	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 6000,
+	      "mctp timeout 6000 ms: rc=%d errno=%d", rc, errno);
+	errno = 0;
+	rc = cxlmi_endpoint_set_timeout(ep, 6001);
+	check(rc == -1 && errno == EINVAL &&
+	      cxlmi_endpoint_get_timeout(ep) == 6000,
+	      "mctp timeout 6001 ms: rc=%d errno=%d, now %u", rc, errno,
+	      cxlmi_endpoint_get_timeout(ep));
+	errno = 0;
+	rc = cxlmi_endpoint_set_timeout(ep, 0x80000000u);
+	check(rc == -1 && errno == EINVAL &&
+	      cxlmi_endpoint_get_timeout(ep) == 6000,
+	      "mctp timeout 2^31 ms: rc=%d errno=%d", rc, errno);
+	rc = cxlmi_endpoint_set_timeout(ep, 0);
+	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 0,
+	      "mctp timeout 0 (none): rc=%d", rc);
+	cxlmi_endpoint_set_timeout(ep, timeout);
+
+	ep = e->ep[T_IOCTL];
+	timeout = cxlmi_endpoint_get_timeout(ep);
+	rc = cxlmi_endpoint_set_timeout(ep, 10000);
+	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 10000,
+	      "ioctl timeout 10000 ms: rc=%d", rc);
+	cxlmi_endpoint_set_timeout(ep, timeout);
+}
+
 /* a Response Length (Table 7-40) that disagrees with what was received */
 static void test_response_length(struct env *e, int t)
 {
@@ -1100,6 +1148,7 @@ int main(void)
 	env_open(&e, NULL, 8);
 
 	test_direct(&e);
+	test_timeout_limits(&e);
 	test_direct_error(&e);
 	test_variable_length(&e);
 	test_tunnel_success(&e);
