@@ -24,7 +24,8 @@ This document covers all testing approaches and how to use them effectively.
    - [Running with QEMU (MCTP over USB, with mctpd)](#running-with-qemu-mctp-over-usb-with-mctpd)
 2. [Mock Device Testing](#mock-device-testing-infrastructure)
 3. [Code Coverage](#code-coverage)
-4. [Adding New Tests](#adding-new-tests)
+4. [ABI Check](#abi-check)
+5. [Adding New Tests](#adding-new-tests)
 
 ---
 
@@ -1307,6 +1308,27 @@ static int test_error_resource_exhausted(void)
     ASSERT_EQ(rc, CXLMI_RET_RESOURCEEXHAUSTED, "wrong error code");
     return 0;
 }
+```
+
+## ABI Check
+
+The ABI job in CI compares the library's ABI before and after a push or
+pull request with `abidiff`, and fails if it changed: a function removed
+or changed, or a structure it uses changed in size or layout. Only what
+the installed headers declare counts, not internal functions or the
+in-tree mock API, and functions that were only added are not a change.
+If a change is intended, say why in a line starting `ABI-Change:` in the
+commit message, e.g.:
+
+```
+ABI-Change: the 5302h request grows a byte, to match CXL r4.0 Table 7-43
+```
+
+To run the same check before pushing, build both trees in a `build/`
+directory each and give the commits that made the change:
+
+```bash
+scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 ```
 
 ## Adding New Tests

@@ -40,10 +40,12 @@ jobs:
           meson setup build -Dlibdbus=enabled
           meson compile -C build
 
+      # With the history, to read the commit messages for ABI-Change:
       - name: Checkout current
         uses: actions/checkout@v7
         with:
           path: current
+          fetch-depth: 0
 
       - name: Build current
         run: |
@@ -52,11 +54,7 @@ jobs:
           meson compile -C build
 
       - name: Check ABI compatibility
-        run: |
-          abidiff --headers-dir1 base/src --headers-dir2 current/src \
-            base/build/src/libcxlmi.so current/build/src/libcxlmi.so \
-            --no-added-syms \
-            --drop-private-types || {
-              echo "::warning::ABI changes detected. Please review if this is intentional."
-              exit 0
-            }
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: current/scripts/check-abi.sh base current "$BASE_SHA..$HEAD_SHA"
