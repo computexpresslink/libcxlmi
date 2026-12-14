@@ -204,26 +204,38 @@ that is accessible through an MLD port of a CXL Switch.
    }
    ```
 
-5. Tunneling Commands across a PBR fabric, and building a path hop by hop.
+5. Tunneling Commands to a Remote Device in a PBR fabric.
+
+A command sent to a PBR switch with Fabric Crawl Out is forwarded to the
+component with the given PBR-ID.
+
+<img src="docs/images/tunnel4.png" width="650" height="276">
 
    ```C
    struct cxlmi_cmd_identify_rsp id;
-   /* the component with PBR-ID 12h, then LD 1 of that MLD */
-   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_PBR_PID, 0x12 },
-			   { CXLMI_TUNNEL_HOP_LD, 1 });
+   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_PBR_PID, 0x12 });
 
    rc = cxlmi_cmd_identify(ep, &ti, &id);
+   if (rc) {
+	   /* handle error */
+   }
    ```
 
-   While crawling, the hops come from what was found so far, e.g. each
-   port of the switch with PBR-ID `pid`:
+6. Tunneling Commands to a Remote Device with No Assigned PID.
+
+An additional layer of tunneling reaches a component that has no PBR-ID
+yet, out of a port of the PBR switch it is attached to. While crawling a
+fabric, the hops come from what was found so far, e.g. each port of the
+switch with PBR-ID `pid`:
+
+<img src="docs/images/tunnel5.png" width="850" height="324">
 
    ```C
    struct cxlmi_cmd_identify_rsp id;
 
    for (port = 0; port < num_ports; port++) {
 	   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_PBR_PID, pid },
-				   { CXLMI_TUNNEL_HOP_PORT, port });
+				   { CXLMI_TUNNEL_HOP_PBR_PORT, port });
 
 	   rc = cxlmi_cmd_identify(ep, &ti, &id);
 	   /* ... */
