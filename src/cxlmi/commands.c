@@ -2196,7 +2196,11 @@ cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	/*
+	 * Table 8-342: the output payload "Varies", e.g. with the number of
+	 * protocols listed; what was not sent is returned as zeroes.
+	 */
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
 	if (rc)
 		return rc;
 
@@ -2992,7 +2996,13 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	/*
+	 * Table 7-44: Return Data is "Read data. Valid only for read
+	 * transactions", and Return Size the "Number of successfully
+	 * transferred bytes": a write's reply has none, a read's may be short.
+	 */
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz,
+			  sizeof(*rsp) + sizeof(*rsp_pl));
 	if (rc)
 		return rc;
 
@@ -3063,6 +3073,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
+	size_t pl_len;
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
@@ -3085,11 +3096,18 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	/*
+	 * Table 7-48: the List Length "is the lesser of the request's LD
+	 * Allocation List Limit and the response's Number of LDs", so the
+	 * reply may hold fewer entries than the limit.
+	 */
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz,
+			  sizeof(*rsp) + sizeof(*rsp_pl));
 	if (rc)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
 
 	ret->number_ld = rsp_pl->number_ld;
 	ret->memory_granularity = rsp_pl->memory_granularity;
@@ -3098,6 +3116,16 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 	if (!cci_list_fits(ep, "LD allocations", ret->ld_allocation_list_len,
 			   in->ld_allocation_list_limit)) {
 		ret->ld_allocation_list_len = 0;
+		return -1;
+	}
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(*rsp_pl->ld_allocation_list) <
+	    ret->ld_allocation_list_len) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u LD allocations reported in a %zu byte reply\n",
+			  ret->ld_allocation_list_len, pl_len);
+		ret->ld_allocation_list_len = 0;
+		errno = EPROTO;
 		return -1;
 	}
 
@@ -3737,7 +3765,10 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
-	struct cxlmi_cci_msg rsp;
+	struct {
+		struct cxlmi_cci_msg hdr;
+		struct cxlmi_cmd_fmapi_set_dc_region_config_req pl;
+	} __attribute__((packed)) rsp;
 	size_t req_sz;
 	int rc = 0;
 
@@ -3755,7 +3786,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	req_pl->block_sz = cpu_to_le64(in->block_sz);
 	req_pl->sanitize_on_release = in->sanitize_on_release;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+	/*
+	 * Table 7-69 is the "Request and Response Payload": the reply echoes
+	 * the 16 bytes. Take one without them too, as QEMU sends.
+	 */
+	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp.hdr, sizeof(rsp),
+			  sizeof(rsp.hdr));
 
 	return rc;
 }

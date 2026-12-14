@@ -44,6 +44,8 @@ struct fake_cxl {
 	uint8_t tag_xor[FAKE_MAX_DEPTH];
 	uint16_t inner_rc;	/* return code of the tunnelled command */
 	size_t inner_pl_len;	/* its payload length on success */
+	/* if set, its payload on success, else bytes 1, 2, 3, ... */
+	const uint8_t *inner_pl;
 	size_t inner_err_pl_len; /* its payload length on failure */
 	/* if >= 0, cut the whole reply to this many bytes */
 	long reply_len;

@@ -1009,7 +1009,8 @@ inside it, checks the Command Size of each level, and records the Target Type
 and ID it was sent. A test sets how it replies: the return code of the
 tunnelled command or of a 5300h at any level, a wrong tag or Response
 Length, a short reply, a reply held back until the next command, replies to
-other requests that keep coming, or a failing ioctl or send. A case that runs
+other requests that keep coming, the payload of the reply, or a failing ioctl
+or send. A case that runs
 over both transports must give the same result on each.
 
 ## Usage

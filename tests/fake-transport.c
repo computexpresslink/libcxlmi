@@ -253,7 +253,8 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		rc = fake.inner_rc;
 		n = rc ? fake.inner_err_pl_len : fake.inner_pl_len;
 		for (i = 0; i < n; i++)
-			rsp[CCI_HDR + i] = i + 1;
+			rsp[CCI_HDR + i] = !rc && fake.inner_pl ?
+				fake.inner_pl[i] : i + 1;
 	}
 out:
 	put16(rsp + 8, rc);

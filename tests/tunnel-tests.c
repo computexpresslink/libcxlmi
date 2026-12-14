@@ -429,6 +429,216 @@ static void test_stream_of_other_replies(struct env *e)
 	cxlmi_endpoint_set_timeout(ep, timeout);
 }
 
+/*
+ * The paths a command can take: over MCTP directly or through each tunnel,
+ * and over the ioctl through each tunnel. Over all of them a reply's length
+ * is checked against what the command allows (a direct ioctl only warns).
+ */
+#define NR_PATHS (1 + 2 * NR_TUNNELS)
+
+static struct cxlmi_endpoint *path(struct env *e, size_t p,
+				   struct cxlmi_tunnel_info *ti,
+				   struct cxlmi_tunnel_info **tip, char *name,
+				   size_t name_sz)
+{
+	int t = p <= NR_TUNNELS ? T_MCTP : T_IOCTL;
+	size_t i = p == 0 ? NR_TUNNELS : (p - 1) % NR_TUNNELS;
+
+	*tip = NULL;
+	if (i < NR_TUNNELS) {
+		*ti = tunnels[i].ti;
+		*tip = ti;
+	}
+	snprintf(name, name_sz, "%s %s", t == T_MCTP ? "mctp" : "ioctl",
+		 i < NR_TUNNELS ? tunnels[i].name : "direct");
+	return e->ep[t];
+}
+
+static void put_le16(uint8_t *p, uint16_t v)
+{
+	p[0] = v & 0xff;
+	p[1] = v >> 8;
+}
+
+/*
+ * Get LD Allocations (5401h), Table 7-48: LD Allocation List Length "is the
+ * lesser of the request's LD Allocation List Limit and the response's
+ * Number of LDs", so the reply may hold fewer entries than asked for.
+ */
+static void test_ld_allocations_length(struct env *e)
+{
+	uint8_t pl[4 + 2 * 16], buf[sizeof(struct cxlmi_cmd_fmapi_get_ld_allocations_rsp) +
+				    8 * sizeof(struct cxlmi_cmd_fmapi_ld_allocations_list)];
+	struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *ret = (void *)buf;
+	struct cxlmi_cmd_fmapi_get_ld_allocations_req req = {
+		.start_ld_id = 0, .ld_allocation_list_limit = 8,
+	};
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	char name[64];
+	size_t p, i;
+	int rc;
+
+	memset(pl, 0, sizeof(pl));
+	pl[0] = 2;	/* Number of LDs */
+	pl[3] = 2;	/* LD Allocation List Length */
+	for (i = 0; i < 2 * 16; i++)
+		pl[4 + i] = i + 1;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		cxlmi_endpoint_enable_fmapi(ep);
+
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = sizeof(pl);
+		memset(buf, 0, sizeof(buf));
+		errno = SENTINEL;
+		rc = cxlmi_cmd_fmapi_get_ld_allocations(ep, tip, &req, ret);
+		check(rc == 0 && ret->ld_allocation_list_len == 2 &&
+		      ret->ld_allocation_list[1].range_2_allocation_mult ==
+		      0x201f1e1d1c1b1a19ULL,
+		      "%s, 2 LD allocations of 8 asked: rc=%d errno=%d len=%u",
+		      name, rc, errno, ret->ld_allocation_list_len);
+
+		/* a List Length the reply has no room for */
+		fake_reset();
+		pl[3] = 3;
+		fake.inner_pl = pl;
+		fake.inner_pl_len = sizeof(pl);
+		errno = SENTINEL;
+		rc = cxlmi_cmd_fmapi_get_ld_allocations(ep, tip, &req, ret);
+		check(rc == -1 && errno == EPROTO,
+		      "%s, 3 LD allocations in a reply with 2: rc=%d errno=%d",
+		      name, rc, errno);
+		pl[3] = 2;
+	}
+	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
+}
+
+/*
+ * Set DC Region Configuration (5602h): Table 7-69 is the "Request and
+ * Response Payload", so a reply has its 16 bytes. Also take one with none,
+ * as QEMU sends.
+ */
+static void test_set_dc_region_config_length(struct env *e)
+{
+	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {
+		.region_id = 1, .block_sz = 0x10000000,
+	};
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	size_t p, n, lens[] = { 16, 0 };
+	char name[64];
+	int rc;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		cxlmi_endpoint_enable_fmapi(ep);
+		for (n = 0; n < 2; n++) {
+			fake_reset();
+			fake.inner_pl_len = lens[n];
+			errno = SENTINEL;
+			rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, tip, &req);
+			check(rc == 0, "%s, Set DC Region Configuration, %zu byte reply: rc=%d errno=%d",
+			      name, lens[n], rc, errno);
+		}
+	}
+	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
+}
+
+/*
+ * Security Receive (4601h), Table 8-342: the output payload "Varies". For
+ * Security Protocol 00h, a device that supports 3 protocols sends 6
+ * reserved bytes, a 2 byte length and 3 protocol IDs.
+ */
+static void test_security_receive_length(struct env *e)
+{
+	static const uint8_t pl[] = { 0, 0, 0, 0, 0, 0, 0, 3, 0x00, 0xea, 0xef };
+	struct cxlmi_cmd_memdev_security_receive_req req = { 0 };
+	uint8_t ret[264];
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	char name[64];
+	size_t p, i;
+	bool zero;
+	int rc;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = sizeof(pl);
+		memset(ret, 0xaa, sizeof(ret));
+		errno = SENTINEL;
+		rc = cxlmi_cmd_memdev_security_receive(ep, tip, &req, ret);
+		for (zero = true, i = sizeof(pl); i < sizeof(ret); i++)
+			zero = zero && !ret[i];
+		check(rc == 0 && !memcmp(ret, pl, sizeof(pl)) && zero,
+		      "%s, Security Receive with 3 protocols: rc=%d errno=%d",
+		      name, rc, errno);
+	}
+}
+
+/*
+ * Send LD CXL.io Memory Request (5302h), Table 7-44: Return Data is "Read
+ * data. Valid only for read transactions", and Return Size the "Number of
+ * successfully transferred bytes": a write's reply has none, a read's may
+ * have fewer bytes than asked for.
+ */
+static void test_cxlio_mem_request_length(struct env *e)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 64];
+	uint8_t retbuf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 64];
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)reqbuf;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)retbuf;
+	uint8_t pl[4 + 32];
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	char name[64];
+	size_t p, i;
+	int rc;
+
+	for (i = 0; i < sizeof(pl); i++)
+		pl[i] = i;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		cxlmi_endpoint_enable_fmapi(ep);
+
+		/* a write of 64 bytes: the reply is Return Size alone */
+		memset(reqbuf, 0, sizeof(reqbuf));
+		req->field_1[2] = 0x80;	/* Bit[23]: Write */
+		req->transaction_len = 64;
+		put_le16(pl, 64);
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = 4;
+		memset(retbuf, 0, sizeof(retbuf));
+		errno = SENTINEL;
+		rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(ep, tip, req, ret);
+		check(rc == 0 && ret->return_size == 64,
+		      "%s, CXL.io write of 64 bytes: rc=%d errno=%d size=%u",
+		      name, rc, errno, ret->return_size);
+
+		/* a read of 64 bytes of which 32 were transferred */
+		req->field_1[2] = 0;
+		put_le16(pl, 32);
+		pl[2] = pl[3] = 0;
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = sizeof(pl);
+		memset(retbuf, 0, sizeof(retbuf));
+		errno = SENTINEL;
+		rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(ep, tip, req, ret);
+		check(rc == 0 && ret->return_size == 32 &&
+		      !memcmp(ret->return_data, pl + 4, 32),
+		      "%s, CXL.io read of 32 of 64 bytes: rc=%d errno=%d size=%u",
+		      name, rc, errno, ret->return_size);
+	}
+	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
+}
+
 /* a Response Length (Table 7-40) that disagrees with what was received */
 static void test_response_length(struct env *e, int t)
 {
@@ -897,6 +1107,10 @@ int main(void)
 	test_short_send(&e);
 	test_wrong_tag(&e);
 	test_late_reply(&e);
+	test_ld_allocations_length(&e);
+	test_set_dc_region_config_length(&e);
+	test_security_receive_length(&e);
+	test_cxlio_mem_request_length(&e);
 	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);
 	test_response_length(&e, T_IOCTL);
