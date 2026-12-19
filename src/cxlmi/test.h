@@ -5,8 +5,8 @@
  * Mock transport API for testing without hardware.
  * This header is separate from libcxlmi.h to keep the public API clean.
  */
-#ifndef _LIBCXLMI_TEST_H
-#define _LIBCXLMI_TEST_H
+#ifndef LIBCXLMI_TEST_H
+#define LIBCXLMI_TEST_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -285,4 +285,4 @@ int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
 }
 #endif
 
-#endif /* _LIBCXLMI_TEST_H */
+#endif /* LIBCXLMI_TEST_H */

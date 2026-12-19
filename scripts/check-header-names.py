@@ -3,7 +3,8 @@
 #
 # This file is part of libcxlmi.
 #
-# Check the names the installed headers put in every user's namespace:
+# Check the names the installed headers, and test.h (which projects using
+# libcxlmi as a subproject include), put in every user's namespace:
 # each macro, struct, union, enum and enumerator must start with cxlmi_,
 # CXLMI_, DEFINE_CXLMI_ or (for include guards) LIBCXLMI_, and none may be
 # a reserved identifier (C11 7.1.3: a leading underscore followed by an
@@ -16,7 +17,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEADERS = ['src/libcxlmi.h', 'src/cxlmi/api-types.h', 'src/cxlmi/log.h']
+HEADERS = ['src/libcxlmi.h', 'src/cxlmi/api-types.h', 'src/cxlmi/log.h',
+           'src/cxlmi/test.h']
 
 PREFIX = re.compile(r'^(cxlmi_|CXLMI_|DEFINE_CXLMI_|LIBCXLMI_)')
 RESERVED = re.compile(r'\b(_[A-Z_]\w*)\b')
