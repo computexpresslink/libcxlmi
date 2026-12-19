@@ -10,6 +10,7 @@
 #   BUILD         its build directory, built by the host with D-Bus support
 #   MCTPBIN       optional: the directory holding mctpd and mctp
 #   MCTPD_POLICY  optional: mctpd's D-Bus policy, if it is not installed
+#   PBR           optional: set when the switch is a PBR switch
 #
 # It:
 #
@@ -17,6 +18,10 @@
 #    behind each MCTP-over-USB interface;
 #  - checks that cxlmi_scan_mctp() finds every endpoint through mctpd, and
 #    runs the hardware test programs against a switch and a type 3 device.
+#  - for a PBR switch, checks that it refuses FM-API commands until an FM
+#    claims it, and claims it, so that the FM-API tests can run. The test
+#    programs never claim: on real hardware a claim cannot be undone, and
+#    this guest is thrown away.
 #
 # Everything it writes goes to a tmpfs on /run.
 #
@@ -212,6 +217,91 @@ run_tests() {
 
 check "generic commands on the switch" \
 	run_tests cxl-test-generic "mctp:$net,$switch_eid"
+# A PBR switch accepts FM-API commands only from its primary FM (CXL r4.0
+# Section 7.7.12.2), so claim it first, as an FM would.
+if [ -n "$PBR" ]; then
+	cat > $T/claim.c <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+#include <syslog.h>
+#include <libcxlmi.h>
+
+#define FM_PID		0x001
+#define SWITCH_PID	0x100
+
+static int identify_sw(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp rsp;
+
+	return cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &rsp);
+}
+
+int main(int argc, char **argv)
+{
+	struct cxlmi_ctx *ctx = cxlmi_new_ctx(stderr, LOG_ERR);
+	struct cxlmi_cmd_identify_pbr_component_rsp id;
+	struct cxlmi_cmd_claim_ownership_req req = {
+		.operation = 0x00,	/* Register Primary FM and assign PID */
+		.fm_pid = FM_PID,
+		.uuid = { 0x6c, 0x69, 0x62, 0x63, 0x78, 0x6c, 0x6d, 0x69,
+			  0x2d, 0x71, 0x65, 0x6d, 0x75, 0x2d, 0x66, 0x6d },
+		.assigned_pid = SWITCH_PID,
+	};
+	struct cxlmi_cmd_claim_ownership_rsp rsp;
+	struct cxlmi_endpoint *ep;
+	int rc, bad = 0;
+
+	if (argc != 3 || !ctx)
+		return 2;
+	ep = cxlmi_open_mctp(ctx, atoi(argv[1]), strtol(argv[2], NULL, 0));
+	if (!ep || !cxlmi_endpoint_enable_fmapi(ep)) {
+		printf("cannot open the switch with FM-API\n");
+		return 1;
+	}
+
+	rc = identify_sw(ep);
+	printf("before the claim, Identify Switch Device: %s\n",
+	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	bad |= rc != CXLMI_RET_UNSUPPORTED;
+
+	rc = cxlmi_cmd_identify_pbr_component(ep, NULL, &id);
+	if (rc) {
+		printf("Identify PBR Component failed: %d\n", rc);
+		return 1;
+	}
+	printf("before the claim, PID %03xh, primary FM %03xh\n",
+	       id.pid, id.primary_fm_pid);
+	bad |= id.primary_fm_pid != 0xfff;
+
+	rc = cxlmi_cmd_claim_ownership(ep, NULL, &req, &rsp);
+	printf("Claim Ownership as FM %03xh, assigning PID %03xh: %s\n",
+	       FM_PID, SWITCH_PID,
+	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	if (rc)
+		return 1;
+	bad |= rsp.primary_fm_pid != FM_PID;
+
+	rc = cxlmi_cmd_identify_pbr_component(ep, NULL, &id);
+	printf("after the claim, PID %03xh, primary FM %03xh\n",
+	       id.pid, id.primary_fm_pid);
+	bad |= rc || id.pid != SWITCH_PID || id.primary_fm_pid != FM_PID;
+
+	rc = identify_sw(ep);
+	printf("after the claim, Identify Switch Device: %s\n",
+	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	bad |= rc != CXLMI_RET_SUCCESS;
+
+	cxlmi_close(ep);
+	cxlmi_free_ctx(ctx);
+	return bad;
+}
+EOF
+	cc -o $T/claim $T/claim.c -I$SRC/src -L$BUILD/src -lcxlmi ||
+		die "cannot build the claim"
+	check "the PBR switch takes FM-API commands only once claimed" \
+		$T/claim $net $switch_eid
+fi
+
 check "FM-API commands on the switch" \
 	run_tests cxl-test-fmapi "mctp:$net,$switch_eid"
 check "generic commands on a type 3 device" \

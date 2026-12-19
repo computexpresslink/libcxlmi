@@ -164,7 +164,7 @@ if [ -n "$PBR" ]; then
 fi
 
 # The guest script is init, on this machine's root filesystem
-INIT_CMD="SRC=$PROJECT_DIR BUILD=$BUILD MCTPBIN=$MCTPBIN MCTPD_POLICY=$MCTPD_POLICY exec /bin/sh $PROJECT_DIR/scripts/qemu-mctp-usb-guest.sh"
+INIT_CMD="SRC=$PROJECT_DIR BUILD=$BUILD PBR=$PBR MCTPBIN=$MCTPBIN MCTPD_POLICY=$MCTPD_POLICY exec /bin/sh $PROJECT_DIR/scripts/qemu-mctp-usb-guest.sh"
 case "$INIT_CMD" in
 *\"*) die "paths must not contain double quotes" ;;
 esac

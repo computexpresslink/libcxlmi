@@ -717,7 +717,12 @@ machine's `dbus-daemon`, `busctl` and `mctpd`. In the guest,
 `PATH` unless `--mctp` names the directory of a build. `--mctpd-policy` is
 needed only if mctpd's D-Bus policy is not installed on this machine.
 `--pbr` links the switch to a `cxl-pbr-switch`, so that the PBR Component
-commands (0700h-0702h) run against a PBR switch.
+commands (0700h-0702h) run against a PBR switch. A PBR switch accepts
+FM-API commands only from its primary FM (CXL r4.0 Section 7.7.12.2), so
+with `--pbr` the guest first checks that the switch refuses Identify Switch
+Device, then claims it with Claim Ownership (0701h) as FM 001h, assigning it
+PID 100h, and only then runs the FM-API tests. The test programs themselves
+never claim a device, since on real hardware a claim cannot be undone.
 
 The kernel needs `CONFIG_MCTP_TRANSPORT_USB`, EHCI and 9p over virtio built
 in; see `--help` for the list. QEMU needs the `usb-cxl-mctp` device, which
