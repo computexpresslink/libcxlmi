@@ -101,8 +101,10 @@ jobs:
       - name: Run clang-tidy
         run: |
           # Generate compile_commands.json is automatic with meson
-          # Run clang-analyzer checks (security and correctness)
-          find src -name '*.c' -exec clang-tidy --quiet {} \
+          # Run clang-analyzer checks (security and correctness). With
+          # "{} +" find exits non-zero when clang-tidy does; with "\;"
+          # it would exit 0 whatever clang-tidy reported.
+          find src -name '*.c' -exec clang-tidy --quiet \
             -p build \
             --checks='-*,clang-analyzer-*,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
-            --warnings-as-errors='*' \;
+            --warnings-as-errors='*' {} +
