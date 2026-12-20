@@ -1670,6 +1670,7 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
+	size_t pl_len;
 	int i, rc = -1;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
@@ -1710,6 +1711,17 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 			   ret->media_error_record_count,
 			   CXLMI_MAX_POISON_RECORDS)) {
 		ret->media_error_record_count = 0;
+		return -1;
+	}
+	pl_len = cci_msg_pl_length(rsp);
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(rsp_pl->records[0]) <
+	    ret->media_error_record_count) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u media error records reported in a %zu byte reply\n",
+			  ret->media_error_record_count, pl_len);
+		ret->media_error_record_count = 0;
+		errno = EPROTO;
 		return -1;
 	}
 
@@ -1854,6 +1866,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	int i, rc;
 	ssize_t rsp_sz;
+	size_t pl_len;
 
 	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->records[0]) != 0x10);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
@@ -1884,6 +1897,17 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	if (!cci_list_fits(ep, "media error records", ret->media_error_record_count,
 			   CXLMI_MAX_SCAN_MEDIA_RECORDS)) {
 		ret->media_error_record_count = 0;
+		return -1;
+	}
+	pl_len = cci_msg_pl_length(rsp);
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(rsp_pl->records[0]) <
+	    ret->media_error_record_count) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u media error records reported in a %zu byte reply\n",
+			  ret->media_error_record_count, pl_len);
+		ret->media_error_record_count = 0;
+		errno = EPROTO;
 		return -1;
 	}
 	for (i = 0; i < ret->media_error_record_count; i++) {

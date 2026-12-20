@@ -444,23 +444,46 @@ struct cxlmi_cmd_memdev_set_shutdown_state_req {
 } __attribute__((packed));
 
 /*
+ * The Media and Poison Management commands, 4300h to 4305h (CXL r4.0
+ * Tables 8-320 to 8-328), give a DPA in Bits[63:6] of a qword, "Bits[7:6]:
+ * DPA[7:6] ... Bits[63:56]: DPA[63:56]", so 64-byte aligned, with flags or
+ * Reserved bits in Bits[5:0]; and a length "in units of 64 bytes". libcxlmi
+ * sends and returns both as they are on the wire: CXLMI_MEDIA_DPA_MASK takes
+ * the DPA out of the qword, and a length of n is n * CXLMI_MEDIA_LEN_UNIT
+ * bytes.
+ */
+#define CXLMI_MEDIA_DPA_MASK	((uint64_t)~0x3fULL)
+#define CXLMI_MEDIA_LEN_UNIT	64
+
+/*
  * CXL r4.0 Section 8.2.10.9.4.1: Get Poison List (Opcode 4300h),
  * Table 8-320: Get Poison List Input Payload
  */
 struct cxlmi_cmd_memdev_get_poison_list_req {
-	uint64_t get_poison_list_phy_addr;
-	uint64_t get_poison_list_phy_addr_len;
+	uint64_t get_poison_list_phy_addr;     /* Bits[5:0] Poison List Flags, Bits[63:6] DPA */
+	uint64_t get_poison_list_phy_addr_len; /* units of CXLMI_MEDIA_LEN_UNIT */
 } __attribute__((packed));
+
+/* Table 8-320, 00h Poison List Flags: "Bit[0]: Restart Request" */
+#define CXLMI_POISON_LIST_RESTART_REQUEST	((uint64_t)1 << 0)
 
 /*
  * CXL r4.0 Section 8.2.10.9.4.1, Table 8-322: Media Error Record, of
  * Get Poison List (4300h) and Get Scan Media Results (4305h)
  */
 struct cxlmi_media_error_record {
-	uint64_t media_error_address;
-	uint32_t media_error_length;
+	uint64_t media_error_address;	/* Bits[2:0] Error Source, Bits[63:6] DPA */
+	uint32_t media_error_length;	/* units of CXLMI_MEDIA_LEN_UNIT, nonzero */
 	uint8_t rsvd[4];
 } __attribute__((packed));
+
+/* Table 8-322, Media Error Address "Bits[2:0]: Error Source" */
+#define CXLMI_MEDIA_ERROR_SOURCE_MASK		0x7
+#define CXLMI_MEDIA_ERROR_SOURCE_UNKNOWN	0x0
+#define CXLMI_MEDIA_ERROR_SOURCE_EXTERNAL	0x1
+#define CXLMI_MEDIA_ERROR_SOURCE_INTERNAL	0x2
+#define CXLMI_MEDIA_ERROR_SOURCE_INJECTED	0x3
+#define CXLMI_MEDIA_ERROR_SOURCE_VENDOR		0x7
 
 /* CXL r4.0 Table 8-321: Get Poison List Output Payload */
 struct cxlmi_cmd_memdev_get_poison_list_rsp {
@@ -472,47 +495,63 @@ struct cxlmi_cmd_memdev_get_poison_list_rsp {
 	struct cxlmi_media_error_record records[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.2: Inject Poison (Opcode 4301h) */
+/* Table 8-321, 00h Poison List Flags */
+#define CXLMI_POISON_LIST_MORE_RECORDS			(1 << 0)
+#define CXLMI_POISON_LIST_OVERFLOW			(1 << 1)
+#define CXLMI_POISON_LIST_SCAN_MEDIA_IN_PROGRESS	(1 << 2)
+#define CXLMI_POISON_LIST_RESTART_ACK			(1 << 3)
+
+/* CXL r4.0 Section 8.2.10.9.4.2: Inject Poison (Opcode 4301h), Table 8-323 */
 struct cxlmi_cmd_memdev_inject_poison_req {
-	uint64_t inject_poison_phy_addr;
+	uint64_t inject_poison_phy_addr;	/* Bits[63:6] DPA */
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.3: Clear Poison (Opcode 4302h) */
+/* CXL r4.0 Section 8.2.10.9.4.3: Clear Poison (Opcode 4302h), Table 8-324 */
 struct cxlmi_cmd_memdev_clear_poison_req {
-	uint64_t clear_poison_phy_addr;
+	uint64_t clear_poison_phy_addr;		/* Bits[63:6] DPA */
 	uint8_t clear_poison_write_data[64];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.4 Get Scan Media Capabilities (Opcode 4303h) */
+/*
+ * CXL r4.0 Section 8.2.10.9.4.4 Get Scan Media Capabilities (Opcode 4303h),
+ * Tables 8-325 and 8-326
+ */
 struct cxlmi_cmd_memdev_get_scan_media_capabilities_req {
-	uint64_t get_scan_media_capabilities_start_physaddr;
-	uint64_t get_scan_media_capabilities_physaddr_length;
+	uint64_t get_scan_media_capabilities_start_physaddr;	/* Bits[63:6] DPA */
+	uint64_t get_scan_media_capabilities_physaddr_length;	/* units of CXLMI_MEDIA_LEN_UNIT */
 } __attribute__((packed));
 
 struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp {
-	uint32_t estimated_scan_media_time;
+	uint32_t estimated_scan_media_time;	/* milliseconds */
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.5 Scan Media (Opcode 4304h) */
+/* CXL r4.0 Section 8.2.10.9.4.5 Scan Media (Opcode 4304h), Table 8-327 */
 struct cxlmi_cmd_memdev_scan_media_req {
-	uint64_t scan_media_physaddr;
-	uint64_t scan_media_physaddr_length;
+	uint64_t scan_media_physaddr;		/* Bits[63:6] DPA */
+	uint64_t scan_media_physaddr_length;	/* units of CXLMI_MEDIA_LEN_UNIT */
 	uint8_t scan_media_flags;
 } __attribute__((packed));
+
+/* Table 8-327, 10h Scan Media Flags: "Bit[0]: No Event Log" */
+#define CXLMI_SCAN_MEDIA_NO_EVENT_LOG	(1 << 0)
 
 /*
  * CXL r4.0 Section 8.2.10.9.4.6: Get Scan Media Results (Opcode 4305h),
  * Table 8-328
  */
 struct cxlmi_cmd_memdev_get_scan_media_results_rsp {
-	uint64_t scan_media_restart_physaddr;
-	uint64_t scan_media_restart_physaddr_length;
+	uint64_t scan_media_restart_physaddr;		/* Bits[63:6] DPA */
+	uint64_t scan_media_restart_physaddr_length;	/* units of CXLMI_MEDIA_LEN_UNIT */
 	uint8_t scan_media_flags;
 	uint8_t rsvd1;
 	uint16_t media_error_record_count;
 	uint8_t rsvd2[12];
 	struct cxlmi_media_error_record records[];
 } __attribute__((packed));
+
+/* Table 8-328, 10h Scan Media Flags */
+#define CXLMI_SCAN_MEDIA_MORE_RECORDS		(1 << 0)
+#define CXLMI_SCAN_MEDIA_STOPPED_PREMATURELY	(1 << 1)
 
 /* CXL r3.2 Section 8.2.10.9.5.3 Media Operations (Opcode 4402h) */
 struct cxlmi_cmd_memdev_media_operations_discovery_req {

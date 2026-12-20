@@ -964,7 +964,7 @@ static int test_cmd_get_scan_media_capabilities(void)
 	int rc;
 
 	req.get_scan_media_capabilities_start_physaddr = 0x0;
-	req.get_scan_media_capabilities_physaddr_length = 0x10000;
+	req.get_scan_media_capabilities_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT;
 	rsp.estimated_scan_media_time = 1000;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -983,7 +983,7 @@ static int test_cmd_scan_media(void)
 	int rc;
 
 	req.scan_media_physaddr = 0x0;
-	req.scan_media_physaddr_length = 0x10000;
+	req.scan_media_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x04, CXLMI_RET_BACKGROUND, NULL, 0);
@@ -2370,7 +2370,7 @@ static int test_cmd_get_poison_list(void)
 	int rc;
 
 	req.get_poison_list_phy_addr = 0x0;
-	req.get_poison_list_phy_addr_len = 0x100000;
+	req.get_poison_list_phy_addr_len = 0x100000 / CXLMI_MEDIA_LEN_UNIT;
 
 	rsp.poison_list_flags = 0x01;
 	rsp.overflow_timestamp = 0x123456789ABCDEF0ULL;
@@ -7682,6 +7682,294 @@ static int test_edge_get_event_records_empty(void)
 	return 0;
 }
 
+/*
+ * Get Poison List's input (CXL r4.0 Table 8-320) is two little-endian
+ * qwords: at 00h the Poison List Flags in Bits[5:0] and the DPA in
+ * Bits[63:6], at 08h a length in units of 64 bytes.
+ */
+static int test_poison_list_request_encoding(void)
+{
+	struct cxlmi_cmd_memdev_get_poison_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_poison_list_rsp rsp = {0}, ret;
+	uint8_t want[0x10] = {
+		0x41, 0x10, 0, 0, 0, 0, 0, 0x80, /* DPA 8000000000001040h, Restart */
+		0x02, 0, 0, 0, 0, 0, 0, 0,	/* 2h: 128 bytes */
+	};
+	uint8_t payload[0x20];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	req.get_poison_list_phy_addr = (0x8000000000001040ULL &
+					CXLMI_MEDIA_DPA_MASK) |
+				       CXLMI_POISON_LIST_RESTART_REQUEST;
+	req.get_poison_list_phy_addr_len = 128 / CXLMI_MEDIA_LEN_UNIT;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, sizeof(want), "payload size");
+	ASSERT_TRUE(!memcmp(payload, want, sizeof(want)), "payload bytes");
+	return 0;
+}
+
+/*
+ * Get Poison List's output (CXL r4.0 Table 8-321): the Poison List Flags,
+ * and Media Error Records (Table 8-322) whose address holds the Error
+ * Source in Bits[2:0] and the DPA in Bits[63:6], and whose length is in
+ * units of 64 bytes.
+ */
+static int test_poison_list_record_decode(void)
+{
+	uint8_t rsp[0x20 + 2 * 0x10] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
+			2 * sizeof(struct cxlmi_media_error_record)] = {0};
+	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_memdev_get_poison_list_req req = {
+		.get_poison_list_phy_addr_len = 0x100000 / CXLMI_MEDIA_LEN_UNIT,
+	};
+	struct cxlmi_media_error_record *r;
+	int rc;
+
+	rsp[0x00] = 0x0f;	/* More, Overflow, Scan Media in Progress, Ack */
+	write_le64(&rsp[0x02], 0x1122334455667788ULL);	/* Overflow Timestamp */
+	write_le16(&rsp[0x0a], 2);			/* Media Error Record Count */
+	/* DPA 1000h, Reserved Bits[5:3] set, 011b Injected */
+	write_le64(&rsp[0x20], 0x1000 | 0x38 | 0x3);
+	write_le32(&rsp[0x28], 2);
+	/* the highest DPA, Reserved Bits[5:3] set, 111b Vendor Specific */
+	write_le64(&rsp[0x30], 0xffffffffffffffc0ULL | 0x38 | 0x7);
+	write_le32(&rsp[0x38], 1);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret->poison_list_flags & CXLMI_POISON_LIST_MORE_RECORDS,
+		    "More Media Error Records");
+	ASSERT_TRUE(ret->poison_list_flags & CXLMI_POISON_LIST_OVERFLOW,
+		    "Poison List Overflow");
+	ASSERT_TRUE(ret->poison_list_flags &
+		    CXLMI_POISON_LIST_SCAN_MEDIA_IN_PROGRESS,
+		    "Scan Media in Progress");
+	ASSERT_TRUE(ret->poison_list_flags & CXLMI_POISON_LIST_RESTART_ACK,
+		    "Restart Ack");
+	ASSERT_TRUE(ret->overflow_timestamp == 0x1122334455667788ULL,
+		    "Overflow Timestamp");
+	ASSERT_EQ(ret->media_error_record_count, 2, "Media Error Record Count");
+
+	r = &ret->records[0];
+	ASSERT_TRUE((r->media_error_address & CXLMI_MEDIA_DPA_MASK) == 0x1000,
+		    "record 0 DPA");
+	ASSERT_EQ(r->media_error_address & CXLMI_MEDIA_ERROR_SOURCE_MASK,
+		  CXLMI_MEDIA_ERROR_SOURCE_INJECTED, "record 0 Error Source");
+	ASSERT_EQ(r->media_error_length * CXLMI_MEDIA_LEN_UNIT, 128,
+		  "record 0 length in bytes");
+
+	r = &ret->records[1];
+	ASSERT_TRUE((r->media_error_address & CXLMI_MEDIA_DPA_MASK) ==
+		    0xffffffffffffffc0ULL, "record 1 DPA");
+	ASSERT_EQ(r->media_error_address & CXLMI_MEDIA_ERROR_SOURCE_MASK,
+		  CXLMI_MEDIA_ERROR_SOURCE_VENDOR, "record 1 Error Source");
+	ASSERT_EQ(r->media_error_length, 1, "record 1 length");
+
+	/* Table 8-322, "Bits[2:0]: Error Source" */
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_MASK, 0x7, "Bits[2:0]");
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_UNKNOWN, 0x0, "000b = Unknown");
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_EXTERNAL, 0x1, "001b = External");
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_INTERNAL, 0x2, "010b = Internal");
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_INJECTED, 0x3, "011b = Injected");
+	ASSERT_EQ(CXLMI_MEDIA_ERROR_SOURCE_VENDOR, 0x7,
+		  "111b = Vendor Specific");
+	return 0;
+}
+
+/*
+ * A Get Poison List reply that holds fewer Media Error Records than its
+ * Media Error Record Count says is refused, and not padded with records
+ * of address and length 0.
+ */
+static int test_poison_list_short_payload(void)
+{
+	uint8_t rsp[0x20 + 0x10] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
+			CXLMI_MAX_POISON_RECORDS *
+			sizeof(struct cxlmi_media_error_record)];
+	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_memdev_get_poison_list_req req = {
+		.get_poison_list_phy_addr_len = 1,
+	};
+	int rc;
+
+	write_le16(&rsp[0x0a], 2);	/* two records, and one sent */
+	write_le64(&rsp[0x20], 0x40 | 0x2);	/* 010b Internal */
+	write_le32(&rsp[0x28], 1);
+	memset(ret_buf, 0xff, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
+
+	/* the record a reply holds, it holds in full */
+	write_le16(&rsp[0x0a], 1);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp) - 1);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "cut record refused");
+	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
+
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "full reply");
+	ASSERT_EQ(ret->media_error_record_count, 1, "one record");
+	return 0;
+}
+
+/*
+ * Scan Media's input (CXL r4.0 Table 8-327): the DPA, the length in units
+ * of 64 bytes and, at 10h, the Scan Media Flags; Get Scan Media
+ * Capabilities' (Table 8-325) the DPA and length the same way.
+ */
+static int test_scan_media_request_encoding(void)
+{
+	struct cxlmi_cmd_memdev_get_scan_media_capabilities_req cap = {0};
+	struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp cap_rsp = {0};
+	struct cxlmi_cmd_memdev_scan_media_req req = {0};
+	uint8_t payload[0x20];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	cap.get_scan_media_capabilities_start_physaddr = 0x2000 & CXLMI_MEDIA_DPA_MASK;
+	cap.get_scan_media_capabilities_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x03, CXLMI_RET_SUCCESS,
+				&cap_rsp, sizeof(cap_rsp));
+	rc = cxlmi_cmd_memdev_get_scan_media_capabilities(test_ep, NULL, &cap,
+							  &cap_rsp);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4303h failed");
+	ASSERT_EQ(payload_size, 0x10, "4303h payload size");
+	ASSERT_EQ(payload[1], 0x20, "4303h DPA");
+	ASSERT_EQ(payload[9], 0x04, "4303h length 400h");
+
+	req.scan_media_physaddr = 0x40;
+	req.scan_media_physaddr_length = 1;
+	req.scan_media_flags = CXLMI_SCAN_MEDIA_NO_EVENT_LOG;
+	payload_size = sizeof(payload);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_memdev_scan_media(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4304h failed");
+	ASSERT_EQ(payload_size, 0x11, "4304h payload size");
+	ASSERT_EQ(payload[0], 0x40, "4304h DPA");
+	ASSERT_EQ(payload[8], 1, "4304h length");
+	ASSERT_EQ(payload[0x10], 0x01, "4304h Bit[0]: No Event Log");
+	return 0;
+}
+
+/*
+ * Get Scan Media Results' output (CXL r4.0 Table 8-328): the restart
+ * DPA and length, the Scan Media Flags, and the records of Table 8-322.
+ */
+static int test_scan_media_results_record_decode(void)
+{
+	uint8_t rsp[0x20 + 0x10] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_scan_media_results_rsp) +
+			CXLMI_MAX_SCAN_MEDIA_RECORDS *
+			sizeof(struct cxlmi_media_error_record)] = {0};
+	struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	write_le64(&rsp[0x00], 0x4000);		/* Restart Physical Address */
+	write_le64(&rsp[0x08], 0x10);		/* its Length, 400h bytes */
+	rsp[0x10] = 0x03;			/* More, Scan Stopped Prematurely */
+	write_le16(&rsp[0x12], 1);
+	/* DPA 80h, Reserved Bits[5:3] set, 001b External */
+	write_le64(&rsp[0x20], 0x80 | 0x38 | 0x1);
+	write_le32(&rsp[0x28], 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE((ret->scan_media_restart_physaddr & CXLMI_MEDIA_DPA_MASK) ==
+		    0x4000, "Restart Physical Address");
+	ASSERT_TRUE(ret->scan_media_restart_physaddr_length *
+		    CXLMI_MEDIA_LEN_UNIT == 0x400, "Restart Length in bytes");
+	ASSERT_TRUE(ret->scan_media_flags & CXLMI_SCAN_MEDIA_MORE_RECORDS,
+		    "More Media Error Records");
+	ASSERT_TRUE(ret->scan_media_flags & CXLMI_SCAN_MEDIA_STOPPED_PREMATURELY,
+		    "Scan Stopped Prematurely");
+	ASSERT_EQ(ret->media_error_record_count, 1, "Media Error Record Count");
+	ASSERT_TRUE((ret->records[0].media_error_address &
+		     CXLMI_MEDIA_DPA_MASK) == 0x80, "record DPA");
+	ASSERT_EQ(ret->records[0].media_error_address &
+		  CXLMI_MEDIA_ERROR_SOURCE_MASK,
+		  CXLMI_MEDIA_ERROR_SOURCE_EXTERNAL, "record Error Source");
+	ASSERT_EQ(ret->records[0].media_error_length, 2, "record length");
+	return 0;
+}
+
+/* as test_poison_list_short_payload(), for Get Scan Media Results */
+static int test_scan_media_results_short_payload(void)
+{
+	uint8_t rsp[0x20 + 0x10] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_scan_media_results_rsp) +
+			CXLMI_MAX_SCAN_MEDIA_RECORDS *
+			sizeof(struct cxlmi_media_error_record)];
+	struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	write_le16(&rsp[0x12], 2);	/* two records, and one sent */
+	write_le64(&rsp[0x20], 0x80 | 0x1);	/* 001b External */
+	write_le32(&rsp[0x28], 1);
+	memset(ret_buf, 0xff, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	errno = 0;
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
+
+	write_le16(&rsp[0x12], 1);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp) - 1);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	ASSERT_TRUE(rc == -1 && errno == EPROTO, "cut record refused");
+	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
+
+	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "full reply");
+	ASSERT_EQ(ret->media_error_record_count, 1, "one record");
+	return 0;
+}
+
 /* Test get_poison_list with zero records */
 static int test_edge_get_poison_list_empty(void)
 {
@@ -7690,7 +7978,7 @@ static int test_edge_get_poison_list_empty(void)
 	int rc;
 
 	req.get_poison_list_phy_addr = 0;
-	req.get_poison_list_phy_addr_len = 0x100000;
+	req.get_poison_list_phy_addr_len = 0x100000 / CXLMI_MEDIA_LEN_UNIT;
 
 	rsp.poison_list_flags = 0;
 	rsp.overflow_timestamp = 0;
@@ -7722,7 +8010,7 @@ static int test_edge_get_poison_list_multiple(void)
 	int rc;
 
 	req.get_poison_list_phy_addr = 0;
-	req.get_poison_list_phy_addr_len = 0x100000;
+	req.get_poison_list_phy_addr_len = 0x100000 / CXLMI_MEDIA_LEN_UNIT;
 
 	rsp->poison_list_flags = 0;
 	rsp->media_error_record_count = cpu_to_le16(2);
@@ -8230,7 +8518,7 @@ static int test_edge_poison_list_overflow(void)
 	int rc;
 
 	req.get_poison_list_phy_addr = 0;
-	req.get_poison_list_phy_addr_len = 0x100000;
+	req.get_poison_list_phy_addr_len = 0x100000 / CXLMI_MEDIA_LEN_UNIT;
 
 	rsp.poison_list_flags = 0x03; /* More data + overflow */
 	rsp.overflow_timestamp = cpu_to_le64(0xFFFFFFFFFFFFFFFFULL);
@@ -11575,7 +11863,7 @@ static int test_response_get_scan_media_capabilities(void)
 	rsp.estimated_scan_media_time = cpu_to_le32(3600);
 
 	req.get_scan_media_capabilities_start_physaddr = 0x1000;
-	req.get_scan_media_capabilities_physaddr_length = 0x10000;
+	req.get_scan_media_capabilities_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x03, CXLMI_RET_SUCCESS,
@@ -17590,6 +17878,12 @@ int main(void)
 	RUN_TEST(test_edge_get_event_records_empty);
 	RUN_TEST(test_edge_get_poison_list_empty);
 	RUN_TEST(test_edge_get_poison_list_multiple);
+	RUN_TEST(test_poison_list_request_encoding);
+	RUN_TEST(test_poison_list_record_decode);
+	RUN_TEST(test_poison_list_short_payload);
+	RUN_TEST(test_scan_media_request_encoding);
+	RUN_TEST(test_scan_media_results_record_decode);
+	RUN_TEST(test_scan_media_results_short_payload);
 	RUN_TEST(test_edge_get_dc_extent_list_empty);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_empty);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_multiple);

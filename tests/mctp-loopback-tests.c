@@ -206,10 +206,21 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 	case 0x4300:	/* Get Poison List: one Media Error Record */
 		if (r->is_switch)
 			break;
+		/*
+		 * Table 8-320: one qword of Restart Request, Bit[0], and the
+		 * DPA, Bits[63:6], then the length in units of 64 bytes. The
+		 * test asks for the line at 40h, restarting.
+		 */
+		if (in_len != 0x10 || in[0] != 0x41 || in[1] || in[8] != 1 ||
+		    in[9]) {
+			*rc = CXLMI_RET_INPUT;
+			return 0;
+		}
 		memset(out, 0, 0x20 + 0x10);
+		out[0x00] = 0x09;		/* More Records, Restart Ack */
 		out[0x0a] = 1;			/* Media Error Record Count */
-		out[0x20] = 0x40;		/* its address, 40h */
-		out[0x28] = 1;			/* its length, 1 */
+		out[0x20] = 0x40 | 0x3;		/* DPA 40h, Injected */
+		out[0x28] = 2;			/* its length, 128 bytes */
 		return 0x20 + 0x10;
 	case 0x4304:	/* Scan Media */
 		if (r->is_switch)
@@ -232,9 +243,10 @@ static size_t responder_handle(const struct responder *r, bool fmapi,
 		if (!scan_media_called)
 			break;
 		memset(out, 0, 0x20 + 0x10);
+		out[0x10] = 0x03;		/* More Records, Stopped Prematurely */
 		out[0x12] = 1;			/* Media Error Record Count */
-		out[0x20] = 0x80;
-		out[0x28] = 1;
+		out[0x20] = 0x80 | 0x1;		/* DPA 80h, External */
+		out[0x28] = 2;			/* its length, 128 bytes */
 		return 0x20 + 0x10;
 	case 0x4000:	/* Identify Memory Device */
 		if (r->is_switch)
@@ -668,7 +680,9 @@ static void test_commands(bool is_switch)
 	} else {
 		struct cxlmi_cmd_memdev_identify_rsp md = { 0 };
 		struct cxlmi_cmd_memdev_get_poison_list_req poison_req = {
-			.get_poison_list_phy_addr_len = 1,
+			.get_poison_list_phy_addr =
+				0x40 | CXLMI_POISON_LIST_RESTART_REQUEST,
+			.get_poison_list_phy_addr_len = 1,	/* 64 bytes */
 		};
 		struct cxlmi_cmd_memdev_get_poison_list_rsp *poison;
 		struct cxlmi_cmd_memdev_scan_media_req scan_req = {
@@ -717,9 +731,19 @@ static void test_commands(bool is_switch)
 			die("out of memory");
 		rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &poison_req, poison);
 		CHECK(rc == 0 && poison->media_error_record_count == 1 &&
-		      poison->records[0].media_error_address == 0x40,
-		      "get poison list: %d, %u records", rc,
-		      poison->media_error_record_count);
+		      (poison->poison_list_flags &
+		       CXLMI_POISON_LIST_MORE_RECORDS) &&
+		      (poison->poison_list_flags &
+		       CXLMI_POISON_LIST_RESTART_ACK) &&
+		      (poison->records[0].media_error_address &
+		       CXLMI_MEDIA_DPA_MASK) == 0x40 &&
+		      (poison->records[0].media_error_address &
+		       CXLMI_MEDIA_ERROR_SOURCE_MASK) ==
+		      CXLMI_MEDIA_ERROR_SOURCE_INJECTED &&
+		      poison->records[0].media_error_length == 2,
+		      "get poison list: %d, %u records, flags %#x", rc,
+		      poison->media_error_record_count,
+		      poison->poison_list_flags);
 		/* no results before a Scan Media */
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
 		CHECK(rc == CXLMI_RET_UNSUPPORTED,
@@ -728,9 +752,18 @@ static void test_commands(bool is_switch)
 		CHECK(rc == 0, "scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
 		CHECK(rc == 0 && scan->media_error_record_count == 1 &&
-		      scan->records[0].media_error_address == 0x80,
-		      "get scan media results: %d, %u records", rc,
-		      scan->media_error_record_count);
+		      (scan->scan_media_flags &
+		       CXLMI_SCAN_MEDIA_MORE_RECORDS) &&
+		      (scan->scan_media_flags &
+		       CXLMI_SCAN_MEDIA_STOPPED_PREMATURELY) &&
+		      (scan->records[0].media_error_address &
+		       CXLMI_MEDIA_DPA_MASK) == 0x80 &&
+		      (scan->records[0].media_error_address &
+		       CXLMI_MEDIA_ERROR_SOURCE_MASK) ==
+		      CXLMI_MEDIA_ERROR_SOURCE_EXTERNAL &&
+		      scan->records[0].media_error_length == 2,
+		      "get scan media results: %d, %u records, flags %#x", rc,
+		      scan->media_error_record_count, scan->scan_media_flags);
 		free(poison);
 		free(scan);
 	}

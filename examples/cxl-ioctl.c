@@ -166,12 +166,12 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 
 	struct cxlmi_cmd_memdev_get_scan_media_capabilities_req req ={
 		.get_scan_media_capabilities_start_physaddr = 0x0,
-		.get_scan_media_capabilities_physaddr_length = 64,
+		.get_scan_media_capabilities_physaddr_length = 4096 / CXLMI_MEDIA_LEN_UNIT,
 	};
 	struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp rsp;
 	struct cxlmi_cmd_memdev_scan_media_req media = {
 		.scan_media_physaddr = 0x0,
-		.scan_media_physaddr_length = 64,
+		.scan_media_physaddr_length = 4096 / CXLMI_MEDIA_LEN_UNIT,
 		.scan_media_flags = 0x0,
 	};
 	/* room for every record a device may return */
@@ -438,7 +438,8 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 
 		inject_poison[i].inject_poison_phy_addr = phy_addr[i];
 		get_poison_list_req[i].get_poison_list_phy_addr = phy_addr[i];
-		get_poison_list_req[i].get_poison_list_phy_addr_len = 64;
+		/* the 64-byte line poisoned, in units of 64 bytes */
+		get_poison_list_req[i].get_poison_list_phy_addr_len = 1;
 		clear_poison[i].clear_poison_phy_addr = phy_addr[i];
 		for (j = 0; j < 64; j++)
 			clear_poison[i].clear_poison_write_data[j] = 0;
@@ -467,12 +468,17 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 					plist->poison_list_flags);
 			printf("Get poison list overflow timestamp - %" PRIu64 "\n",
 					plist->overflow_timestamp);
-			printf("Get poison list more media err count - %d\n",
-					plist->media_error_record_count);
-			printf("Get poison list media err records err address - %" PRIu64 "\n",
-					plist->records[0].media_error_address);
-			printf("Get poison list media err records err length - %d\n",
-					plist->records[0].media_error_length);
+			printf("Get poison list media error record count - %d\n",
+			       plist->media_error_record_count);
+			if (plist->media_error_record_count) {
+				struct cxlmi_media_error_record *r = &plist->records[0];
+
+				printf("Get poison list media error DPA - %#" PRIx64 ", source %" PRIu64 "\n",
+				       r->media_error_address & CXLMI_MEDIA_DPA_MASK,
+				       r->media_error_address & CXLMI_MEDIA_ERROR_SOURCE_MASK);
+				printf("Get poison list media error length - %" PRIu64 " bytes\n",
+				       (uint64_t)r->media_error_length * CXLMI_MEDIA_LEN_UNIT);
+			}
 		}
 
 		rc[i] = cxlmi_cmd_memdev_clear_poison(ep, NULL, &clear_poison[i]);

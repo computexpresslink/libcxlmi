@@ -277,7 +277,7 @@ static void test_get_poison_list(struct cxlmi_endpoint *ep)
 	}
 
 	req.get_poison_list_phy_addr = 0;
-	req.get_poison_list_phy_addr_len = 0x10000; /* 64KB */
+	req.get_poison_list_phy_addr_len = 0x10000 / CXLMI_MEDIA_LEN_UNIT; /* 64 KiB */
 
 	rc = cxlmi_cmd_memdev_get_poison_list(ep, get_tunnel_info(), &req, rsp);
 	if (is_unsupported(rc)) {
@@ -357,7 +357,7 @@ static void test_get_scan_media_caps(struct cxlmi_endpoint *ep)
 	int rc;
 
 	req.get_scan_media_capabilities_start_physaddr = 0;
-	req.get_scan_media_capabilities_physaddr_length = 0x10000;
+	req.get_scan_media_capabilities_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT; /* 64 KiB */
 
 	rc = cxlmi_cmd_memdev_get_scan_media_capabilities(ep, get_tunnel_info(), &req, &rsp);
 	if (is_unsupported(rc)) {
@@ -711,7 +711,7 @@ static void test_scan_media(struct cxlmi_endpoint *ep)
 	int rc;
 
 	req.scan_media_physaddr = 0;
-	req.scan_media_physaddr_length = 0x10000; /* 64KB */
+	req.scan_media_physaddr_length = 0x10000 / CXLMI_MEDIA_LEN_UNIT; /* 64 KiB */
 	req.scan_media_flags = 0;
 
 	do {
