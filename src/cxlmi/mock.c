@@ -52,6 +52,11 @@ struct cxlmi_transport_mock {
 	void *handler_priv;
 	unsigned int mctp_net;
 	uint8_t mctp_eid;
+	/* the responses its Event Notification listener sent, and the last */
+	unsigned int ack_count;
+	uint8_t ack_type, ack_tag;
+	uint8_t ack_msg[64];
+	size_t ack_len;
 };
 
 bool cxlmi_is_mock_endpoint(struct cxlmi_endpoint *ep)
@@ -619,6 +624,61 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	free(resp);
 
 	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep,
+					  uint8_t mctp_type, uint8_t mctp_tag,
+					  const void *msg, size_t len)
+{
+	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	return notify_mock_inject(ep, mctp_type, mctp_tag, msg, len);
+}
+
+void mock_record_ack(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+		     uint8_t mctp_tag, const void *msg, size_t len)
+{
+	struct cxlmi_transport_mock *mock = ep->transport_data;
+
+	mock->ack_count++;
+	mock->ack_type = mctp_type;
+	mock->ack_tag = mctp_tag;
+	if (len > sizeof(mock->ack_msg))
+		len = sizeof(mock->ack_msg);
+	memcpy(mock->ack_msg, msg, len);
+	mock->ack_len = len;
+}
+
+CXLMI_EXPORT int cxlmi_mock_get_last_ack(struct cxlmi_endpoint *ep,
+					unsigned int *count,
+					uint8_t *mctp_type, uint8_t *mctp_tag,
+					void *msg, size_t *len)
+{
+	struct cxlmi_transport_mock *mock;
+
+	if (!ep || !cxlmi_is_mock_endpoint(ep) || (msg && !len)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	mock = ep->transport_data;
+	if (count)
+		*count = mock->ack_count;
+	if (mctp_type)
+		*mctp_type = mock->ack_type;
+	if (mctp_tag)
+		*mctp_tag = mock->ack_tag;
+	if (len) {
+		if (msg)
+			memcpy(msg, mock->ack_msg,
+			       *len < mock->ack_len ? *len : mock->ack_len);
+		*len = mock->ack_len;
+	}
+
+	return 0;
 }
 
 void mock_close(struct cxlmi_endpoint *ep)

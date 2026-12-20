@@ -281,6 +281,41 @@ typedef void (*cxlmi_mock_handler_t)(struct cxlmi_endpoint *ep,
 int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
 			   cxlmi_mock_handler_t handler, void *priv);
 
+/**
+ * cxlmi_mock_inject_request() - A request from a mock endpoint's component
+ * @ep:        Mock endpoint, with cxlmi_notify_enable() done
+ * @mctp_type: MCTP message type it comes on, 08h or 07h
+ * @mctp_tag:  Its MCTP tag, 0-7 (it is sent as tag owner)
+ * @msg:       The whole CCI message (CXL r4.0 Table 7-16), not checked
+ * @len:       Its length
+ *
+ * Queues it on the endpoint's listener, as the kernel queues a request on
+ * a bound socket. May be called from a mock handler (cxlmi_mock_set_handler()),
+ * e.g. to send a notification while a command is under way.
+ *
+ * Return: 0, or -1 with errno: EINVAL, ENOENT (no listener for @mctp_type:
+ * the kernel would drop it), EAGAIN (the listener's queue is full),
+ * EMSGSIZE (@len larger than the listener's socket buffer), ENOMEM.
+ */
+int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+			      uint8_t mctp_tag, const void *msg, size_t len);
+
+/**
+ * cxlmi_mock_get_last_ack() - The responses a mock endpoint's listener sent
+ * @ep:        Mock endpoint
+ * @count:     Output: how many it sent since cxlmi_open_mock() (may be NULL)
+ * @mctp_type: Output: the MCTP type of the last (may be NULL)
+ * @mctp_tag:  Output: its MCTP tag, as addressed: Tag Owner clear (may be NULL)
+ * @msg:       Buffer for the last one's CCI message (may be NULL)
+ * @len:       In: @msg's size. Out: the message's length, 0 if none yet
+ *             (may be NULL if @msg is)
+ *
+ * Return: 0, or -1 with errno EINVAL.
+ */
+int cxlmi_mock_get_last_ack(struct cxlmi_endpoint *ep, unsigned int *count,
+			    uint8_t *mctp_type, uint8_t *mctp_tag,
+			    void *msg, size_t *len);
+
 #ifdef __cplusplus
 }
 #endif

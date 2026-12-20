@@ -403,6 +403,8 @@ struct cxlmi_ctx {
  */
 #define CXLMI_QUIRK_MIN_INTER_COMMAND_TIME	(1 << 0)
 
+struct cxlmi_notify;
+
 struct cxlmi_endpoint {
 	struct cxlmi_ctx *ctx;
 
@@ -423,6 +425,9 @@ struct cxlmi_endpoint {
 	unsigned int inter_command_us;
 	struct timespec last_resp_time;
 	bool last_resp_time_valid;
+
+	/* the Event Notification listener, once cxlmi_notify_enable() opens it */
+	struct cxlmi_notify *notify;
 };
 
 #if (LOG_FUNCNAME == 1)
@@ -482,5 +487,10 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
 			  size_t len, bool fixed_length, size_t min_length);
+
+/* for notify.c: the Event Notification listener of an endpoint */
+void notify_close(struct cxlmi_endpoint *ep);
+int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+		       uint8_t mctp_tag, const void *msg, size_t len);
 
 #endif /* _LIBCXLMI_PRIVATE_H */

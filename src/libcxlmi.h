@@ -593,6 +593,192 @@ int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
 
+/**
+ * enum cxlmi_notify_flags - Options of cxlmi_notify_enable()
+ * @CXLMI_NOTIFY_FMAPI_TYPE: Also listen on MCTP message type 07h (CXL
+ *                           FM-API), not only on 08h (CXL CCI); for an
+ *                           endpoint with FM-API (cxlmi_endpoint_has_fmapi())
+ *
+ * Which message type a component sends Event Notification on is set by the
+ * DMTF binding specifications; libcxlmi sends Set MCTP Event Interrupt
+ * Policy on 08h, and listens there by default.
+ */
+enum cxlmi_notify_flags {
+	CXLMI_NOTIFY_FMAPI_TYPE = 1 << 0,
+};
+
+/**
+ * struct cxlmi_notification - A request a component sent this host
+ * @size:        sizeof(struct cxlmi_notification) in the library that made
+ *               it; a field that ends beyond it is not there
+ * @opcode:      The request's Command Opcode: 0106h (Event Notification),
+ *               the only one delivered without a flag that asks for others.
+ *               Handlers must ignore an opcode they do not know.
+ * @events:      For 0106h, its Event (CXL r4.0 Table 8-237), in host order:
+ *               &enum cxlmi_event_notify. Reserved bits are passed on as
+ *               received; ignore them.
+ * @mctp_type:   The MCTP message type it came on, 08h or 07h
+ * @payload:     The request's Message Payload, little-endian, as received
+ * @payload_len: Its length: 2 for 0106h, or more from a component that
+ *               appends fields (CXL r4.0 Section 8.2.10)
+ *
+ * Valid only during the call of the handler.
+ */
+struct cxlmi_notification {
+	size_t size;
+	uint16_t opcode;
+	uint16_t events;
+	uint8_t mctp_type;
+	const void *payload;
+	size_t payload_len;
+};
+
+/**
+ * typedef cxlmi_notify_handler_t - Called for each notification
+ * @ep:       The endpoint it came from
+ * @n:        The notification
+ * @userdata: What cxlmi_notify_process() was called with
+ *
+ * It is called from cxlmi_notify_process() only, after the notification
+ * was acknowledged. It may send any command on any endpoint of the
+ * context, @ep included, such as Get Event Records and Clear Event
+ * Records, and may open endpoints. It must not free the context, nor close
+ * @ep or any other endpoint whose cxlmi_notify_process() is running (one
+ * whose handler called, directly or not, the cxlmi_notify_process() that
+ * called this one). cxlmi_notify_enable(), cxlmi_notify_disable() and
+ * cxlmi_notify_process() on @ep fail in it with EBUSY.
+ */
+typedef void (*cxlmi_notify_handler_t)(struct cxlmi_endpoint *ep,
+				       const struct cxlmi_notification *n,
+				       void *userdata);
+
+/**
+ * struct cxlmi_notify_config - What cxlmi_notify_enable() sets up
+ * @size:    The caller's sizeof(struct cxlmi_notify_config). A smaller
+ *           size, down to that of the first release, is accepted: the
+ *           fields it leaves out are taken as 0. A larger size is accepted
+ *           if the bytes the library does not know are 0.
+ * @flags:   &enum cxlmi_notify_flags; others are refused
+ * @events:  The bits of &enum cxlmi_event_notify to enable; not 0, and no
+ *           Reserved bit
+ * @handler: Called for each notification; not NULL
+ */
+struct cxlmi_notify_config {
+	size_t size;
+	uint32_t flags;
+	uint16_t events;
+	cxlmi_notify_handler_t handler;
+};
+
+/**
+ * cxlmi_notify_enable() - Have a component send this host Event
+ * Notifications
+ * @ep:  An endpoint reached over MCTP (or a mock one)
+ * @cfg: What to enable, and the handler
+ *
+ * First opens the endpoint's listener: an AF_MCTP socket connect()ed to the
+ * endpoint's network and EID and bound to MCTP_ADDR_ANY on that network,
+ * for MCTP message type 08h (and 07h with %CXLMI_NOTIFY_FMAPI_TYPE). Then
+ * sends Set MCTP Event Interrupt Policy (0105h) with @cfg->events, to the
+ * endpoint itself, never through a tunnel. The component then sends its
+ * notifications to this host (CXL r4.0 Section 8.2.10.2.7), and the
+ * listener is open before it can send the first one.
+ *
+ * Called again on an enabled endpoint, the listener is kept (and the fd),
+ * 0105h is sent with the new @cfg->events, and @cfg replaces the old one.
+ * @cfg->flags must then equal those of the first call: other flags fail
+ * with EINVAL, and nothing is sent (disable first to change them). The
+ * listener is kept as it is, also if FM-API was disabled on @ep since
+ * (cxlmi_endpoint_disable_fmapi()). If the 0105h fails, the old
+ * configuration stays.
+ *
+ * Only events after the 0105h are notified (Section 8.2.10.2.7): read every
+ * enabled log once after this returns 0. A notification can be lost (on a
+ * full socket buffer, or by a component that does not resend): read the
+ * logs on a timer too.
+ *
+ * Return: 0 on success. The 0105h return code (&enum cxlmi_cmd_retcode) if
+ * the component refused it, or -1 with errno set, and then the listener is
+ * closed if this call opened it. errno: EINVAL (@ep or @cfg not valid:
+ * see struct cxlmi_notify_config), E2BIG (@cfg->size larger, with bytes
+ * not 0), EBUSY (from the handler of @ep), EOPNOTSUPP (an ioctl
+ * endpoint; or Linux before 6.17, whose AF_MCTP has no connect(): tell
+ * them apart with cxlmi_endpoint_get_mctp_addr(), which fails for an ioctl
+ * endpoint and succeeds for an MCTP one), EACCES (no
+ * CAP_NET_BIND_SERVICE), EADDRINUSE (another socket, in this or another
+ * process, already listens to this endpoint on that type), EAFNOSUPPORT (no
+ * AF_MCTP), ENOMEM/EMFILE, or that of the 0105h (e.g. ETIMEDOUT).
+ */
+int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
+			const struct cxlmi_notify_config *cfg);
+
+/**
+ * cxlmi_notify_get_fd() - The fd to poll for notifications of an endpoint
+ * @ep: An endpoint cxlmi_notify_enable() succeeded on
+ *
+ * The fd is readable (POLLIN) while a message is pending: then call
+ * cxlmi_notify_process(). It is level-triggered and may be added to an
+ * epoll set. Do not read from it or close it. It is valid until
+ * cxlmi_notify_disable(), cxlmi_close() of @ep or cxlmi_free_ctx(): take
+ * it out of any poll or epoll set, and stop polling it in every thread,
+ * before those. It is close-on-exec.
+ *
+ * Return: the fd, or -1 with errno EINVAL (@ep NULL or not enabled).
+ */
+int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep);
+
+/**
+ * cxlmi_notify_process() - Handle the notifications pending on an endpoint
+ * @ep:       An endpoint cxlmi_notify_enable() succeeded on
+ * @userdata: Passed to the handler
+ *
+ * Never blocks waiting for a message. Takes each pending message: a
+ * well-formed Event Notification request (0106h) from the endpoint is
+ * acknowledged at once (a response with its Message Tag and Success, CXL
+ * r4.0 Section 8.2.10.2.8), and then given to the handler. Anything else is
+ * dropped, unanswered. It returns when no message is left, or after 32 of
+ * them; the fd then stays readable.
+ *
+ * Return: the number of notifications given to the handler (0 if none was
+ * pending), or -1 with errno: EINVAL (@ep NULL or not enabled), EBUSY
+ * (called from the handler of @ep), or that of a failed receive.
+ */
+int cxlmi_notify_process(struct cxlmi_endpoint *ep, void *userdata);
+
+/**
+ * cxlmi_notify_disable() - Stop the Event Notifications enabled on an
+ * endpoint
+ * @ep: An endpoint
+ *
+ * Reads the policy (0104h), and sends Set MCTP Event Interrupt Policy
+ * (0105h) with the bits cxlmi_notify_enable() set cleared, the others kept;
+ * if the read fails, with none set. Then closes the listener, dropping any
+ * notification still pending, whatever the component answered. Never
+ * through a tunnel. On an endpoint not enabled, sends nothing and returns
+ * 0.
+ *
+ * Return: 0; the 0105h return code, or -1 with errno, if it failed; else
+ * the 0104h return code, or -1 with errno, if that failed (and every bit
+ * was then cleared). -1 with errno EINVAL (@ep NULL) or EBUSY (from the
+ * handler of @ep; nothing is done). The listener is closed in every case
+ * but EINVAL and EBUSY.
+ */
+int cxlmi_notify_disable(struct cxlmi_endpoint *ep);
+
+/**
+ * cxlmi_notify_get_enabled() - The notifications a component has enabled
+ * @ep:     An endpoint reached over MCTP (or a mock one), enabled or not
+ * @events: Output: its Event Interrupt Settings, &enum cxlmi_event_notify
+ *
+ * Sends Get MCTP Event Interrupt Policy (0104h) to the endpoint itself.
+ * Says what the component will notify, not that it notifies this host
+ * (Section 8.2.10.2.7: the last requester of 0105h).
+ *
+ * Return: 0, the 0104h return code, or -1 with errno: EINVAL, EOPNOTSUPP
+ * (an ioctl endpoint), or that of the command.
+ */
+int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
+
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_get_fw_info_rsp *out);

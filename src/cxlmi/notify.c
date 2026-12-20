@@ -1,0 +1,490 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+/*
+ * This file is part of libcxlmi.
+ *
+ * Event Notifications: a component sends Event Notification requests
+ * (0106h, CXL r4.0 Section 8.2.10.2.8) to the requester of its last Set
+ * MCTP Event Interrupt Policy (0105h, Section 8.2.10.2.7). Each endpoint
+ * that enables them gets a listener of its own. A mock endpoint's listener
+ * is a socketpair the test writes requests into.
+ */
+#include <errno.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <sys/epoll.h>
+#include <sys/socket.h>
+
+#include <ccan/endian/endian.h>
+
+#include <libcxlmi.h>
+
+#include "private.h"
+#include "mock.h"
+
+/* the most messages one cxlmi_notify_process() takes */
+#define NOTIFY_MAX_PER_PROCESS	32
+/* the largest message taken: longer ones are dropped */
+#define NOTIFY_MSG_MAX		4096
+/* a mock record: [MCTP type][MCTP tag][CCI message] */
+#define NOTIFY_MOCK_HDR		2
+
+#define EVENT_NOTIFICATION	((EVENTS << 8) | NOTIFICATION)
+
+struct cxlmi_notify {
+	int epfd;
+	int sd[2];		/* AF_MCTP, types 08h and 07h; -1 if none */
+	int mock_rx, mock_tx;	/* mock endpoints only; -1 otherwise */
+	uint32_t flags;		/* enum cxlmi_notify_flags */
+	uint16_t events;	/* what enable() set */
+	cxlmi_notify_handler_t handler;	/* NULL until enable() succeeds */
+	bool in_handler;
+	uint8_t buf[NOTIFY_MOCK_HDR + NOTIFY_MSG_MAX];
+};
+
+static bool ep_is_ioctl(struct cxlmi_endpoint *ep)
+{
+	return !ep->transport_data;
+}
+
+static bool ep_is_enabled(struct cxlmi_endpoint *ep)
+{
+	return ep->notify && ep->notify->handler;
+}
+
+static void close_fd(int *fd)
+{
+	if (*fd >= 0)
+		close(*fd);
+	*fd = -1;
+}
+
+void notify_close(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_notify *n = ep->notify;
+	int errno_save = errno;
+
+	if (!n)
+		return;
+
+	close_fd(&n->sd[0]);
+	close_fd(&n->sd[1]);
+	close_fd(&n->mock_rx);
+	close_fd(&n->mock_tx);
+	close_fd(&n->epfd);
+	free(n);
+	ep->notify = NULL;
+	errno = errno_save;
+}
+
+static int epoll_add(struct cxlmi_notify *n, int fd)
+{
+	struct epoll_event ev = { .events = EPOLLIN, .data.fd = fd };
+
+	return epoll_ctl(n->epfd, EPOLL_CTL_ADD, fd, &ev);
+}
+
+static int listen_mock(struct cxlmi_notify *n)
+{
+	int sv[2];
+
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC,
+		       0, sv))
+		return -1;
+	n->mock_rx = sv[0];
+	n->mock_tx = sv[1];
+	return epoll_add(n, n->mock_rx);
+}
+
+static int listen_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n)
+{
+	(void)ep;
+	(void)n;
+	errno = EOPNOTSUPP;
+	return -1;
+}
+
+/* Open the listener of @ep, for 08h (and 07h with the flag): all or none */
+static int notify_open(struct cxlmi_endpoint *ep, uint32_t flags)
+{
+	struct cxlmi_notify *n;
+	int rc;
+
+	n = calloc(1, sizeof(*n));
+	if (!n)
+		return -1;
+	n->sd[0] = n->sd[1] = n->mock_rx = n->mock_tx = -1;
+	n->flags = flags;
+
+	n->epfd = epoll_create1(EPOLL_CLOEXEC);
+	if (n->epfd < 0) {
+		free(n);
+		return -1;
+	}
+	ep->notify = n;
+
+	if (cxlmi_is_mock_endpoint(ep))
+		rc = listen_mock(n);
+	else
+		rc = listen_mctp(ep, n);
+	if (rc) {
+		notify_close(ep);
+		return -1;
+	}
+
+	return 0;
+}
+
+static int set_policy(struct cxlmi_endpoint *ep, uint16_t events)
+{
+	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {
+		.event_interrupt_settings = events,
+	};
+
+	/* never through a tunnel: the component notifies its requester */
+	return cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &req);
+}
+
+static int get_policy(struct cxlmi_endpoint *ep, uint16_t *events)
+{
+	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = { 0 };
+	int rc;
+
+	rc = cxlmi_cmd_get_mctp_event_interrupt_policy(ep, NULL, &rsp);
+	if (!rc)
+		*events = rsp.event_interrupt_settings;
+	return rc;
+}
+
+/*
+ * The size of struct cxlmi_notify_config in the first release: the least
+ * a caller may give. A caller built against it keeps working when fields
+ * are appended; those it does not have are taken as 0.
+ */
+#define NOTIFY_CONFIG_SIZE_V1						\
+	(offsetof(struct cxlmi_notify_config, handler) +		\
+	 sizeof(cxlmi_notify_handler_t))
+
+/* Copy the config the caller has, as far as this library knows it */
+static int config_copy(const struct cxlmi_notify_config *cfg,
+		       struct cxlmi_notify_config *out)
+{
+	const uint8_t *tail;
+	size_t i;
+
+	if (cfg->size < NOTIFY_CONFIG_SIZE_V1) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (cfg->size > sizeof(*out)) {
+		tail = (const uint8_t *)cfg + sizeof(*out);
+		for (i = 0; i < cfg->size - sizeof(*out); i++) {
+			if (tail[i]) {
+				errno = E2BIG;
+				return -1;
+			}
+		}
+	}
+	memset(out, 0, sizeof(*out));
+	memcpy(out, cfg, cfg->size < sizeof(*out) ? cfg->size : sizeof(*out));
+
+	if ((out->flags & ~(uint32_t)CXLMI_NOTIFY_FMAPI_TYPE) ||
+	    !out->events || (out->events & ~CXLMI_EVENT_NOTIFY_DEFINED) ||
+	    !out->handler) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	return 0;
+}
+
+CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
+				     const struct cxlmi_notify_config *cfg)
+{
+	struct cxlmi_notify_config c;
+	bool opened = false;
+	int rc;
+
+	if (!ep || !cfg) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (ep->notify && (ep->notify->in_handler || !ep->notify->handler)) {
+		/* from its handler, or from within the enable that opens it */
+		errno = EBUSY;
+		return -1;
+	}
+	if (config_copy(cfg, &c))
+		return -1;
+	/* 0104h-0106h are prohibited on the mailboxes: Table 8-215, PMB */
+	if (ep_is_ioctl(ep)) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
+	if (ep->notify) {
+		/* the listener stays as opened, FM-API on the endpoint or not */
+		if (c.flags != ep->notify->flags) {
+			errno = EINVAL;
+			return -1;
+		}
+	} else {
+		if ((c.flags & CXLMI_NOTIFY_FMAPI_TYPE) &&
+		    !cxlmi_endpoint_has_fmapi(ep)) {
+			errno = EINVAL;
+			return -1;
+		}
+		if (notify_open(ep, c.flags))
+			return -1;
+		opened = true;
+	}
+
+	rc = set_policy(ep, c.events);
+	if (rc) {
+		if (opened)
+			notify_close(ep);
+		return rc;
+	}
+
+	ep->notify->events = c.events;
+	ep->notify->handler = c.handler;
+	return 0;
+}
+
+CXLMI_EXPORT int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep)
+{
+	if (!ep || !ep_is_enabled(ep)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	return ep->notify->epfd;
+}
+
+/*
+ * A well-formed Event Notification request (Table 7-16, Table 8-237):
+ * Message Category Request, opcode 0106h, a payload length that is the
+ * received one, and the 2-byte Event. Reserved bits and the Return Code
+ * and Vendor Specific Extended Status fields, which are 0 in a request,
+ * are not looked at (Table 1-1: the receiver ignores reserved bits).
+ */
+static bool is_notification(struct cxlmi_endpoint *ep,
+			    const struct cxlmi_cci_msg *msg, size_t len)
+{
+	uint16_t opcode;
+	uint32_t pl_len;
+
+	if (len < sizeof(*msg)) {
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "notify: dropping a %zu byte message\n", len);
+		return false;
+	}
+
+	opcode = msg->command_set << 8 | msg->command;
+	pl_len = cci_msg_pl_length(msg);
+	if ((msg->category & 0xf) != CXL_MCTP_CATEGORY_REQ ||
+	    opcode != EVENT_NOTIFICATION || pl_len != len - sizeof(*msg) ||
+	    pl_len < sizeof(uint16_t)) {
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "notify: dropping category %u opcode %04xh, payload %u of %zu bytes\n",
+			  msg->category & 0xf, opcode, pl_len,
+			  len - sizeof(*msg));
+		return false;
+	}
+
+	return true;
+}
+
+/* The response to @req, Success and no payload: CXL r4.0 Table 7-16 */
+static void make_ack(const struct cxlmi_cci_msg *req,
+		     struct cxlmi_cci_msg *ack)
+{
+	memset(ack, 0, sizeof(*ack));
+	ack->category = CXL_MCTP_CATEGORY_RSP;
+	ack->tag = req->tag;
+	ack->command = req->command;
+	ack->command_set = req->command_set;
+	ack->return_code = cpu_to_le16(CXLMI_RET_SUCCESS);
+}
+
+static void deliver(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
+		    const struct cxlmi_cci_msg *msg, size_t len,
+		    uint8_t mctp_type, void *userdata)
+{
+	struct cxlmi_notification note = {
+		.size = sizeof(note),
+		.opcode = msg->command_set << 8 | msg->command,
+		.events = msg->payload[0] | msg->payload[1] << 8,
+		.mctp_type = mctp_type,
+		.payload = msg->payload,
+		.payload_len = len - sizeof(*msg),
+	};
+
+	n->in_handler = true;
+	n->handler(ep, &note, userdata);
+	n->in_handler = false;
+}
+
+/*
+ * Take one message from the mock listener: 1 if a notification was
+ * delivered, 0 if a message was dropped, -1 with errno EAGAIN if none was
+ * pending, or that of the receive.
+ */
+static int take_mock(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
+		     void *userdata)
+{
+	struct cxlmi_cci_msg *msg = (void *)(n->buf + NOTIFY_MOCK_HDR);
+	struct cxlmi_cci_msg ack;
+	uint8_t type, tag;
+	ssize_t len;
+
+	do {
+		len = recv(n->mock_rx, n->buf, sizeof(n->buf),
+			   MSG_DONTWAIT | MSG_TRUNC);
+	} while (len < 0 && errno == EINTR);
+	if (len < 0)
+		return -1;
+	if (len < NOTIFY_MOCK_HDR || (size_t)len > sizeof(n->buf)) {
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "notify: dropping a %zd byte record\n", len);
+		return 0;
+	}
+	type = n->buf[0];
+	tag = n->buf[1];
+	len -= NOTIFY_MOCK_HDR;
+
+	/* a request, from the endpoint: inject sets Tag Owner */
+	if (!(tag & MCTP_TAG_OWNER) || !is_notification(ep, msg, len))
+		return 0;
+
+	make_ack(msg, &ack);
+	mock_record_ack(ep, type, tag & MCTP_TAG_MASK, &ack, sizeof(ack));
+	deliver(ep, n, msg, len, type, userdata);
+	return 1;
+}
+
+CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
+				      void *userdata)
+{
+	struct cxlmi_notify *n;
+	int taken = 0, delivered = 0, rc;
+	bool any;
+
+	if (!ep || !ep_is_enabled(ep)) {
+		errno = EINVAL;
+		return -1;
+	}
+	n = ep->notify;
+	if (n->in_handler) {
+		errno = EBUSY;
+		return -1;
+	}
+
+	do {
+		any = false;
+		if (n->mock_rx >= 0 && taken < NOTIFY_MAX_PER_PROCESS) {
+			rc = take_mock(ep, n, userdata);
+			if (rc < 0 && errno != EAGAIN)
+				return -1;
+			if (rc >= 0) {
+				any = true;
+				taken++;
+				delivered += rc;
+			}
+		}
+	} while (any && taken < NOTIFY_MAX_PER_PROCESS);
+
+	return delivered;
+}
+
+CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
+{
+	uint16_t cur = 0;
+	int rc_get, rc_set, errno_get = 0, errno_set = 0;
+
+	if (!ep) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (!ep_is_enabled(ep))
+		return 0;
+	if (ep->notify->in_handler) {
+		errno = EBUSY;
+		return -1;
+	}
+
+	/* clear the bits enable() set, keep the others: none if unknown */
+	rc_get = get_policy(ep, &cur);
+	if (rc_get) {
+		errno_get = errno;
+		cur = 0;
+	}
+	rc_set = set_policy(ep, cur & ~ep->notify->events);
+	if (rc_set)
+		errno_set = errno;
+
+	notify_close(ep);
+
+	if (rc_set) {
+		errno = errno_set;
+		return rc_set;
+	}
+	errno = errno_get;
+	return rc_get;
+}
+
+CXLMI_EXPORT int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep,
+					  uint16_t *events)
+{
+	if (!ep || !events) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (ep_is_ioctl(ep)) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
+	return get_policy(ep, events);
+}
+
+int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+		       uint8_t mctp_tag, const void *msg, size_t len)
+{
+	struct cxlmi_notify *n = ep->notify;
+	uint8_t *rec;
+	int err;
+
+	if (mctp_tag > MCTP_TAG_MASK || (!msg && len)) {
+		errno = EINVAL;
+		return -1;
+	}
+	/* as the kernel drops a request no socket is bound for */
+	if (!n || n->mock_tx < 0 ||
+	    !(mctp_type == MCTP_TYPE_CXL_CCI ||
+	      (mctp_type == MCTP_TYPE_CXL_FMAPI &&
+	       (n->flags & CXLMI_NOTIFY_FMAPI_TYPE)))) {
+		errno = ENOENT;
+		return -1;
+	}
+
+	rec = malloc(NOTIFY_MOCK_HDR + len);
+	if (!rec)
+		return -1;
+	rec[0] = mctp_type;
+	rec[1] = mctp_tag | MCTP_TAG_OWNER;
+	if (len)
+		memcpy(rec + NOTIFY_MOCK_HDR, msg, len);
+
+	if (send(n->mock_tx, rec, NOTIFY_MOCK_HDR + len, MSG_DONTWAIT) < 0) {
+		err = errno == EWOULDBLOCK ? EAGAIN : errno;
+		free(rec);
+		errno = err;
+		return -1;
+	}
+
+	free(rec);
+	return 0;
+}

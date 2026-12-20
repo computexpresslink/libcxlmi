@@ -5,6 +5,8 @@
  * Comprehensive unit tests using the mock transport layer.
  */
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15662,6 +15664,921 @@ static int test_mock_handler_delay_timeout(void)
 	return 0;
 }
 
+/* ============================================================
+ * Event Notifications (cxlmi_notify_*)
+ * ============================================================ */
+
+/* short, so that the tests of lost and late replies are quick */
+#define NOTIFY_TIMEOUT_MS 100
+
+/* what the mock endpoint's component does with 0104h, 0105h and 0100h */
+static struct {
+	uint16_t policy;		/* 0104h answers it; 0105h sets it */
+	uint16_t rc_0104, rc_0105;	/* the replies' return codes */
+	bool lost_0104, lost_0105;	/* no reply */
+	unsigned int n_0104, n_0105;	/* how many it got */
+	uint16_t last_0105;		/* the mask of the last 0105h */
+	/* send a 0106h on type 08h before the reply to 0105h, or to 0100h */
+	bool inject_on_0105, inject_on_0100;
+	int inject_rc, inject_errno;
+	/* call cxlmi_notify_enable() from the next 0105h, once */
+	bool enable_on_0105;
+	int enable_rc, enable_errno;
+	enum cxlmi_mock_action action_0100;	/* CXLMI_MOCK_PASS: reply */
+	unsigned int delay_0100;
+	uint8_t rsp[64];
+} cd;
+
+/* a CCI message (CXL r4.0 Table 7-16) into @m; returns its length */
+static size_t mk_msg(uint8_t *m, uint8_t category, uint8_t tag,
+		     uint16_t opcode, const uint8_t *pl, size_t pl_len)
+{
+	memset(m, 0, 12);
+	m[0] = category;
+	m[1] = tag;
+	m[3] = opcode & 0xff;
+	m[4] = opcode >> 8;
+	m[5] = pl_len & 0xff;
+	m[6] = (pl_len >> 8) & 0xff;
+	m[7] = (pl_len >> 16) & 0x1f;
+	if (pl_len)
+		memcpy(m + 12, pl, pl_len);
+	return 12 + pl_len;
+}
+
+/* an Event Notification (0106h) request, as a component sends it */
+static int inject_note(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+		       uint8_t mctp_tag, uint8_t cci_tag, uint16_t events)
+{
+	uint8_t m[14], pl[2];
+
+	write_le16(pl, events);
+	return cxlmi_mock_inject_request(ep, mctp_type, mctp_tag, m,
+					 mk_msg(m, 0, cci_tag, 0x0106, pl, 2));
+}
+
+static void note_handler2(struct cxlmi_endpoint *ep,
+			  const struct cxlmi_notification *n, void *userdata);
+
+static void notify_cmd_handler(struct cxlmi_endpoint *ep,
+			       const struct cxlmi_mock_req *req,
+			       struct cxlmi_mock_rsp *rsp, void *priv)
+{
+	uint16_t op = req->command_set << 8 | req->command;
+
+	(void)priv;
+	switch (op) {
+	case 0x0104:
+		cd.n_0104++;
+		if (cd.lost_0104) {
+			rsp->action = CXLMI_MOCK_LOST;
+			return;
+		}
+		rsp->action = CXLMI_MOCK_REPLY;
+		rsp->rc = cd.rc_0104;
+		if (!cd.rc_0104) {
+			write_le16(cd.rsp, cd.policy);
+			rsp->payload = cd.rsp;
+			rsp->payload_size = 2;
+		}
+		return;
+	case 0x0105:
+		cd.n_0105++;
+		cd.last_0105 = req->payload_size == 2 ?
+			read_le16(req->payload) : 0xdead;
+		if (cd.inject_on_0105) {
+			cd.inject_rc = inject_note(ep, 8, 1, 0x05, 0x0001);
+			cd.inject_errno = errno;
+		}
+		if (cd.enable_on_0105) {
+			struct cxlmi_notify_config cfg = {
+				.size = sizeof(cfg),
+				.events = 0x0001,
+				.handler = note_handler2,
+			};
+
+			cd.enable_on_0105 = false;
+			errno = 0;
+			cd.enable_rc = cxlmi_notify_enable(ep, &cfg);
+			cd.enable_errno = errno;
+		}
+		if (cd.lost_0105) {
+			rsp->action = CXLMI_MOCK_LOST;
+			return;
+		}
+		rsp->action = CXLMI_MOCK_REPLY;
+		rsp->rc = cd.rc_0105;
+		if (!cd.rc_0105) {
+			cd.policy = cd.last_0105;
+			/* the policy as set, Table 8-236 */
+			write_le16(cd.rsp, cd.policy);
+			rsp->payload = cd.rsp;
+			rsp->payload_size = 2;
+		}
+		return;
+	case 0x0100:
+		if (cd.inject_on_0100) {
+			cd.inject_rc = inject_note(ep, 8, 2, 0x10, 0x0002);
+			cd.inject_errno = errno;
+		}
+		rsp->action = cd.action_0100 == CXLMI_MOCK_PASS ?
+			CXLMI_MOCK_REPLY : cd.action_0100;
+		rsp->delay_ms = cd.delay_0100;
+		/* no records */
+		memset(cd.rsp, 0, sizeof(cd.rsp));
+		rsp->payload = cd.rsp;
+		rsp->payload_size = sizeof(struct cxlmi_cmd_get_event_records_rsp);
+		return;
+	case 0x0101:
+		rsp->action = CXLMI_MOCK_REPLY;
+		return;
+	default:
+		return;
+	}
+}
+
+/* what the notification handler saw, and what it does */
+static struct {
+	unsigned int calls;
+	struct cxlmi_endpoint *ep;
+	void *userdata;
+	struct cxlmi_notification n;
+	uint8_t payload[64];
+	uint16_t events[64];		/* of each call, in order */
+	unsigned int acks_seen;		/* the acks sent, as it was called */
+	/* on its first call: try what a handler may and may not do */
+	bool nested;
+	int process_rc, process_errno;
+	int enable_rc, enable_errno;
+	int disable_rc, disable_errno;
+	int get_enabled_rc, get_fd_rc;
+	uint16_t get_enabled_events;
+	int get_records_rc, clear_records_rc, inject_rc;
+} nh;
+
+static unsigned int note_handler2_calls;
+
+static void note_handler(struct cxlmi_endpoint *ep,
+			 const struct cxlmi_notification *n, void *userdata);
+
+static void note_nested(struct cxlmi_endpoint *ep)
+{
+	static uint8_t evbuf[sizeof(struct cxlmi_cmd_get_event_records_rsp) +
+			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+			     sizeof(struct cxlmi_event_record)];
+	struct cxlmi_cmd_get_event_records_req get = { .event_log = 0 };
+	struct cxlmi_cmd_clear_event_records_req clr = { .clear_flags = 1 };
+	struct cxlmi_notify_config cfg = {
+		.size = sizeof(cfg),
+		.events = 0x000f,
+		.handler = note_handler,
+	};
+
+	nh.get_records_rc = cxlmi_cmd_get_event_records(ep, NULL, &get,
+							(void *)evbuf);
+	nh.clear_records_rc = cxlmi_cmd_clear_event_records(ep, NULL, &clr);
+	errno = 0;
+	nh.process_rc = cxlmi_notify_process(ep, NULL);
+	nh.process_errno = errno;
+	errno = 0;
+	nh.enable_rc = cxlmi_notify_enable(ep, &cfg);
+	nh.enable_errno = errno;
+	errno = 0;
+	nh.disable_rc = cxlmi_notify_disable(ep);
+	nh.disable_errno = errno;
+	nh.get_enabled_rc = cxlmi_notify_get_enabled(ep,
+						     &nh.get_enabled_events);
+	nh.get_fd_rc = cxlmi_notify_get_fd(ep);
+	/* a notification that comes while the handler runs */
+	nh.inject_rc = inject_note(ep, 8, 6, 0x66, 0x0004);
+}
+
+static void note_handler(struct cxlmi_endpoint *ep,
+			 const struct cxlmi_notification *n, void *userdata)
+{
+	if (nh.calls < 64)
+		nh.events[nh.calls] = n->events;
+	nh.calls++;
+	nh.ep = ep;
+	nh.userdata = userdata;
+	nh.n = *n;
+	if (n->payload && n->payload_len <= sizeof(nh.payload))
+		memcpy(nh.payload, n->payload, n->payload_len);
+	cxlmi_mock_get_last_ack(ep, &nh.acks_seen, NULL, NULL, NULL, NULL);
+	if (nh.nested && nh.calls == 1)
+		note_nested(ep);
+}
+
+static void note_handler2(struct cxlmi_endpoint *ep,
+			  const struct cxlmi_notification *n, void *userdata)
+{
+	(void)ep;
+	(void)n;
+	(void)userdata;
+	note_handler2_calls++;
+}
+
+static int notify_setup(void)
+{
+	memset(&cd, 0, sizeof(cd));
+	memset(&nh, 0, sizeof(nh));
+	note_handler2_calls = 0;
+	if (setup())
+		return -1;
+	if (cxlmi_endpoint_set_timeout(test_ep, NOTIFY_TIMEOUT_MS))
+		return -1;
+	return cxlmi_mock_set_handler(test_ep, notify_cmd_handler, NULL);
+}
+
+static int notify_enable(struct cxlmi_endpoint *ep, uint32_t flags,
+			 uint16_t events, cxlmi_notify_handler_t handler)
+{
+	struct cxlmi_notify_config cfg = {
+		.size = sizeof(cfg),
+		.flags = flags,
+		.events = events,
+		.handler = handler,
+	};
+
+	return cxlmi_notify_enable(ep, &cfg);
+}
+
+static bool fd_readable(int fd)
+{
+	struct pollfd pfd = { .fd = fd, .events = POLLIN };
+
+	return poll(&pfd, 1, 0) == 1 && (pfd.revents & POLLIN);
+}
+
+static unsigned int commands_sent(struct cxlmi_endpoint *ep)
+{
+	unsigned int sent = 0;
+
+	cxlmi_mock_get_stats(ep, &sent, NULL);
+	return sent;
+}
+
+static unsigned int acks_sent(struct cxlmi_endpoint *ep)
+{
+	unsigned int count = 0;
+
+	cxlmi_mock_get_last_ack(ep, &count, NULL, NULL, NULL, NULL);
+	return count;
+}
+
+#define ASSERT_ERR(call, err, msg) do {					\
+	errno = 0;							\
+	ASSERT_EQ((call), -1, msg);					\
+	ASSERT_EQ(errno, (err), msg ": errno");				\
+} while (0)
+
+/* Arguments that are not valid fail with nothing sent */
+static int test_notify_invalid(void)
+{
+	struct cxlmi_notify_config good = {
+		.size = sizeof(good),
+		.events = 0x000f,
+		.handler = note_handler,
+	}, cfg;
+	struct {
+		struct cxlmi_notify_config cfg;
+		uint64_t more;
+	} big;
+	uint16_t events;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+
+	ASSERT_ERR(cxlmi_notify_get_fd(NULL), EINVAL, "get_fd(NULL)");
+	ASSERT_ERR(cxlmi_notify_process(NULL, NULL), EINVAL, "process(NULL)");
+	ASSERT_ERR(cxlmi_notify_disable(NULL), EINVAL, "disable(NULL)");
+	ASSERT_ERR(cxlmi_notify_get_enabled(NULL, &events), EINVAL,
+		   "get_enabled(NULL)");
+	ASSERT_ERR(cxlmi_notify_get_enabled(test_ep, NULL), EINVAL,
+		   "get_enabled with no output");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "get_fd, not enabled");
+	ASSERT_ERR(cxlmi_notify_process(test_ep, NULL), EINVAL,
+		   "process, not enabled");
+
+	ASSERT_ERR(cxlmi_notify_enable(NULL, &good), EINVAL, "no endpoint");
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, NULL), EINVAL, "no config");
+	cfg = good;
+	cfg.handler = NULL;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no handler");
+	cfg = good;
+	cfg.size = sizeof(cfg) - 1;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size too small");
+	cfg.size = 0;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size 0");
+	cfg = good;
+	cfg.flags = 1 << 1;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "unknown flag");
+	cfg.flags = 1u << 31;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "flag 31");
+	cfg = good;
+	cfg.events = 0;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no events");
+	cfg.events = 0x0020;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[5]");
+	cfg.events = 0x4001;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[14]");
+	cfg = good;
+	cfg.flags = CXLMI_NOTIFY_FMAPI_TYPE;
+	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "disable FM-API");
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL,
+		   "FM-API type on an endpoint without FM-API");
+	ASSERT_TRUE(cxlmi_endpoint_enable_fmapi(test_ep), "enable FM-API");
+
+	memset(&big, 0, sizeof(big));
+	big.cfg = good;
+	big.cfg.size = sizeof(big);
+	big.more = 1;
+	ASSERT_ERR(cxlmi_notify_enable(test_ep, &big.cfg), E2BIG,
+		   "a larger config, with bytes not 0");
+
+	ASSERT_EQ(commands_sent(test_ep), 0, "nothing was sent");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "still not enabled");
+
+	/* a larger config whose bytes past ours are 0 is taken */
+	big.more = 0;
+	ASSERT_EQ(cxlmi_notify_enable(test_ep, &big.cfg), 0,
+		  "a larger config, its tail 0");
+	ASSERT_EQ(cd.n_0105, 1, "0105h sent");
+	teardown();
+	return 0;
+}
+
+/* Enable sends 0105h with the mask as given, and nothing is pending */
+static int test_notify_enable(void)
+{
+	struct cxlmi_tunnel_info ti, none;
+	int fd;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x800f, note_handler), 0, "enable");
+	ASSERT_EQ(cd.n_0105, 1, "one 0105h");
+	ASSERT_EQ(cd.last_0105, 0x800f, "the mask, as given");
+	ASSERT_EQ(cd.n_0104, 0, "no 0104h");
+	ASSERT_EQ(commands_sent(test_ep), 1, "only 0105h");
+	memset(&none, 0, sizeof(none));
+	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &ti), 0, "tunnel");
+	ASSERT_TRUE(!memcmp(&ti, &none, sizeof(ti)), "to the endpoint itself");
+
+	fd = cxlmi_notify_get_fd(test_ep);
+	ASSERT_TRUE(fd >= 0, "an fd");
+	ASSERT_TRUE(fcntl(fd, F_GETFD) & FD_CLOEXEC, "close-on-exec");
+	ASSERT_TRUE(!fd_readable(fd), "nothing pending");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 0, "nothing to process");
+	ASSERT_EQ(nh.calls, 0, "no handler call");
+	ASSERT_EQ(acks_sent(test_ep), 0, "no ack");
+	teardown();
+	return 0;
+}
+
+/*
+ * The listener is open before 0105h is sent: a notification the component
+ * sends before it even replies is delivered.
+ */
+static int test_notify_listener_first(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	cd.inject_on_0105 = true;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x0001, note_handler), 0, "enable");
+	ASSERT_EQ(cd.inject_rc, 0, "a listener took the 0106h sent before the reply");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "it is delivered");
+	ASSERT_EQ(nh.events[0], 0x0001, "its events");
+	teardown();
+	return 0;
+}
+
+/* A refused or lost 0105h fails enable, with the listener closed */
+static int test_notify_enable_refused(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	cd.rc_0105 = CXLMI_RET_UNSUPPORTED;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler),
+		  CXLMI_RET_UNSUPPORTED, "0105h Unsupported");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
+	ASSERT_ERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT, "no listener");
+
+	cd.rc_0105 = 0;
+	cd.lost_0105 = true;
+	ASSERT_ERR(notify_enable(test_ep, 0, 0x000f, note_handler), ETIMEDOUT,
+		   "0105h lost");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd, lost");
+	ASSERT_ERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT,
+		   "no listener, lost");
+
+	cd.lost_0105 = false;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0,
+		  "enable, answered");
+	ASSERT_TRUE(cxlmi_notify_get_fd(test_ep) >= 0, "an fd");
+	teardown();
+	return 0;
+}
+
+/* A notification is acked, before the handler, and delivered */
+static int test_notify_deliver(void)
+{
+	uint8_t ack[64], type = 0, tag = 0xff;
+	unsigned int count = 99;
+	size_t len = sizeof(ack);
+	int fd;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_get_last_ack(test_ep, &count, &type, &tag, ack,
+					  &len), 0, "no ack yet");
+	ASSERT_EQ(count, 0, "no ack yet: count");
+	ASSERT_EQ(len, 0, "no ack yet: length");
+
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x801f, note_handler), 0, "enable");
+	fd = cxlmi_notify_get_fd(test_ep);
+	ASSERT_EQ(inject_note(test_ep, 8, 3, 0x42, 0x8011), 0, "inject");
+	ASSERT_TRUE(fd_readable(fd), "POLLIN");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, &nh), 1, "one delivered");
+	ASSERT_EQ(nh.calls, 1, "one handler call");
+	ASSERT_TRUE(nh.ep == test_ep, "the endpoint");
+	ASSERT_TRUE(nh.userdata == &nh, "the userdata");
+	ASSERT_EQ(nh.n.size, sizeof(struct cxlmi_notification), "size");
+	ASSERT_EQ(nh.n.opcode, 0x0106, "opcode");
+	ASSERT_EQ(nh.n.events, 0x8011, "events, host order");
+	ASSERT_EQ(nh.n.mctp_type, 8, "MCTP type");
+	ASSERT_EQ(nh.n.payload_len, 2, "payload length");
+	ASSERT_EQ(nh.payload[0], 0x11, "payload, little-endian");
+	ASSERT_EQ(nh.payload[1], 0x80, "payload, byte 1");
+	ASSERT_TRUE(!fd_readable(fd), "no POLLIN after");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 0, "nothing left");
+
+	/* the ack: a response with the request's tag, Success, no payload */
+	ASSERT_EQ(nh.acks_seen, 1, "acked before the handler ran");
+	len = sizeof(ack);
+	ASSERT_EQ(cxlmi_mock_get_last_ack(test_ep, &count, &type, &tag, ack,
+					  &len), 0, "the ack");
+	ASSERT_EQ(count, 1, "one ack");
+	ASSERT_EQ(type, 8, "on type 08h");
+	ASSERT_EQ(tag, 3, "MCTP tag, Tag Owner clear");
+	ASSERT_EQ(len, 12, "a header only");
+	ASSERT_EQ(ack[0], 1, "category Response");
+	ASSERT_EQ(ack[1], 0x42, "the request's Message Tag");
+	ASSERT_EQ(ack[2], 0, "reserved");
+	ASSERT_EQ(ack[3], 0x06, "opcode, low byte");
+	ASSERT_EQ(ack[4], 0x01, "opcode, high byte");
+	ASSERT_EQ(ack[5] | ack[6] | ack[7], 0, "payload length 0");
+	ASSERT_EQ(read_le16(ack + 8), CXLMI_RET_SUCCESS, "Success");
+	ASSERT_EQ(read_le16(ack + 10), 0, "no vendor status");
+	ASSERT_EQ(commands_sent(test_ep), 1, "the ack is not a command");
+	teardown();
+	return 0;
+}
+
+/* Every pending notification is taken in one call, in order */
+static int test_notify_fifo(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x801f, note_handler), 0, "enable");
+	ASSERT_EQ(inject_note(test_ep, 8, 0, 0x01, 0x0001), 0, "inject 1");
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x02, 0x0002), 0, "inject 2");
+	ASSERT_EQ(inject_note(test_ep, 8, 2, 0x03, 0x8000), 0, "inject 3");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 3, "three delivered");
+	ASSERT_EQ(nh.events[0], 0x0001, "first");
+	ASSERT_EQ(nh.events[1], 0x0002, "second");
+	ASSERT_EQ(nh.events[2], 0x8000, "third");
+	ASSERT_EQ(acks_sent(test_ep), 3, "three acks");
+	teardown();
+	return 0;
+}
+
+/* Anything but a well-formed 0106h request is dropped, unanswered */
+static int test_notify_malformed(void)
+{
+	static uint8_t m[5000];
+	uint8_t pl[2] = { 0x01, 0x00 };
+	struct {
+		const char *what;
+		size_t len;
+	} bad[7];
+	uint8_t ack[16];
+	size_t len;
+	unsigned int i, count;
+	uint8_t tag;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x801f, note_handler), 0, "enable");
+
+	for (i = 0; i < 7; i++) {
+		memset(m, 0, sizeof(m));
+		switch (i) {
+		case 0:
+			bad[i].what = "a response";
+			bad[i].len = mk_msg(m, 1, 0x20, 0x0106, pl, 2);
+			break;
+		case 1:
+			bad[i].what = "request 0100h";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0100, pl, 2);
+			break;
+		case 2:
+			bad[i].what = "request 0107h";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0107, pl, 2);
+			break;
+		case 3:
+			bad[i].what = "a 1 byte payload";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0106, pl, 1);
+			break;
+		case 4:
+			bad[i].what = "an 11 byte message";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0106, pl, 2);
+			bad[i].len = 11;
+			break;
+		case 5:
+			bad[i].what = "a length field that does not match";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0106, pl, 2);
+			m[5] = 3;
+			break;
+		case 6:
+			bad[i].what = "a 5000 byte message";
+			bad[i].len = mk_msg(m, 0, 0x20, 0x0106, pl, 2);
+			m[5] = (5000 - 12) & 0xff;
+			m[6] = (5000 - 12) >> 8;
+			bad[i].len = 5000;
+			break;
+		}
+		ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 4, m,
+						    bad[i].len), 0, bad[i].what);
+		ASSERT_EQ(inject_note(test_ep, 8, 5, 0x30 + i, 0x0002), 0,
+			  "a good one after it");
+		ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, bad[i].what);
+		ASSERT_EQ(nh.calls, i + 1, bad[i].what);
+		ASSERT_EQ(nh.n.events, 0x0002, bad[i].what);
+		len = sizeof(ack);
+		ASSERT_EQ(cxlmi_mock_get_last_ack(test_ep, &count, NULL, &tag,
+						  ack, &len), 0, "ack");
+		ASSERT_EQ(count, i + 1, bad[i].what);
+		ASSERT_EQ(tag, 5, bad[i].what);
+		ASSERT_EQ(ack[1], 0x30 + i, bad[i].what);
+	}
+	teardown();
+	return 0;
+}
+
+/*
+ * Fields a component appends (CXL r4.0 Section 8.2.10) and reserved bits
+ * (Table 1-1: the receiver ignores them) do not stop a notification.
+ */
+static int test_notify_long_payload(void)
+{
+	uint8_t pl[4] = { 0x01, 0x00, 0xaa, 0xbb }, m[16];
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x801f, note_handler), 0, "enable");
+	ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 0, m,
+			mk_msg(m, 0, 0x11, 0x0106, pl, 4)), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "delivered");
+	ASSERT_EQ(nh.n.events, 0x0001, "events from bytes 0-1");
+	ASSERT_EQ(nh.n.payload_len, 4, "payload length");
+	ASSERT_EQ(nh.payload[2], 0xaa, "payload byte 2");
+	ASSERT_EQ(nh.payload[3], 0xbb, "payload byte 3");
+
+	/* Message Category Bits[7:4], Reserved */
+	pl[0] = 0x04;
+	ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 0, m,
+			mk_msg(m, 0xf0, 0x12, 0x0106, pl, 2)), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
+		  "reserved category bits");
+	ASSERT_EQ(nh.n.events, 0x0004, "its events");
+
+	/* Reserved event bits are passed on, as received */
+	ASSERT_EQ(inject_note(test_ep, 8, 0, 0x13, 0x4021), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "reserved bits");
+	ASSERT_EQ(nh.n.events, 0x4021, "as received");
+	teardown();
+	return 0;
+}
+
+/* Type 07h is listened on only when asked for */
+static int test_notify_fmapi_type(void)
+{
+	uint8_t type, tag, *big;
+	int rc, err;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	ASSERT_ERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT,
+		   "type 07h, not listened on");
+	ASSERT_ERR(inject_note(test_ep, 9, 0, 0, 1), ENOENT, "type 09h");
+	ASSERT_ERR(inject_note(test_ep, 8, 8, 0, 1), EINVAL, "MCTP tag 8");
+	big = calloc(1, 1 << 20);
+	ASSERT_TRUE(big != NULL, "alloc");
+	errno = 0;
+	rc = cxlmi_mock_inject_request(test_ep, 8, 0, big, 1 << 20);
+	err = errno;
+	free(big);
+	ASSERT_EQ(rc, -1, "1 MiB, more than the listener takes");
+	ASSERT_EQ(err, EMSGSIZE, "1 MiB: errno");
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
+
+	ASSERT_EQ(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
+				note_handler), 0, "enable, with 07h");
+	ASSERT_EQ(inject_note(test_ep, 7, 5, 0x77, 0x0008), 0, "type 07h");
+	ASSERT_EQ(inject_note(test_ep, 8, 6, 0x88, 0x0004), 0, "type 08h");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 2, "both delivered");
+	ASSERT_TRUE((nh.events[0] == 0x0008 && nh.events[1] == 0x0004) ||
+		    (nh.events[0] == 0x0004 && nh.events[1] == 0x0008),
+		    "both events");
+	ASSERT_EQ(inject_note(test_ep, 7, 5, 0x77, 0x0008), 0, "type 07h");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "07h delivered");
+	ASSERT_EQ(nh.n.mctp_type, 7, "on type 07h");
+	ASSERT_EQ(cxlmi_mock_get_last_ack(test_ep, NULL, &type, &tag, NULL,
+					  NULL), 0, "ack");
+	ASSERT_EQ(type, 7, "acked on 07h");
+	ASSERT_EQ(tag, 5, "with its tag");
+
+	/*
+	 * FM-API turned off on the endpoint: enabling again, with the same
+	 * flags, keeps the 07h listener it has; it cannot open a new one
+	 */
+	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "FM-API off");
+	ASSERT_EQ(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x0003,
+				note_handler), 0, "enable again, same flags");
+	ASSERT_EQ(cd.last_0105, 0x0003, "the new mask");
+	ASSERT_EQ(inject_note(test_ep, 7, 5, 0x77, 0x0008), 0,
+		  "type 07h, still listened on");
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
+	ASSERT_ERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
+				 note_handler), EINVAL, "no FM-API to open 07h on");
+	teardown();
+	return 0;
+}
+
+/*
+ * An enable called from within the enable that opens the listener (here
+ * from the mock component's 0105h) fails with EBUSY, and sends nothing
+ */
+static int test_notify_enable_nested(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	cd.enable_on_0105 = true;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	ASSERT_EQ(cd.enable_rc, -1, "the nested enable");
+	ASSERT_EQ(cd.enable_errno, EBUSY, "the nested enable: errno");
+	ASSERT_EQ(cd.n_0105, 1, "one 0105h");
+	ASSERT_EQ(cd.last_0105, 0x000f, "the outer mask");
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0001), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "delivered");
+	ASSERT_EQ(nh.calls, 1, "to the outer handler");
+	ASSERT_EQ(note_handler2_calls, 0, "not to the nested one");
+	teardown();
+	return 0;
+}
+
+/* What the handler may do on its own endpoint, and what fails with EBUSY */
+static int test_notify_reentrancy(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	nh.nested = true;
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0001), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 2,
+		  "one, and the one sent while the handler ran");
+	ASSERT_EQ(nh.events[1], 0x0004, "the second");
+	ASSERT_EQ(nh.get_records_rc, 0, "Get Event Records in the handler");
+	ASSERT_EQ(nh.clear_records_rc, 0, "Clear Event Records in the handler");
+	ASSERT_EQ(nh.process_rc, -1, "process in the handler");
+	ASSERT_EQ(nh.process_errno, EBUSY, "process in the handler: errno");
+	ASSERT_EQ(nh.enable_rc, -1, "enable in the handler");
+	ASSERT_EQ(nh.enable_errno, EBUSY, "enable in the handler: errno");
+	ASSERT_EQ(nh.disable_rc, -1, "disable in the handler");
+	ASSERT_EQ(nh.disable_errno, EBUSY, "disable in the handler: errno");
+	ASSERT_EQ(nh.get_enabled_rc, 0, "get_enabled in the handler");
+	ASSERT_EQ(nh.get_enabled_events, 0x000f, "its events");
+	ASSERT_TRUE(nh.get_fd_rc >= 0, "get_fd in the handler");
+	ASSERT_EQ(nh.inject_rc, 0, "inject in the handler");
+	ASSERT_EQ(cd.n_0105, 1, "no 0105h from the handler");
+	ASSERT_TRUE(cxlmi_notify_get_fd(test_ep) >= 0, "still enabled");
+	teardown();
+	return 0;
+}
+
+/*
+ * A notification sent while a command is under way waits for process(),
+ * and the command gets its own reply; also when that reply is lost or late.
+ */
+static int test_notify_during_command(void)
+{
+	struct cxlmi_cmd_get_event_records_req get = { .event_log = 0 };
+	static uint8_t evbuf[sizeof(struct cxlmi_cmd_get_event_records_rsp) +
+			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+			     sizeof(struct cxlmi_event_record)];
+	struct cxlmi_cmd_get_event_records_rsp *ev = (void *)evbuf;
+	int strict;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.inject_on_0100 = true;
+
+	for (strict = 0; strict < 2; strict++) {
+		ASSERT_EQ(cxlmi_mock_set_strict(test_ep, strict), 0, "strict");
+		memset(evbuf, 0xff, sizeof(evbuf));
+		ASSERT_EQ(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+			  0, "the command gets its reply");
+		ASSERT_EQ(cd.inject_rc, 0, "sent while it was under way");
+		ASSERT_EQ(ev->record_count, 0, "its payload");
+		ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "delivered");
+		ASSERT_EQ(nh.n.events, 0x0002, "its events");
+	}
+
+	cd.action_0100 = CXLMI_MOCK_LOST;
+	ASSERT_ERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+		   ETIMEDOUT, "no reply");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
+		  "delivered, the command lost");
+
+	cd.action_0100 = CXLMI_MOCK_REPLY;
+	cd.delay_0100 = NOTIFY_TIMEOUT_MS;
+	ASSERT_ERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+		   ETIMEDOUT, "a reply too late");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
+		  "delivered, the reply too late");
+	ASSERT_EQ(nh.calls, 4, "four in all");
+	teardown();
+	return 0;
+}
+
+/* One call takes 32 messages at most; the fd stays readable */
+static int test_notify_bounded(void)
+{
+	unsigned int i;
+	int fd;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	fd = cxlmi_notify_get_fd(test_ep);
+	for (i = 0; i < 40; i++)
+		ASSERT_EQ(inject_note(test_ep, 8, i & 7, i, 0x0001), 0,
+			  "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 32, "the first 32");
+	ASSERT_TRUE(fd_readable(fd), "still readable");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 8, "the other 8");
+	ASSERT_TRUE(!fd_readable(fd), "not readable");
+	ASSERT_EQ(acks_sent(test_ep), 40, "40 acks");
+	teardown();
+	return 0;
+}
+
+/* Disable clears the bits enable set, keeps the others, and closes */
+static int test_notify_disable(void)
+{
+	unsigned int sent;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "not enabled");
+	ASSERT_EQ(commands_sent(test_ep), 0, "nothing sent");
+
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.policy = 0x801f;	/* someone else's bits too */
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0001), 0, "pending");
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
+	ASSERT_EQ(cd.n_0104, 1, "0104h read");
+	ASSERT_EQ(cd.n_0105, 2, "0105h sent");
+	ASSERT_EQ(cd.last_0105, 0x8010, "the others' bits kept");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
+	ASSERT_ERR(cxlmi_notify_process(test_ep, NULL), EINVAL, "no process");
+	ASSERT_ERR(inject_note(test_ep, 8, 1, 0x01, 1), ENOENT, "no listener");
+	sent = commands_sent(test_ep);
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disabled again");
+	ASSERT_EQ(commands_sent(test_ep), sent, "nothing sent");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0,
+		  "enable again");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 0,
+		  "the one pending at disable is gone");
+
+	/* 0104h fails: every bit is cleared, and its failure returned */
+	cd.lost_0104 = true;
+	ASSERT_ERR(cxlmi_notify_disable(test_ep), ETIMEDOUT, "0104h lost");
+	ASSERT_EQ(cd.last_0105, 0x0000, "every bit cleared");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed");
+	cd.lost_0104 = false;
+	cd.rc_0104 = CXLMI_RET_INTERNAL;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.last_0105 = 0xffff;
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_INTERNAL,
+		  "0104h refused");
+	ASSERT_EQ(cd.last_0105, 0x0000, "every bit cleared, refused");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, refused");
+
+	/* 0105h fails: its failure, and the listener is closed all the same */
+	cd.rc_0104 = 0;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.rc_0105 = CXLMI_RET_RETRY;
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_RETRY,
+		  "0105h refused");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed anyway");
+
+	/* both fail: the 0105h failure is the one returned */
+	cd.rc_0105 = 0;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.rc_0104 = CXLMI_RET_INTERNAL;
+	cd.rc_0105 = CXLMI_RET_RETRY;
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_RETRY,
+		  "both refused: 0105h's");
+	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, both refused");
+	cd.rc_0105 = 0;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.lost_0105 = true;
+	ASSERT_ERR(cxlmi_notify_disable(test_ep), ETIMEDOUT,
+		   "0104h refused, 0105h lost: 0105h's");
+	teardown();
+	return 0;
+}
+
+/* Enable again: the listener stays, the config is replaced */
+static int test_notify_reenable(void)
+{
+	unsigned int n_0105;
+	int fd;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x0001, note_handler), 0, "enable");
+	fd = cxlmi_notify_get_fd(test_ep);
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x0003, note_handler2), 0,
+		  "enable again");
+	ASSERT_EQ(cxlmi_notify_get_fd(test_ep), fd, "the same fd");
+	ASSERT_EQ(cd.last_0105, 0x0003, "the new mask");
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0002), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "delivered");
+	ASSERT_EQ(note_handler2_calls, 1, "to the new handler");
+	ASSERT_EQ(nh.calls, 0, "not to the old one");
+
+	/* other flags: refused, nothing sent, the old config kept */
+	n_0105 = cd.n_0105;
+	ASSERT_ERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x0003,
+				 note_handler), EINVAL, "other flags");
+	ASSERT_EQ(cd.n_0105, n_0105, "nothing sent");
+	ASSERT_EQ(cxlmi_notify_get_fd(test_ep), fd, "the same fd, still");
+	ASSERT_ERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT, "no 07h listener");
+
+	/* a refused 0105h: the old config kept */
+	cd.rc_0105 = CXLMI_RET_INTERNAL;
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x0004, note_handler),
+		  CXLMI_RET_INTERNAL, "refused");
+	ASSERT_EQ(cxlmi_notify_get_fd(test_ep), fd, "the listener kept");
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0002), 0, "inject");
+	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1, "delivered");
+	ASSERT_EQ(note_handler2_calls, 2, "to the handler before");
+	ASSERT_EQ(nh.calls, 0, "not to the refused one");
+	teardown();
+	return 0;
+}
+
+/* get_enabled is 0104h, enabled or not */
+static int test_notify_get_enabled(void)
+{
+	uint16_t events = 0;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	cd.policy = 0x8003;
+	ASSERT_EQ(cxlmi_notify_get_enabled(test_ep, &events), 0, "get");
+	ASSERT_EQ(events, 0x8003, "its events");
+	ASSERT_EQ(cd.n_0104, 1, "one 0104h");
+	ASSERT_EQ(commands_sent(test_ep), 1, "nothing else");
+	cd.rc_0104 = CXLMI_RET_RETRY;
+	ASSERT_EQ(cxlmi_notify_get_enabled(test_ep, &events), CXLMI_RET_RETRY,
+		  "its return code");
+	cd.rc_0104 = 0;
+	cd.lost_0104 = true;
+	ASSERT_ERR(cxlmi_notify_get_enabled(test_ep, &events), ETIMEDOUT,
+		   "lost");
+	teardown();
+	return 0;
+}
+
+/* cxlmi_close() and cxlmi_free_ctx() close the listener and send nothing */
+static int test_notify_close(void)
+{
+	struct cxlmi_endpoint *ep;
+
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0001), 0, "pending");
+	ASSERT_EQ(inject_note(test_ep, 8, 2, 0x02, 0x0001), 0, "pending");
+	cxlmi_close(test_ep);
+	test_ep = NULL;
+	ASSERT_EQ(cd.n_0105, 1, "no 0105h at close");
+	ASSERT_EQ(nh.calls, 0, "nothing delivered");
+
+	/* freed with the context, notifications pending */
+	ep = cxlmi_open_mock(test_ctx);
+	ASSERT_TRUE(ep != NULL, "open");
+	ASSERT_EQ(cxlmi_mock_set_handler(ep, notify_cmd_handler, NULL), 0,
+		  "handler");
+	ASSERT_EQ(notify_enable(ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
+				note_handler), 0, "enable");
+	ASSERT_EQ(inject_note(ep, 8, 1, 0x01, 0x0001), 0, "pending");
+	ASSERT_EQ(inject_note(ep, 7, 1, 0x01, 0x0001), 0, "pending");
+	teardown();
+	ASSERT_EQ(cd.n_0105, 2, "no 0105h at free");
+	return 0;
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -15692,6 +16609,25 @@ int main(void)
 	RUN_TEST(test_mock_handler_unknown);
 	RUN_TEST(test_mock_handler_delay);
 	RUN_TEST(test_mock_handler_delay_timeout);
+
+	TEST_SUITE("Event Notifications");
+	RUN_TEST(test_notify_invalid);
+	RUN_TEST(test_notify_enable);
+	RUN_TEST(test_notify_listener_first);
+	RUN_TEST(test_notify_enable_refused);
+	RUN_TEST(test_notify_deliver);
+	RUN_TEST(test_notify_fifo);
+	RUN_TEST(test_notify_malformed);
+	RUN_TEST(test_notify_long_payload);
+	RUN_TEST(test_notify_fmapi_type);
+	RUN_TEST(test_notify_enable_nested);
+	RUN_TEST(test_notify_reentrancy);
+	RUN_TEST(test_notify_during_command);
+	RUN_TEST(test_notify_bounded);
+	RUN_TEST(test_notify_disable);
+	RUN_TEST(test_notify_reenable);
+	RUN_TEST(test_notify_get_enabled);
+	RUN_TEST(test_notify_close);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

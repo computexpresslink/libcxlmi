@@ -292,6 +292,9 @@ CXLMI_EXPORT void cxlmi_close(struct cxlmi_endpoint *ep)
 	if (!ep)
 		return;
 
+	/* nothing is sent: the component goes on notifying, and is dropped */
+	notify_close(ep);
+
 	if (cxlmi_is_mock_endpoint(ep)) {
 		mock_close(ep);
 	} else if (ep->transport_data) {
