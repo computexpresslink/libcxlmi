@@ -6,7 +6,10 @@
 # Check that every function the installed headers declare is defined in
 # src/cxlmi/ with CXLMI_EXPORT, so it stays exported when the library is
 # built with hidden visibility. A function defined more than once (for
-# example, once per #ifdef branch) must be marked every time.
+# example, once per #ifdef branch) must be marked every time. And that
+# every function marked CXLMI_EXPORT is declared by an installed header:
+# one that is not would be exported, so ABI, but no user could see it, nor
+# check-abi.sh compare it.
 #
 # Usage: check-exports.py
 
@@ -15,7 +18,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEADERS = ['src/libcxlmi.h', 'src/cxlmi/api-types.h', 'src/cxlmi/log.h']
+HEADERS = ['src/libcxlmi.h', 'src/cxlmi/api-types.h', 'src/cxlmi/log.h',
+           'src/cxlmi/mock.h']
 SOURCES = 'src/cxlmi'
 
 DECL = re.compile(r'\b(cxlmi_\w+)\s*\([^;{)]*\)\s*;')
@@ -25,6 +29,8 @@ DECL = re.compile(r'\b(cxlmi_\w+)\s*\([^;{)]*\)\s*;')
 DEF = re.compile(r'\b(cxlmi_\w+)\s*\(([^;{}()]*(?:\([^;{}()]*\)[^;{}()]*)*)\)'
                  r'\s*\{')
 PREFIX_END = re.compile(r'[;{}]|^[ \t]*#[^\n]*$', re.M)
+# What CXLMI_EXPORT marks: the name before the parameters
+EXPORT = re.compile(r'\bCXLMI_EXPORT\b[^;{}(]*?\b(\w+)\s*\(')
 
 
 def uncomment(text):
@@ -44,11 +50,16 @@ def main():
         declared.update(DECL.findall(text))
 
     defined = {}
+    undeclared = []
     for name in sorted(os.listdir(os.path.join(ROOT, SOURCES))):
         if not name.endswith('.c'):
             continue
         path = os.path.join(SOURCES, name)
         text = uncomment(open(os.path.join(ROOT, path)).read())
+        for m in EXPORT.finditer(text):
+            if m.group(1) not in declared:
+                line = text.count('\n', 0, m.start(1)) + 1
+                undeclared.append((path, line, m.group(1)))
         for m in DEF.finditer(text):
             func = m.group(1)
             if func not in declared:
@@ -74,6 +85,11 @@ def main():
             if not exported:
                 print(f'{path}:{line}: {func}() is not marked CXLMI_EXPORT')
                 errors += 1
+
+    for path, line, func in undeclared:
+        print(f'{path}:{line}: {func}() is marked CXLMI_EXPORT but declared '
+              f'in no installed header')
+        errors += 1
 
     print(f'{len(declared)} public functions checked: '
           f'{"ok" if not errors else f"{errors} problem(s)"}')

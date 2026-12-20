@@ -497,24 +497,14 @@ class TestFMAPICommands(unittest.TestCase):
 
 
 class TestVendorSpecific(unittest.TestCase):
-    """cxlmi_cmd_vendor_specific() through the generated bindings.
-
-    The mock endpoint and its helpers are declared in cxlmi/test.h, which
-    the bindings are not generated from; they are reached directly in the
-    library the bindings load.
+    """cxlmi_cmd_vendor_specific() through the generated bindings, against
+    a mock endpoint of cxlmi/mock.h, which they are generated from too.
     """
 
     def setUp(self):
-        self.lib = cxlmi._libraries['libcxlmi.so']
-        self.lib.cxlmi_open_mock.restype = ctypes.POINTER(cxlmi.struct_cxlmi_endpoint)
-        self.lib.cxlmi_open_mock.argtypes = [ctypes.POINTER(cxlmi.struct_cxlmi_ctx)]
-        self.lib.cxlmi_mock_set_response.restype = ctypes.c_int
-        self.lib.cxlmi_mock_set_response.argtypes = [
-            ctypes.POINTER(cxlmi.struct_cxlmi_endpoint), ctypes.c_uint8,
-            ctypes.c_uint8, ctypes.c_uint16, ctypes.c_void_p, ctypes.c_size_t]
         self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
         self.assertTrue(self.ctx)
-        self.ep = self.lib.cxlmi_open_mock(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
         self.assertTrue(self.ep)
 
     def tearDown(self):
@@ -523,10 +513,10 @@ class TestVendorSpecific(unittest.TestCase):
 
     def reply(self, opcode, data):
         buf = (ctypes.c_uint8 * len(data))(*data)
-        rc = self.lib.cxlmi_mock_set_response(self.ep, opcode >> 8,
-                                              opcode & 0xff,
-                                              cxlmi.CXLMI_RET_SUCCESS,
-                                              buf, len(data))
+        rc = cxlmi.cxlmi_mock_set_response(self.ep, opcode >> 8,
+                                           opcode & 0xff,
+                                           cxlmi.CXLMI_RET_SUCCESS,
+                                           buf, len(data))
         self.assertEqual(rc, 0)
 
     def test_variable_length_reply(self):

@@ -27,7 +27,6 @@
 #include <libcxlmi.h>
 
 #include "private.h"
-#include "mock.h"
 
 /* the most messages one cxlmi_notify_process() takes */
 #define NOTIFY_MAX_PER_PROCESS	32

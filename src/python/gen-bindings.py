@@ -6,17 +6,21 @@
 # Run clang2py against the libcxlmi that was just built, then make the
 # generated module load the library by name rather than by its build path.
 #
-# Usage: gen-bindings.py <clang2py> <libcxlmi.so> <libcxlmi.h> <output.py>
+# Usage: gen-bindings.py <clang2py> <libcxlmi.so> <header>... <output.py>
 
 import os
 import subprocess
 import sys
 
-clang2py, lib, header, output = sys.argv[1:5]
+if len(sys.argv) < 5:
+    sys.exit('usage: gen-bindings.py <clang2py> <libcxlmi.so> <header>... '
+             '<output.py>')
+clang2py, lib = sys.argv[1:3]
+headers, output = sys.argv[3:-1], sys.argv[-1]
 
 # clang2py needs a path to the library to see which symbols it exports.
 # Given a bare name it instead loads whatever libcxlmi is installed, if any.
-subprocess.run([clang2py, '-l', lib, header, '-o', output], check=True)
+subprocess.run([clang2py, '-l', lib, *headers, '-o', output], check=True)
 
 with open(output) as f:
     text = f.read()

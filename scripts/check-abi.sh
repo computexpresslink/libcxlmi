@@ -12,11 +12,10 @@
 #   RANGE          the commits that made the change, as git log takes them
 #                  (e.g. "main..HEAD"), read from CURRENT's repository
 #
-# The ABI is what the installed headers declare. The library also exports
-# the in-tree mock API, declared by the uninstalled cxlmi/test.h, which is
-# not compared. An ABI change passes if a
-# commit in RANGE has a line starting "ABI-Change:" in its message, saying
-# why. Functions that were only added are not a change.
+# The ABI is what the installed headers declare, the mock API of
+# cxlmi/mock.h too. An ABI change passes if a commit in RANGE has a line
+# starting "ABI-Change:" in its message, saying why. Functions that were
+# only added are not a change.
 #
 # Until a version is released (a tag v<digit>... in CURRENT's history),
 # there is no ABI to keep: a change is reported, and passes.

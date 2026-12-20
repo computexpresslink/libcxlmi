@@ -36,7 +36,6 @@
 #include <libcxlmi.h>
 
 #include "private.h"
-#include "mock.h"
 
 /*
  * A component has 2 s to start replying (CXL r4.0 Section 9.20.2), and

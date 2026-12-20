@@ -16,7 +16,7 @@
 #include <ccan/endian/endian.h>
 
 #include <libcxlmi.h>
-#include <cxlmi/test.h>
+#include <cxlmi/mock.h>
 
 static int tests_run = 0;
 static int tests_passed = 0;

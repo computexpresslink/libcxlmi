@@ -493,4 +493,18 @@ void notify_close(struct cxlmi_endpoint *ep);
 int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
 		       uint8_t mctp_tag, const void *msg, size_t len);
 
+/* for the mock transport, mock.c: the mock API is in cxlmi/mock.h */
+bool cxlmi_is_mock_endpoint(struct cxlmi_endpoint *ep);
+int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
+		  struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
+		  struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+		  size_t rsp_msg_sz_min);
+/* The MCTP address a test gave a mock endpoint: -1, EINVAL, if none */
+int mock_get_mctp_addr(struct cxlmi_endpoint *ep, unsigned int *net,
+		       uint8_t *eid);
+/* Record a response the Event Notification listener of @ep sent */
+void mock_record_ack(struct cxlmi_endpoint *ep, uint8_t mctp_type,
+		     uint8_t mctp_tag, const void *msg, size_t len);
+void mock_close(struct cxlmi_endpoint *ep);
+
 #endif /* _LIBCXLMI_PRIVATE_H */

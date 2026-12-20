@@ -101,8 +101,11 @@ clang2py = find_program('clang2py', required: true)
 build_python = true
 message('Building Python bindings')
 
-# Generate the Python bindings
-src_h = meson.project_source_root() + '/src/libcxlmi.h'
+# Generate the Python bindings: the API, and the mock API for tests
+src_h = [
+  meson.project_source_root() + '/src/libcxlmi.h',
+  meson.project_source_root() + '/src/cxlmi/mock.h',
+]
 out_py = 'cxlmi.py'
 
 python_bindings = custom_target(

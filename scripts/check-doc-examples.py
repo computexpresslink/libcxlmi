@@ -38,7 +38,7 @@ PRELUDE = '''#include <assert.h>
 #include <syslog.h>
 #include <unistd.h>
 #include <libcxlmi.h>
-#include <cxlmi/test.h>
+#include <cxlmi/mock.h>
 '''
 
 CFLAGS = ['-fsyntax-only', '-std=gnu11', '-fno-color-diagnostics',

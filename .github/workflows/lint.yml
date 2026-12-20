@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check that every public function is marked CXLMI_EXPORT
+      - name: Check that the public functions, and only they, are marked CXLMI_EXPORT
         run: scripts/check-exports.py
 
       - name: Check the names the installed headers define

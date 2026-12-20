@@ -294,7 +294,7 @@ own return code or errno.
 ## Testing
 
 `cxlmi_mock_inject_request()` and `cxlmi_mock_get_last_ack()`, in
-`cxlmi/test.h`, give a mock endpoint a listener of its own, into which a
+`cxlmi/mock.h`, give a mock endpoint a listener of its own, into which a
 test puts requests as a component would send them, and see the
 acknowledgment it sent. `tests/mock-tests.c` covers the calls that way,
 `tests/notify-tests.c` the `AF_MCTP` socket calls against a fake transport,

@@ -50,7 +50,8 @@ If generating the bindings fails with your default `clang` and another version
 is installed alongside it (e.g. `/usr/lib/llvm-19/bin`), put that directory first
 in `PATH` when configuring.
 
-The bindings are generated from `src/libcxlmi.h` against the `libcxlmi.so` in
+The bindings are generated from `src/libcxlmi.h`, and the mock API of
+`src/cxlmi/mock.h`, against the `libcxlmi.so` in
 the build tree, so no installed copy of libcxlmi is needed, and one that is
 installed does not affect the result.
 

@@ -906,8 +906,9 @@ would be with a real device.
   on to the queued responses
 - `send_mock_cmd()` - Internal function that handles mock command processing
 
-**`src/cxlmi/test.h`** - Public test API header (separate from `libcxlmi.h` to
-keep the main API clean)
+**`src/cxlmi/mock.h`** - The mock API, installed as `<cxlmi/mock.h>`: stable
+public API for testing code that uses libcxlmi against a mock endpoint, kept
+apart from `libcxlmi.h` as only tests need it
 
 **`tests/mock-tests.c`** - Comprehensive test suite using the mock infrastructure
 
@@ -1138,7 +1139,7 @@ over both transports must give the same result on each.
 #include <assert.h>
 #include <ccan/endian/endian.h>
 #include <libcxlmi.h>
-#include <cxlmi/test.h>
+#include <cxlmi/mock.h>
 
 void test_identify(void)
 {
@@ -1452,11 +1453,14 @@ scripts/check-abi.sh ../libcxlmi-base . origin/main..HEAD
 The Lint workflow also checks the installed headers:
 
 - every function they declare is defined with `CXLMI_EXPORT`, so none is
-  dropped from the library when it is built with hidden visibility;
-- every macro, struct, union, enum and enumerator they define starts with
-  `cxlmi_`, `CXLMI_`, `DEFINE_CXLMI_` or (include guards) `LIBCXLMI_`, and
-  none is a reserved identifier, so they don't collide with an
-  application's own names.
+  dropped from the library when it is built with hidden visibility, and
+  every function marked `CXLMI_EXPORT` is declared by one of them, so
+  nothing is exported that no user can see and `check-abi.sh` does not
+  compare;
+- every macro, struct, union, enum, enumerator, typedef and function they
+  define or declare starts with `cxlmi_`, `CXLMI_`, `DEFINE_CXLMI_` or
+  (include guards) `LIBCXLMI_`, and none is a reserved identifier, so they
+  don't collide with an application's own names.
 
 ```bash
 scripts/check-exports.py

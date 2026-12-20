@@ -145,6 +145,44 @@ check "link and run a program via pkg-config" \
 	       LD_LIBRARY_PATH="$6" "$4"' \
 	sh "$cc" "$cflags" "$tmp/consumer.c" "$tmp/consumer" "$libs" "$libdir"
 
+# The mock API is installed, for testing code against a mock endpoint.
+cat >"$tmp/mock.c" <<'EOF'
+#include <libcxlmi.h>
+#include <cxlmi/mock.h>
+
+int main(void)
+{
+	struct cxlmi_cmd_identify_rsp rsp = { .vendor_id = 0x1234 }, ret;
+	struct cxlmi_endpoint *ep;
+	struct cxlmi_ctx *ctx;
+	int rc = 1;
+
+	ctx = cxlmi_new_ctx(stderr, CXLMI_DEFAULT_LOGLEVEL);
+	if (!ctx)
+		return 1;
+	ep = cxlmi_open_mock(ctx);
+	if (ep &&
+	    !cxlmi_mock_set_response(ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				     &rsp, sizeof(rsp)) &&
+	    !cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &ret) &&
+	    ret.vendor_id == 0x1234)
+		rc = 0;
+	if (ep)
+		cxlmi_close(ep);
+	cxlmi_free_ctx(ctx);
+	return rc;
+}
+EOF
+check "link and run a mock endpoint program via pkg-config" \
+	sh -c '"$1" -Wall -Werror $2 "$3" -o "$4" $5 &&
+	       LD_LIBRARY_PATH="$6" "$4"' \
+	sh "$cc" "$cflags" "$tmp/mock.c" "$tmp/mock" "$libs" "$libdir"
+if command -v "$cxx" >/dev/null 2>&1; then
+	check "C++17 header cxlmi/mock.h" \
+		"$cxx" -std=c++17 -Wall -Werror $cflags -fsyntax-only -x c++ \
+		"$tmp/mock.c"
+fi
+
 # Applications commonly have their own log.h; the library's must not
 # collide with it whichever comes first.
 mkdir -p "$tmp/app"

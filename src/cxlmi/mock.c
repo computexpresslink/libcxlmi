@@ -13,10 +13,9 @@
 #include <ccan/list/list.h>
 
 #include <libcxlmi.h>
-#include <cxlmi/test.h>
+#include <cxlmi/mock.h>
 
 #include "private.h"
-#include "mock.h"
 
 /* Magic value to identify mock transport */
 #define CXLMI_MOCK_TRANSPORT_MAGIC 0x4D4F434B /* "MOCK" */

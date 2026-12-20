@@ -617,12 +617,13 @@ The mock transport intercepts commands at the transport layer, exercising the
 complete command encoding/decoding path including endianness conversion. This
 enables testing of all CCI commands without CXL hardware.
 
-Include `<cxlmi/test.h>` for the mock API. This header is not installed, so
-it is only available in-tree (with `src/` on the include path, as the tests do):
+Include `<cxlmi/mock.h>` for the mock API, to test code that uses libcxlmi
+against a mock endpoint. It is installed with `<libcxlmi.h>`, and is stable
+public API as that is:
 
 ```C
 #include <libcxlmi.h>
-#include <cxlmi/test.h>
+#include <cxlmi/mock.h>
 
 struct cxlmi_ctx *ctx = cxlmi_new_ctx(stderr, LOG_ERR);
 struct cxlmi_endpoint *ep = cxlmi_open_mock(ctx);
