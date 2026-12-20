@@ -220,13 +220,15 @@ CXLMI_EXPORT bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep)
 	return ep->has_fmapi;
 }
 
-CXLMI_EXPORT bool cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
+CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 {
-	if (!ep)
-		return false;
+	if (!ep) {
+		errno = EINVAL;
+		return -1;
+	}
 
 	if (cxlmi_endpoint_has_fmapi(ep)) /* nop */
-		return true;
+		return 0;
 
 	/* a mock endpoint has no socket: only MCTP ones do */
 	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
@@ -247,19 +249,22 @@ CXLMI_EXPORT bool cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 	}
 
 	ep->has_fmapi = true;
-	return true;
+	return 0;
 err:
-	cxlmi_msg(ep->ctx, LOG_INFO, "FM-API unsupported\n");
-	return false;
+	/* cxlmi_msg() keeps errno, that of socket() */
+	cxlmi_msg(ep->ctx, LOG_INFO, "FM-API unsupported: %m\n");
+	return -1;
 }
 
-CXLMI_EXPORT bool cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep)
+CXLMI_EXPORT int cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep)
 {
-	if (!ep)
-		return false;
+	if (!ep) {
+		errno = EINVAL;
+		return -1;
+	}
 
 	if (!cxlmi_endpoint_has_fmapi(ep)) /* nop */
-		return true;
+		return 0;
 
 	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
 		struct cxlmi_transport_mctp *mctp = ep->transport_data;
@@ -270,7 +275,7 @@ CXLMI_EXPORT bool cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep)
 	}
 
 	ep->has_fmapi = false;
-	return true;
+	return 0;
 }
 
 static void mctp_close(struct cxlmi_endpoint *ep)

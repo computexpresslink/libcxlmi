@@ -346,8 +346,8 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_set_timeout(ep, timeout_ms)` - Set timeout
 - `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
 - `cxlmi.cxlmi_endpoint_has_fmapi(ep)` - Check FM-API support
-- `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set
-- `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set
+- `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set; 0 on success, -1 on failure
+- `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set; 0 on success, -1 on failure
 
 #### Endpoint Iteration
 - `cxlmi.cxlmi_first_endpoint(ctx)` - Get first endpoint
@@ -389,9 +389,10 @@ ep = cxlmi.cxlmi_open(ctx, b"mem0")
 timeout = cxlmi.cxlmi_endpoint_get_timeout(ep)
 cxlmi.cxlmi_endpoint_set_timeout(ep, 5000)  # 5 seconds
 
-# Check FM-API support
-if cxlmi.cxlmi_endpoint_has_fmapi(ep):
-    cxlmi.cxlmi_endpoint_enable_fmapi(ep)
+# Check FM-API support, and enable it if it is off: 0 is success
+if not cxlmi.cxlmi_endpoint_has_fmapi(ep):
+    if cxlmi.cxlmi_endpoint_enable_fmapi(ep) != 0:
+        print("cannot enable FM-API")
 
 # Close endpoint when done
 cxlmi.cxlmi_close(ep)

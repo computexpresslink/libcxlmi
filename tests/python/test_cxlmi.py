@@ -554,6 +554,37 @@ class TestVendorSpecific(unittest.TestCase):
         self.assertEqual(list(out), [9, 8, 7, 6])
 
 
+class TestFmapiToggle(unittest.TestCase):
+    """Enabling and disabling FM-API return 0, or -1 on failure"""
+
+    def setUp(self):
+        self.lib = cxlmi._libraries['libcxlmi.so']
+        self.lib.cxlmi_open_mock.restype = ctypes.POINTER(cxlmi.struct_cxlmi_endpoint)
+        self.lib.cxlmi_open_mock.argtypes = [ctypes.POINTER(cxlmi.struct_cxlmi_ctx)]
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = self.lib.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def test_toggle(self):
+        """0 on success, also when FM-API already is as asked"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(self.ep), 0)
+        self.assertFalse(cxlmi.cxlmi_endpoint_has_fmapi(self.ep))
+        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(self.ep), 0)
+        self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(self.ep), 0)
+        self.assertTrue(cxlmi.cxlmi_endpoint_has_fmapi(self.ep))
+        self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(self.ep), 0)
+
+    def test_no_endpoint(self):
+        """-1 for no endpoint"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(None), -1)
+        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(None), -1)
+
+
 def run_tests():
     """Run all tests"""
     loader = unittest.TestLoader()
@@ -571,6 +602,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestFlexibleArrayStructures))
     suite.addTests(loader.loadTestsFromTestCase(TestNestedStructs))
     suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
+    suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)

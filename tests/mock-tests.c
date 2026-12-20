@@ -3115,6 +3115,32 @@ static int test_tunnel_macros(void)
 }
 
 /*
+ * Enabling and disabling FM-API return 0, also when it already is as
+ * asked, and -1 with errno EINVAL for no endpoint.
+ */
+static int test_mock_fmapi_toggle_return(void)
+{
+	ASSERT_EQ(setup(), 0, "setup failed");
+
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable, already on");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable");
+	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "FM-API still on");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable, already off");
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable");
+	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API still off");
+
+	errno = 0;
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(NULL), -1, "enable, no endpoint");
+	ASSERT_EQ(errno, EINVAL, "enable, no endpoint: errno");
+	errno = 0;
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(NULL), -1, "disable, no endpoint");
+	ASSERT_EQ(errno, EINVAL, "disable, no endpoint: errno");
+
+	teardown();
+	return 0;
+}
+
+/*
  * FM-API can be disabled and enabled again on a mock endpoint: it has no
  * socket to close or open, and while disabled an FM-API command is
  * refused before it is sent.
@@ -3132,7 +3158,7 @@ static int test_mock_fmapi_disable(void)
 	cxlmi_mock_set_response(test_ep, 0x51, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
 
-	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "disable failed");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable failed");
 	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "FM-API still on");
 	errno = 0;
 	rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw);
@@ -3146,7 +3172,7 @@ static int test_mock_fmapi_disable(void)
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "Identify without FM-API");
 
-	ASSERT_TRUE(cxlmi_endpoint_enable_fmapi(test_ep), "enable failed");
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable failed");
 	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API still off");
 	rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "FM-API command with FM-API");
@@ -16225,10 +16251,10 @@ static int test_notify_invalid(void)
 	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[14]");
 	cfg = good;
 	cfg.flags = CXLMI_NOTIFY_FMAPI_TYPE;
-	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "disable FM-API");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable FM-API");
 	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL,
 		   "FM-API type on an endpoint without FM-API");
-	ASSERT_TRUE(cxlmi_endpoint_enable_fmapi(test_ep), "enable FM-API");
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable FM-API");
 
 	memset(&big, 0, sizeof(big));
 	big.cfg = good;
@@ -16537,7 +16563,7 @@ static int test_notify_fmapi_type(void)
 	 * FM-API turned off on the endpoint: enabling again, with the same
 	 * flags, keeps the 07h listener it has; it cannot open a new one
 	 */
-	ASSERT_TRUE(cxlmi_endpoint_disable_fmapi(test_ep), "FM-API off");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "FM-API off");
 	ASSERT_EQ(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x0003,
 				note_handler), 0, "enable again, same flags");
 	ASSERT_EQ(cd.last_0105, 0x0003, "the new mask");
@@ -16891,6 +16917,7 @@ int main(void)
 	RUN_TEST(test_mock_bad_tunnel_path);
 	RUN_TEST(test_tunnel_macros);
 	RUN_TEST(test_tunnel_memcmp);
+	RUN_TEST(test_mock_fmapi_toggle_return);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_mock_timeout);

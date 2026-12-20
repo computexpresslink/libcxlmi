@@ -154,7 +154,7 @@ static void env_open(struct env *e, FILE *log, int eid)
 	e->ep[T_IOCTL] = cxlmi_open(e->ctx, "fake0");
 	e->ep[T_MCTP] = cxlmi_open_mctp(e->ctx, 1, eid);
 	if (!e->ep[T_IOCTL] || !e->ep[T_MCTP] ||
-	    !cxlmi_endpoint_enable_fmapi(e->ep[T_MCTP])) {
+	    cxlmi_endpoint_enable_fmapi(e->ep[T_MCTP])) {
 		printf("FAIL: cannot open the fake endpoints (open %d, socket %d hits)\n",
 		       fake.open_hits, fake.socket_hits);
 		exit(1);
@@ -1217,6 +1217,88 @@ static FILE *full_log(void)
 	return fp;
 }
 
+/*
+ * cxlmi_endpoint_enable_fmapi() and cxlmi_endpoint_disable_fmapi() return
+ * 0, or -1 with errno: EINVAL for no endpoint, and the errno of socket()
+ * when the FM-API socket of an MCTP endpoint cannot be opened, which the
+ * library's own logging, here at LOG_DEBUG to a full log, must not lose.
+ * Enabling FM-API that is on, or disabling it when off, does nothing and
+ * succeeds.
+ */
+static void test_fmapi_toggle(struct env *e)
+{
+	FILE *log = full_log();
+	struct cxlmi_ctx *ctx = cxlmi_new_ctx(log, LOG_DEBUG);
+	struct cxlmi_endpoint *ep;
+	int rc, err, hits;
+	bool was;
+
+	if (!ctx) {
+		check(false, "cannot create a context");
+		fclose(log);
+		return;
+	}
+	cxlmi_set_probe_enabled(ctx, false);
+	ep = cxlmi_open_mctp(ctx, 1, 30);
+	if (!ep) {
+		check(false, "cannot open an MCTP endpoint");
+		cxlmi_free_ctx(ctx);
+		fclose(log);
+		return;
+	}
+
+	fake_reset();
+	fake.socket_errno = EMFILE;
+	errno = SENTINEL;
+	rc = cxlmi_endpoint_enable_fmapi(ep);
+	err = errno;
+	check(rc == -1 && err == EMFILE && !cxlmi_endpoint_has_fmapi(ep),
+	      "enable FM-API, socket() fails with EMFILE: rc=%d errno=%d, FM-API %s",
+	      rc, err, cxlmi_endpoint_has_fmapi(ep) ? "on" : "off");
+
+	fake_reset();
+	rc = cxlmi_endpoint_enable_fmapi(ep);
+	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
+	      "enable FM-API: rc=%d", rc);
+	hits = fake.socket_hits;
+	rc = cxlmi_endpoint_enable_fmapi(ep);
+	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep) &&
+	      fake.socket_hits == hits,
+	      "enable FM-API that is on: rc=%d, %d sockets opened",
+	      rc, fake.socket_hits - hits);
+
+	rc = cxlmi_endpoint_disable_fmapi(ep);
+	check(rc == 0 && !cxlmi_endpoint_has_fmapi(ep),
+	      "disable FM-API: rc=%d", rc);
+	rc = cxlmi_endpoint_disable_fmapi(ep);
+	check(rc == 0 && !cxlmi_endpoint_has_fmapi(ep),
+	      "disable FM-API that is off: rc=%d", rc);
+
+	/* an ioctl endpoint has no socket to open; left as it was */
+	was = cxlmi_endpoint_has_fmapi(e->ep[T_IOCTL]);
+	rc = cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
+	check(rc == 0, "ioctl, disable FM-API: rc=%d", rc);
+	rc = cxlmi_endpoint_enable_fmapi(e->ep[T_IOCTL]);
+	check(rc == 0 && cxlmi_endpoint_has_fmapi(e->ep[T_IOCTL]),
+	      "ioctl, enable FM-API: rc=%d", rc);
+	if (!was)
+		cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
+
+	errno = SENTINEL;
+	rc = cxlmi_endpoint_enable_fmapi(NULL);
+	err = errno;
+	check(rc == -1 && err == EINVAL,
+	      "enable FM-API, no endpoint: rc=%d errno=%d", rc, err);
+	errno = SENTINEL;
+	rc = cxlmi_endpoint_disable_fmapi(NULL);
+	err = errno;
+	check(rc == -1 && err == EINVAL,
+	      "disable FM-API, no endpoint: rc=%d errno=%d", rc, err);
+
+	cxlmi_free_ctx(ctx);
+	fclose(log);
+}
+
 int main(void)
 {
 	struct env e;
@@ -1253,6 +1335,7 @@ int main(void)
 	}
 	test_refused(&e);
 	test_refused_mctp_tunnel(&e);
+	test_fmapi_toggle(&e);
 	test_logging(&e);
 	test_cxl_test_options(&e);
 

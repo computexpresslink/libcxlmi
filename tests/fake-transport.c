@@ -546,6 +546,10 @@ int socket(int domain, int type, int protocol)
 	trace("socket(%s%s%s) ", (type & 0xf) == SOCK_DGRAM ? "dgram" : "?",
 	      type & SOCK_NONBLOCK ? ",nonblock" : "",
 	      type & SOCK_CLOEXEC ? ",cloexec" : "");
+	if (fake.socket_errno) {
+		errno = fake.socket_errno;
+		return -1;
+	}
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET |
 		       (type & (SOCK_NONBLOCK | SOCK_CLOEXEC)), 0, sv))
 		return -1;

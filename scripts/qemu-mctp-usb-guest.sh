@@ -254,7 +254,7 @@ int main(int argc, char **argv)
 	if (argc != 3 || !ctx)
 		return 2;
 	ep = cxlmi_open_mctp(ctx, atoi(argv[1]), strtol(argv[2], NULL, 0));
-	if (!ep || !cxlmi_endpoint_enable_fmapi(ep)) {
+	if (!ep || cxlmi_endpoint_enable_fmapi(ep)) {
 		printf("cannot open the switch with FM-API\n");
 		return 1;
 	}

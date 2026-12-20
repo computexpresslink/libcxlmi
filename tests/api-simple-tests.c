@@ -81,7 +81,7 @@ static int verify_ep_fmapi(struct cxlmi_endpoint *ep)
 {
 	int nerr = 0;
 
-	if (cxlmi_endpoint_has_fmapi(ep) && cxlmi_endpoint_disable_fmapi(ep)) {
+	if (cxlmi_endpoint_has_fmapi(ep) && !cxlmi_endpoint_disable_fmapi(ep)) {
 		int rc;
 		struct cxlmi_cmd_identify_rsp id;
 		DEFINE_CXLMI_TUNNEL_MLD(ti, 0);
@@ -98,7 +98,7 @@ static int verify_ep_fmapi(struct cxlmi_endpoint *ep)
 			nerr++;
 		}
 
-		if (cxlmi_endpoint_enable_fmapi(ep)) {
+		if (!cxlmi_endpoint_enable_fmapi(ep)) {
 			/*
 			 * Test may trigger false positives simple because of
 			 * spurious qemu/mctp failures (ie: unexpected fixed

@@ -356,6 +356,15 @@ CXL component (disabling probing leaves them disabled, see Component Discovery
 section above). To check if such command set is supported, `cxlmi_endpoint_has_fmapi()`
 can be called. Similarly, to control it (disable/enable) dynamically,
 `cxlmi_endpoint_disable_fmapi()` and `cxlmi_endpoint_enable_fmapi()` can be used.
+Like other fallible calls, they return 0 on success, including when FM-API is
+already in the requested state, or `-1` with `errno` set: `EINVAL` for no
+endpoint, or, when enabling on an MCTP endpoint, the `errno` of `socket()` if
+the FM-API socket cannot be opened.
+
+   ```C
+   if (cxlmi_endpoint_enable_fmapi(ep))
+	   fprintf(stderr, "cannot enable FM-API: %s\n", strerror(errno));
+   ```
 
 This will impact, for example, on whether or not tunneling is available as a
 form of sending commands. Naturally, if FM-API is disabled/unsupported, any

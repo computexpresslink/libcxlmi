@@ -195,18 +195,27 @@ bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep);
  *
  * Allows FM-API commands to be used if supported by the underlying CXL
  * component. Only makes sense to use if probing was disabled previously.
+ * On an MCTP endpoint this opens the socket FM-API commands are sent on.
+ * On an endpoint with FM-API already enabled, it does nothing.
  *
- * Returns true if FM-API is enabled, otherwise false.
+ * Return: 0 on success, also if FM-API was already enabled, or -1 with
+ * errno set: EINVAL for no @ep, or that of socket(2) if the FM-API socket
+ * of an MCTP endpoint cannot be opened, such as EAFNOSUPPORT for a kernel
+ * without AF_MCTP or EMFILE.
  **/
-bool cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep);
+int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep);
 
 /**
  * cxlmi_endpoint_disable_fmapi - disable the FM-API command set.
  * @ep: endpoint object
  *
- * Returns true if the FM-API commands are disabled, or false otherwise.
+ * On an MCTP endpoint this closes the FM-API socket. On an endpoint with
+ * FM-API already disabled, it does nothing.
+ *
+ * Return: 0 on success, also if FM-API was already disabled, or -1 with
+ * errno set to EINVAL for no @ep.
  **/
-bool cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep);
+int cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep);
 
 
 /**

@@ -170,7 +170,7 @@ static void test_addresses(void)
 	rc = cxlmi_cmd_identify(ep, NULL, &(struct cxlmi_cmd_identify_rsp){ 0 });
 	check(rc == 0, "Identify with the listener open: %d", rc);
 
-	check(cxlmi_endpoint_enable_fmapi(fm), "FM-API on");
+	check(cxlmi_endpoint_enable_fmapi(fm) == 0, "FM-API on");
 	reset();
 	rc = enable(fm, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f);
 	check(rc == 0, "enable, with 07h: %d", rc);
