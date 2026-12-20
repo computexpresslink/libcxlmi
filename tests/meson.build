@@ -18,8 +18,12 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
-# Only the public API is exported from the shared library
-if get_option('default_library') != 'static'
+# Only the public API is exported from the shared library. Not checked on
+# a build instrumented for coverage or a sanitizer: their runtimes add
+# symbols of their own to it (libgcov's __gcov_*, AddressSanitizer's
+# __start_asan_globals), which an installed build does not have.
+if get_option('default_library') != 'static' and \
+   not get_option('b_coverage') and get_option('b_sanitize') == 'none'
     nm = find_program('nm', required: false)
     if nm.found()
         test('exported-symbols',
