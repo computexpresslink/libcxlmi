@@ -405,6 +405,10 @@ API References
 
 - [Supported Commands](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Supported-Commands.md)
 
+- [Event Notifications](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Notifications.md): receiving the Event
+  Notifications (0106h) a component sends over MCTP, with
+  `cxlmi_notify_enable()` and a handler
+
 - [Python Bindings](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Python.md)
 
 FAQ

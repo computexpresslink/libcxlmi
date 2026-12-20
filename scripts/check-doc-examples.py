@@ -27,7 +27,8 @@ import tempfile
 import textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCS = ['README.md', 'docs/Testing.md', 'docs/Vendor-Specific-Commands.md']
+DOCS = ['README.md', 'docs/Notifications.md', 'docs/Testing.md',
+        'docs/Vendor-Specific-Commands.md']
 
 PRELUDE = '''#include <assert.h>
 #include <stdint.h>

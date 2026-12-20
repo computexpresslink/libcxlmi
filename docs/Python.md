@@ -495,6 +495,39 @@ cxlmi.CXLMI_RET_INTERNAL       # Internal error
 # ... and 28 more return codes
 ```
 
+### Event Notifications
+
+An Event Notification handler (see [Notifications.md](Notifications.md)) is
+a ctypes callback, made with the `cxlmi_notify_handler_t` type. Keep a
+reference to it for as long as notifications are enabled: the library keeps
+only the C pointer, and a callback that Python has collected crashes the
+process when it is called.
+
+```python
+import ctypes
+import select
+
+@cxlmi.cxlmi_notify_handler_t
+def on_notification(ep, n, userdata):
+    events = n.contents.events
+    if events & cxlmi.CXLMI_EVENT_NOTIFY_BG_OP:
+        rsp = cxlmi.struct_cxlmi_cmd_bg_op_status_rsp()
+        cxlmi.cxlmi_cmd_bg_op_status(ep, None, rsp)
+    # for the log bits: Get Event Records, then Clear Event Records
+
+cfg = cxlmi.struct_cxlmi_notify_config()
+cfg.size = ctypes.sizeof(cfg)
+cfg.events = cxlmi.CXLMI_EVENT_NOTIFY_INFO | cxlmi.CXLMI_EVENT_NOTIFY_BG_OP
+cfg.handler = on_notification
+rc = cxlmi.cxlmi_notify_enable(ep, ctypes.byref(cfg))
+
+poller = select.poll()
+poller.register(cxlmi.cxlmi_notify_get_fd(ep), select.POLLIN)
+if poller.poll(60 * 1000):
+    cxlmi.cxlmi_notify_process(ep, None)
+cxlmi.cxlmi_notify_disable(ep)
+```
+
 ## Examples
 
 Complete example programs are provided in the `examples/python/` directory demonstrating various aspects of the library.
@@ -625,6 +658,9 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_get_mctp_event_interrupt_policy()` - Get MCTP event interrupt policy
 - `cxlmi_cmd_set_mctp_event_interrupt_policy()` - Set MCTP event interrupt policy
 - `cxlmi_cmd_event_notification()` - Event notification
+- `cxlmi_notify_enable()`, `cxlmi_notify_get_fd()`, `cxlmi_notify_process()`,
+  `cxlmi_notify_disable()`, `cxlmi_notify_get_enabled()` - receive Event
+  Notifications; see [Event Notifications](#event-notifications)
 - `cxlmi_cmd_get_fw_info()` - Get firmware info
 - `cxlmi_cmd_transfer_fw()` - Transfer firmware
 - `cxlmi_cmd_activate_fw()` - Activate firmware
