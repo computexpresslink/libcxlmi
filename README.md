@@ -388,6 +388,13 @@ change, such as Conventional Resets.
 
 - G-FAM devices (GFD) and multiple hosts are currently unsupported.
 
+- The payload structures follow CXL 4.0. A component built to an earlier
+revision may reply with less, leaving out fields added since, and those
+read as 0: a CXL 2.0 device's Get Event Interrupt Policy and Identify Memory
+Device replies, for example, have no `dcd_settings` and `dc_event_log_size`.
+As a component treats what is not sent as 0, Set Event Interrupt Policy
+leaves `dcd_settings` out when it is 0, so that a CXL 2.0 device takes it.
+
 - CXL r3.1 + DMTF binding specs are not clear on what Message type is used for the
 generic command set - these can be issued to either a switch or a type 3 device.
 The assumption here is that for those command either smctp_type is fine.
@@ -507,12 +514,6 @@ mctpd has used two sets of D-Bus names: the OpenBMC ones (`xyz.openbmc_project.M
 own (`au.com.codeconstruct.MCTP1`) as of [mctpd v2](https://codeconstruct.com.au/docs/mctp-utils-v2-0-release/).
 A scan works with either: the `mctpd` option only selects which one is tried first, "openbmc" (the default)
 or "codeconstruct".
-
-To enable CXL 2.0 compatibility mode:
-```
-meson setup build -Dcxl2_0_mode=enabled
-```
-This mode adjusts payload structures and behavior to be compatible with CXL 2.0 specification requirements. By default, the library targets CXL 3.x specifications. The affected commands include Get/Set Event Interrupt Policy and related event management commands where payload structures changed between CXL versions, and Identify Memory Device, whose response then has no `dc_event_log_size`.
 
 To build the Python bindings (see [Python.md](docs/Python.md) for their requirements):
 ```

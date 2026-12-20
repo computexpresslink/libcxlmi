@@ -11650,9 +11650,7 @@ static int test_response_get_event_interrupt_policy(void)
 	rsp.warning_settings = 0x02;
 	rsp.failure_settings = 0x04;
 	rsp.fatal_settings = 0x08;
-#ifndef SUPPORT_CXL_2_0
 	rsp.dcd_settings = 0x10;
-#endif
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x02, CXLMI_RET_SUCCESS,
@@ -11665,6 +11663,138 @@ static int test_response_get_event_interrupt_policy(void)
 	ASSERT_EQ(ret.warning_settings, 0x02, "warning_settings mismatch");
 	ASSERT_EQ(ret.failure_settings, 0x04, "failure_settings mismatch");
 	ASSERT_EQ(ret.fatal_settings, 0x08, "fatal_settings mismatch");
+
+	return 0;
+}
+
+/*
+ * A CXL 2.0 device's Get Event Interrupt Policy reply has no Dynamic
+ * Capacity byte: 4 bytes, not 5. It is taken, over MCTP too, and the byte
+ * it lacks reads 0 (CXL r4.0 Section 8.2.10: "software ... can use the 0
+ * value or the payload size to detect components that do not support the
+ * new field"). One byte less is not.
+ */
+static int test_cxl20_get_event_interrupt_policy(void)
+{
+	uint8_t full[5] = { 0x01, 0x02, 0x04, 0x08, 0x01 };
+	struct cxlmi_cmd_get_event_interrupt_policy_rsp ret;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+
+	memset(&ret, 0xff, sizeof(ret));
+	cxlmi_mock_set_response(test_ep, 0x01, 0x02, CXLMI_RET_SUCCESS,
+				full, 4);
+	rc = cxlmi_cmd_get_event_interrupt_policy(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4-byte (CXL 2.0) reply refused");
+	ASSERT_EQ(ret.informational_settings, 0x01, "informational");
+	ASSERT_EQ(ret.fatal_settings, 0x08, "fatal");
+	ASSERT_EQ(ret.dcd_settings, 0, "dcd_settings not 0 from a 2.0 reply");
+
+	cxlmi_mock_set_response(test_ep, 0x01, 0x02, CXLMI_RET_SUCCESS,
+				full, 5);
+	rc = cxlmi_cmd_get_event_interrupt_policy(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5-byte reply refused");
+	ASSERT_EQ(ret.dcd_settings, 0x01, "dcd_settings");
+
+	cxlmi_mock_set_response(test_ep, 0x01, 0x02, CXLMI_RET_SUCCESS,
+				full, 3);
+	errno = 0;
+	rc = cxlmi_cmd_get_event_interrupt_policy(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, -1, "3-byte reply taken");
+	ASSERT_EQ(errno, EPROTO, "3-byte reply: errno");
+	teardown();
+
+	return 0;
+}
+
+/*
+ * Set Event Interrupt Policy: the Dynamic Capacity byte is not part of the
+ * Minimum Input Payload Length, and a component treats what is not sent as
+ * 0 (CXL r4.0 Table 8-235, Section 8.2.10). So with dcd_settings 0 the 4
+ * bytes a CXL 2.0 device takes are sent, which a later one reads the same;
+ * the 5th only when it is not 0.
+ */
+static int test_cxl20_set_event_interrupt_policy(void)
+{
+	struct cxlmi_cmd_set_event_interrupt_policy_req req = {
+		.informational_settings = 0x01,
+		.warning_settings = 0x02,
+		.failure_settings = 0x04,
+		.fatal_settings = 0x08,
+	};
+	uint8_t sent[8];
+	size_t len;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc = cxlmi_cmd_set_event_interrupt_policy(test_ep, NULL, &req);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "set, dcd 0");
+	len = sizeof(sent);
+	ASSERT_EQ(cxlmi_mock_get_last_command(test_ep, NULL, NULL, sent, &len),
+		  0, "last command");
+	ASSERT_EQ(len, 4, "dcd_settings 0: payload length");
+	ASSERT_EQ(sent[0], 0x01, "informational sent");
+	ASSERT_EQ(sent[3], 0x08, "fatal sent");
+
+	req.dcd_settings = 0x01;
+	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc = cxlmi_cmd_set_event_interrupt_policy(test_ep, NULL, &req);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "set, dcd 1");
+	len = sizeof(sent);
+	ASSERT_EQ(cxlmi_mock_get_last_command(test_ep, NULL, NULL, sent, &len),
+		  0, "last command");
+	ASSERT_EQ(len, 5, "dcd_settings 1: payload length");
+	ASSERT_EQ(sent[4], 0x01, "dcd sent");
+	teardown();
+
+	return 0;
+}
+
+/*
+ * A CXL 2.0 device's Identify Memory Device reply ends before the Dynamic
+ * Capacity Event Log Size: 43h bytes, not 45h. It is taken, and that field
+ * reads 0; anything shorter is not.
+ */
+static int test_cxl20_memdev_identify(void)
+{
+	struct cxlmi_cmd_memdev_identify_rsp rsp = {0}, ret;
+	int rc;
+
+	rsp.lsa_size = cpu_to_le32(65536);
+	rsp.qos_telemetry_caps = 0x03;
+	rsp.dc_event_log_size = cpu_to_le16(77);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+
+	memset(&ret, 0xff, sizeof(ret));
+	cxlmi_mock_set_response(test_ep, 0x40, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, 0x43);
+	rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "43h-byte (CXL 2.0) reply refused");
+	ASSERT_EQ(ret.lsa_size, 65536, "lsa_size");
+	ASSERT_EQ(ret.qos_telemetry_caps, 0x03, "qos_telemetry_caps");
+	ASSERT_EQ(ret.dc_event_log_size, 0,
+		  "dc_event_log_size not 0 from a 2.0 reply");
+
+	cxlmi_mock_set_response(test_ep, 0x40, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, 0x45);
+	rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "45h-byte reply refused");
+	ASSERT_EQ(ret.dc_event_log_size, 77, "dc_event_log_size");
+
+	cxlmi_mock_set_response(test_ep, 0x40, 0x00, CXLMI_RET_SUCCESS,
+				&rsp, 0x42);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, -1, "42h-byte reply taken");
+	ASSERT_EQ(errno, EPROTO, "42h-byte reply: errno");
+	teardown();
 
 	return 0;
 }
@@ -17082,6 +17212,9 @@ int main(void)
 	RUN_TEST(test_response_fmapi_get_qos_allocated_bw);
 	RUN_TEST(test_response_fmapi_get_qos_bw_limit);
 	RUN_TEST(test_response_get_event_interrupt_policy);
+	RUN_TEST(test_cxl20_get_event_interrupt_policy);
+	RUN_TEST(test_cxl20_set_event_interrupt_policy);
+	RUN_TEST(test_cxl20_memdev_identify);
 	RUN_TEST(test_response_get_mctp_event_interrupt_policy);
 	RUN_TEST(test_response_get_log_capabilities);
 	RUN_TEST(test_response_get_supported_logs_sublist);

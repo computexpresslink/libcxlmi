@@ -243,9 +243,7 @@ struct cxlmi_cmd_get_event_interrupt_policy_rsp {
 	uint8_t warning_settings;
 	uint8_t failure_settings;
 	uint8_t fatal_settings;
-#ifndef SUPPORT_CXL_2_0
 	uint8_t dcd_settings;
-#endif
 };
    ```
 
@@ -267,9 +265,7 @@ struct cxlmi_cmd_set_event_interrupt_policy_req {
 	uint8_t warning_settings;
 	uint8_t failure_settings;
 	uint8_t fatal_settings;
-#ifndef SUPPORT_CXL_2_0
 	uint8_t dcd_settings;
-#endif
 };
    ```
 

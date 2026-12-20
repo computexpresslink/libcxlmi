@@ -305,11 +305,7 @@ cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	ssize_t rsp_sz;
 	int rc;
 
-#ifndef SUPPORT_CXL_2_0
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 5);
-#else
-	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
-#endif
 
 	arm_cci_request(ep, &req, 0, EVENTS, GET_EVENT_IRQ_POL);
 
@@ -318,7 +314,14 @@ cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	/*
+	 * A CXL 2.0 device's reply ends before the Dynamic Capacity byte; as
+	 * the rest of the buffer is zeroed, dcd_settings reads 0 (CXL r4.0
+	 * Section 8.2.10: "software ... can use the 0 value or the payload
+	 * size to detect components that do not support the new field")
+	 */
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz,
+			  rsp_sz - sizeof(rsp_pl->dcd_settings));
 	if (rc)
 		return rc;
 
@@ -327,9 +330,7 @@ cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	ret->warning_settings = rsp_pl->warning_settings;
 	ret->failure_settings = rsp_pl->failure_settings;
 	ret->fatal_settings = rsp_pl->fatal_settings;
-#ifndef SUPPORT_CXL_2_0
 	ret->dcd_settings = rsp_pl->dcd_settings;
-#endif
 
 	return rc;
 }
@@ -342,30 +343,34 @@ cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_set_event_interrupt_policy_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
-	size_t req_sz;
+	size_t req_sz, pl_sz;
 	int rc = 0;
 
-#ifndef SUPPORT_CXL_2_0
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 5);
-#else
-	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
-#endif
 
-	req_sz = sizeof(*req) + sizeof(*in);
-	req = calloc(1, req_sz);
+	/*
+	 * The Dynamic Capacity byte is not part of the Minimum Input Payload
+	 * Length (CXL r4.0 Table 8-235), and a component treats what is not
+	 * sent as 0 (Section 8.2.10). Left out when it is 0, the request is
+	 * one a CXL 2.0 device, which has no such byte, takes as well.
+	 */
+	pl_sz = sizeof(*in);
+	if (!in->dcd_settings)
+		pl_sz -= sizeof(in->dcd_settings);
+
+	req_sz = sizeof(*req) + pl_sz;
+	req = calloc(1, sizeof(*req) + sizeof(*in));
 	if (!req)
 		return -1;
 
-	arm_cci_request(ep, req, sizeof(*in), EVENTS, SET_EVENT_IRQ_POL);
+	arm_cci_request(ep, req, pl_sz, EVENTS, SET_EVENT_IRQ_POL);
 
 	req_pl = (struct cxlmi_cmd_set_event_interrupt_policy_req *)req->payload;
 	req_pl->informational_settings = in->informational_settings;
 	req_pl->warning_settings = in->warning_settings;
 	req_pl->failure_settings = in->failure_settings;
 	req_pl->fatal_settings = in->fatal_settings;
-#ifndef SUPPORT_CXL_2_0
 	req_pl->dcd_settings = in->dcd_settings;
-#endif
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 	return rc;
@@ -1274,11 +1279,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 	int rc;
 	ssize_t rsp_sz;
 
-#ifndef SUPPORT_CXL_2_0
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x45);
-#else
-	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x43);
-#endif
 
 	arm_cci_request(ep, &req, 0, IDENTIFY, MEMORY_DEVICE);
 
@@ -1288,7 +1289,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -1;
 
-	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	/*
+	 * A CXL 2.0 device's reply ends before the Dynamic Capacity Event Log
+	 * Size, which then reads 0, as with Get Event Interrupt Policy
+	 */
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz,
+			  rsp_sz - sizeof(rsp_pl->dc_event_log_size));
 	if (rc)
 		return rc;
 
@@ -1312,9 +1318,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 	ret->inject_poison_limit = le16_to_cpu(rsp_pl->inject_poison_limit);
 	ret->poison_caps = rsp_pl->poison_caps;
 	ret->qos_telemetry_caps = rsp_pl->qos_telemetry_caps;
-#ifndef SUPPORT_CXL_2_0
 	ret->dc_event_log_size = le16_to_cpu(rsp_pl->dc_event_log_size);
-#endif
 
 	return rc;
 }

@@ -165,22 +165,6 @@ jobs:
             arch: x86-64
             os: ubuntu-24.04
             configure: -Dlibdbus=enabled -Dmctpd=codeconstruct
-          - name: cxl2.0-compat
-            arch: x86-64
-            os: ubuntu-24.04
-            configure: -Dlibdbus=enabled -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+dbus-openbmc
-            arch: x86-64
-            os: ubuntu-24.04
-            configure: -Dlibdbus=enabled -Dmctpd=openbmc -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+dbus-codeconstruct
-            arch: x86-64
-            os: ubuntu-24.04
-            configure: -Dlibdbus=enabled -Dmctpd=codeconstruct -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+minimal
-            arch: x86-64
-            os: ubuntu-24.04
-            configure: -Dlibdbus=disabled -Dcxl2_0_mode=enabled
           # ARM64 configurations
           - name: minimal
             arch: arm64
@@ -194,22 +178,6 @@ jobs:
             arch: arm64
             os: ubuntu-24.04-arm
             configure: -Dlibdbus=enabled -Dmctpd=codeconstruct
-          - name: cxl2.0-compat
-            arch: arm64
-            os: ubuntu-24.04-arm
-            configure: -Dlibdbus=enabled -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+dbus-openbmc
-            arch: arm64
-            os: ubuntu-24.04-arm
-            configure: -Dlibdbus=enabled -Dmctpd=openbmc -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+dbus-codeconstruct
-            arch: arm64
-            os: ubuntu-24.04-arm
-            configure: -Dlibdbus=enabled -Dmctpd=codeconstruct -Dcxl2_0_mode=enabled
-          - name: cxl2.0-compat+minimal
-            arch: arm64
-            os: ubuntu-24.04-arm
-            configure: -Dlibdbus=disabled -Dcxl2_0_mode=enabled
 
     steps:
       - uses: actions/checkout@v7

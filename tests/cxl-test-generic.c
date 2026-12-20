@@ -273,10 +273,8 @@ static void test_get_event_interrupt_policy(struct cxlmi_endpoint *ep)
 		       rsp.failure_settings);
 		printf("           fatal_settings: 0x%02x\n",
 		       rsp.fatal_settings);
-#ifndef SUPPORT_CXL_2_0
 		printf("           dcd_settings: 0x%02x\n",
 		       rsp.dcd_settings);
-#endif
 	}
 }
 
@@ -296,9 +294,7 @@ static void test_set_event_interrupt_policy(struct cxlmi_endpoint *ep)
 	set_req.warning_settings = get_rsp.warning_settings;
 	set_req.failure_settings = get_rsp.failure_settings;
 	set_req.fatal_settings = get_rsp.fatal_settings;
-#ifndef SUPPORT_CXL_2_0
 	set_req.dcd_settings = get_rsp.dcd_settings;
-#endif
 
 	rc = cxlmi_cmd_set_event_interrupt_policy(ep, get_tunnel_info(), &set_req);
 	if (is_unsupported(rc)) {
