@@ -1050,6 +1050,68 @@ sudo ./build/tests/mctp-loopback-tests
 Run by `meson test` as a regular user, or on a kernel without MCTP, it is
 skipped.
 
+Event Notifications (`cxlmi_notify_*()`) over the kernel's sockets are
+covered by `tests/mctp-notify-tests.c`. They cannot be tested over the
+loopback device: everything sent on one device comes from its one address,
+so the endpoint's listener would also take the library's own requests. The
+test makes two TUN devices in a network namespace of its own, which the
+kernel takes as MCTP interfaces, one for the host on MCTP network 1 and one
+for the component on network 2, and a child process carries each packet
+from one to the other. A responder in another child process answers 0104h,
+0105h and Get Event Records (0100h), sends Event Notifications (0106h) when
+told to, before or after a reply, and reports the acknowledgments it gets.
+The test checks that a notification is delivered and acknowledged with its
+tag and from the host's address, that one sent while a command is under way
+waits for `cxlmi_notify_process()`, that a second listener to the same
+endpoint gets `EADDRINUSE` until the first is gone, that disable clears the
+bits and closes the listener, and that a wildcard bind made later does not
+take the notifications. It needs Linux 6.17 or later (`connect()` on
+`AF_MCTP` sockets), `CONFIG_MCTP`, `CONFIG_TUN` and root:
+
+```bash
+sudo ./build/tests/mctp-notify-tests
+```
+
+Before Linux 6.17 it is skipped, whoever runs it, at its first `connect()`,
+which needs no privilege; it is also skipped as a regular user, or without
+TUN devices. A pty pair with the MCTP serial line discipline on both ends
+does not do in place of the TUN devices: `mctp-serial` sends each packet a
+chunk at a time, the next on the tty's write wakeup, and a pty sends its
+writer that only when the reader's line discipline unthrottles, which the
+MCTP one never does, so the first packet stalls after its first chunk.
+
+`scripts/qemu-socket-tests.sh` runs both socket tests as root in a QEMU
+guest with a kernel of your choosing, on a machine whose own kernel is
+older or lacks MCTP. Like `scripts/qemu-mctp-usb-test.sh`, it needs no
+image: it builds libcxlmi, then boots the guest with this machine's root
+filesystem shared read-only over 9p, and `scripts/qemu-socket-guest.sh`
+runs the tests as init. No CXL device or `mctpd` is needed. The kernel
+needs, built in, `CONFIG_MCTP`, `CONFIG_TUN`, `CONFIG_NET_NS`, 9p over
+virtio, `CONFIG_DEVTMPFS`, `CONFIG_TMPFS` and `CONFIG_MAGIC_SYSRQ`; see
+`--help`. A test that is skipped in the guest fails the run.
+
+```
+$ ./scripts/qemu-socket-tests.sh --kernel bzImage
+[*] Building libcxlmi
+[*] Booting the guest (kvm), timeout 300s
+[guest] kernel 7.4.0-rc7
+ok   mctp-notify-tests
+     mctptun0: net 1 EID 9; mctptun1: net 2 EID 8
+     ok   delivery and acknowledgment
+     ok   a notification while a command is under way
+     ok   one listener per endpoint
+     ok   network 0, the default one
+     ok   disable
+     ok   ahead of a wildcard listener
+     37 checks, 0 failed
+CXLMI-RESULT: mctp-notify-tests PASS
+ok   mctp-loopback-tests
+     ...
+CXLMI-RESULT: mctp-loopback-tests PASS
+CXLMI-RESULT: PASS
+[*] PASSED
+```
+
 The send paths of both transports, direct and through paths of Tunnel
 Management Command (5300h) and Fabric Crawl Out (5701h) hops of up to
 `CXLMI_TUNNEL_MAX_HOPS`, are covered by `tests/tunnel-tests.c`,

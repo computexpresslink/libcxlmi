@@ -56,6 +56,18 @@ if conf.get('HAVE_LINUX_MCTP_H') == 1
     )
 
     test('mctp-loopback-tests', mctp_loopback_tests)
+
+    # Event Notifications between two MCTP interfaces on TUN devices,
+    # with a component in the test itself. It needs Linux 6.17,
+    # CONFIG_TUN and root, and skips itself otherwise.
+    mctp_notify_tests = executable(
+        'mctp-notify-tests',
+        ['mctp-notify-tests.c'],
+        dependencies: libcxlmi_dep,
+        include_directories: [inc]
+    )
+
+    test('mctp-notify-tests', mctp_notify_tests)
 endif
 
 # cxlmi_scan_mctp() against a fake mctpd on a private D-Bus; the test
