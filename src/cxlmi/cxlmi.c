@@ -20,9 +20,6 @@
 #include <dirent.h>
 
 #include <linux/types.h>
-#if HAVE_LINUX_MCTP_H
-#include <linux/mctp.h>
-#endif
 #if HAVE_LINUX_CXL_MEM_H
 #include <linux/cxl_mem.h>
 #endif
@@ -41,57 +38,6 @@
 #include "private.h"
 #include "mock.h"
 
-#if !defined(AF_MCTP)
-#define AF_MCTP 45
-#endif /* !AF_MCTP */
-
-#if !HAVE_LINUX_MCTP_H
-/* As of kernel v5.15, these AF_MCTP-related definitions are provided by
- * linux/mctp.h. Keep this fallback to fail gracefully upon older standard
- * includes.
- * These were all introduced in the same version as AF_MCTP was defined,
- * so we can key off the presence of that.
- */
-
-typedef __u8			mctp_eid_t;
-
-struct mctp_addr {
-	mctp_eid_t		s_addr;
-};
-
-struct sockaddr_mctp {
-	unsigned short int	smctp_family;
-	__u16			__smctp_pad0;
-	unsigned int		smctp_network;
-	struct mctp_addr	smctp_addr;
-	__u8			smctp_type;
-	__u8			smctp_tag;
-	__u8			__smctp_pad1;
-};
-
-#define MCTP_NET_ANY		0x0
-
-#define MCTP_ADDR_NULL		0x00
-#define MCTP_ADDR_ANY		0xff
-
-#define MCTP_TAG_MASK		0x07
-#define MCTP_TAG_OWNER		0x08
-
-#endif /* !HAVE_LINUX_MCTP_H */
-
-#define CXL_MCTP_CATEGORY_REQ 0
-#define CXL_MCTP_CATEGORY_RSP 1
-
-struct cxlmi_transport_mctp {
-	int	nid;
-	uint8_t	eid;
-	int	sd;
-	int	fmapi_sd;
-	struct sockaddr_mctp addr;
-	struct sockaddr_mctp fmapi_addr;
-	int tag;
-};
-
 /*
  * A component has 2 s to start replying (CXL r4.0 Section 9.20.2), and
  * requesters "must account for round-trip transmission time in addition
@@ -102,9 +48,6 @@ struct cxlmi_transport_mctp {
  */
 #define MCTP_DEFAULT_TIMEOUT 3000
 #define MCTP_MAX_TIMEOUT 6000
-
-#define MCTP_TYPE_CXL_FMAPI 0x7
-#define MCTP_TYPE_CXL_CCI   0x8
 
 static bool cxlmi_probe_enabled_default(void)
 {
