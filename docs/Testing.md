@@ -552,15 +552,13 @@ QEMU_BIN=~/qemu/build/qemu-system-x86_64 \
   [PASS] get_phys_port_state
   [SKIP] get_ld_info: not supported
   ...
-  Auto-detected tunnel port: 0 (device type 5)
-  Auto-detected MLD with 3 LDs
+  Auto-detected MLD port 0 (Supported LD Count 3), LD 0
 [Tunneling Tests]
   [PASS] tunnel_switch_identify
            [via port 0] vendor_id: 0x8086
            [via port 0] device_id: 0x0d93
   ...
-  [PASS] tunnel_mld_identify
-           [via LD 0] vendor_id: 0x8086
+  [SKIP] tunnel_mld_identify: the endpoint is a switch, not an MLD
   [PASS] tunnel_switch_mld_identify
            [via port 0, LD 0] vendor_id: 0x8086
 [PASS] fmapi: mctp:11,8
@@ -581,10 +579,13 @@ TEST_RESULT=PASS
 [*] === TESTS PASSED ===
 ```
 
-The FM-API test includes auto-detection of tunnel targets. When a CXL switch is
-detected, the test queries `identify_sw_device` and `get_phys_port_state` to find
-downstream ports with connected devices, then automatically runs tunneling tests
-through those ports.
+The FM-API test includes auto-detection of tunnel targets. When no tunneling
+option is given and a CXL switch is detected, the test queries
+`identify_sw_device` and `get_phys_port_state` for the first downstream port
+with an MLD attached (Connected Device Type 05h), then runs the tunneling tests
+through that port, to LD 0 of the MLD. A switch tunnels only to its MLD ports
+(CXL r4.0 Section 7.6.7.3.1), so with no MLD port, as below QEMU's PBR switch,
+the tests that need one skip with "no MLD port found".
 
 #### MCTP Test Topology
 
@@ -638,13 +639,13 @@ The MCTP test run exercises:
 1. **Switch CCI (EID 8) - Direct**
    - Generic command set tests (no tunneling)
    - FM-API command set tests (no tunneling) - runs `identify_sw_device`, `get_phys_port_state`
-   - Auto-detection of downstream devices for tunneling tests
+   - Auto-detection of a downstream port with an MLD attached, for the tunneling tests
    - Tunneling tests through auto-detected ports
 
 2. **Tunneling through Switch to Downstream Devices**
    - Generic commands tunneled through switch port (`-p <port>`)
    - Memory device commands tunneled through switch port
-   - The FM-API test auto-detects downstream ports and runs tunneling tests
+   - The FM-API test auto-detects MLD ports and runs tunneling tests
 
 3. **Type3 Devices (EID 9, 10) - Direct MCTP**
    - Generic command set tests
@@ -653,9 +654,12 @@ The MCTP test run exercises:
 **Tunneling Test Coverage:**
 
 The FM-API test program includes built-in tunneling tests that exercise:
-- `tunnel_switch_identify` - One-hop tunnel through switch to downstream device
-- `tunnel_switch_get_health_info` - One-hop tunnel through switch to downstream device
-- `tunnel_mld_identify` - One-hop tunnel to LD in MLD
+- `tunnel_switch_identify` - One-hop tunnel through switch to an MLD port (its
+  FM-owned LD)
+- `tunnel_switch_get_health_info` - One-hop tunnel through switch to an MLD port
+  (its FM-owned LD)
+- `tunnel_mld_identify` - One-hop tunnel to LD in MLD, when the endpoint is the
+  MLD (`-l` without `-p`)
 - `tunnel_switch_mld_identify` - Two-hop tunnel through switch to LD in MLD
 
 These tests use auto-detected tunnel targets when available, or can be manually

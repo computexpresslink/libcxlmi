@@ -1799,14 +1799,32 @@ out:
  * - Two hops: through switch to an LD in an MLD (DEFINE_CXLMI_TUNNEL_SWITCH_MLD)
  */
 
+/* Why the tests that need a switch port skip, when there is none */
+static const char *no_tunnel_port_reason = "no tunnel port configured";
+
+/*
+ * The tunnel tests build their paths from -p and -l only. Without the
+ * hops -P and -m add, they would go to another component than the one
+ * those options name.
+ */
+static bool skip_tunnel_test(const char *name)
+{
+	if (tunnel_pid < 0 && !tunnel_mhd)
+		return false;
+	TEST_SKIP(name, "-P and -m are not taken by the tunnel tests");
+	return true;
+}
+
 static void test_tunnel_switch_identify(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_identify_rsp rsp = {0};
 	DEFINE_CXLMI_TUNNEL_SWITCH(ti, tunnel_port);
 	int rc;
 
+	if (skip_tunnel_test("tunnel_switch_identify"))
+		return;
 	if (tunnel_port < 0) {
-		TEST_SKIP("tunnel_switch_identify", "no tunnel port configured");
+		TEST_SKIP("tunnel_switch_identify", no_tunnel_port_reason);
 		return;
 	}
 
@@ -1837,8 +1855,10 @@ static void test_tunnel_switch_get_health_info(struct cxlmi_endpoint *ep)
 	DEFINE_CXLMI_TUNNEL_SWITCH(ti, tunnel_port);
 	int rc;
 
+	if (skip_tunnel_test("tunnel_switch_get_health_info"))
+		return;
 	if (tunnel_port < 0) {
-		TEST_SKIP("tunnel_switch_get_health_info", "no tunnel port configured");
+		TEST_SKIP("tunnel_switch_get_health_info", no_tunnel_port_reason);
 		return;
 	}
 
@@ -1867,8 +1887,19 @@ static void test_tunnel_mld_identify(struct cxlmi_endpoint *ep)
 	DEFINE_CXLMI_TUNNEL_MLD(ti, tunnel_ld);
 	int rc;
 
+	if (skip_tunnel_test("tunnel_mld_identify"))
+		return;
 	if (tunnel_ld < 0) {
 		TEST_SKIP("tunnel_mld_identify", "no tunnel LD configured");
+		return;
+	}
+	/*
+	 * A single hop to an LD needs the endpoint to be the MLD: a switch
+	 * takes the LD-ID as an Egress Port ID (CXL r4.0 Section 7.6.7.3.1).
+	 * Through a switch, tunnel_switch_mld_identify is the test.
+	 */
+	if (tunnel_port >= 0) {
+		TEST_SKIP("tunnel_mld_identify", "the endpoint is a switch, not an MLD");
 		return;
 	}
 
@@ -1897,8 +1928,14 @@ static void test_tunnel_switch_mld_identify(struct cxlmi_endpoint *ep)
 	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(ti, tunnel_port, tunnel_ld);
 	int rc;
 
-	if (tunnel_port < 0 || tunnel_ld < 0) {
-		TEST_SKIP("tunnel_switch_mld_identify", "tunnel port/LD not configured");
+	if (skip_tunnel_test("tunnel_switch_mld_identify"))
+		return;
+	if (tunnel_port < 0) {
+		TEST_SKIP("tunnel_switch_mld_identify", no_tunnel_port_reason);
+		return;
+	}
+	if (tunnel_ld < 0) {
+		TEST_SKIP("tunnel_switch_mld_identify", "no tunnel LD configured");
 		return;
 	}
 
@@ -1939,9 +1976,9 @@ static void run_tunnel_tests(struct cxlmi_endpoint *ep)
 /*
  * Auto-detect tunnel targets by querying the switch
  *
- * This function queries the switch to find:
- * - A DSP port with a connected device (for switch tunnel tests)
- * - An MLD with multiple LDs (for MLD tunnel tests)
+ * When no tunneling option was given, this queries the switch for a DSP
+ * with an MLD attached, and takes that port and its LD 0 as the targets
+ * of the tunnel tests.
  */
 static void auto_detect_tunnel_targets(struct cxlmi_endpoint *ep)
 {
@@ -1950,8 +1987,8 @@ static void auto_detect_tunnel_targets(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *rsp;
 	int rc, num_active_ports, port_idx;
 
-	/* Skip auto-detection if already configured */
-	if (tunnel_port >= 0)
+	/* Skip auto-detection if any tunneling option was given */
+	if (get_tunnel_info())
 		return;
 
 	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, get_tunnel_info(), &id);
@@ -1991,26 +2028,26 @@ static void auto_detect_tunnel_targets(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Find first DSP with a CXL device attached */
+	/*
+	 * Find the first DSP with an MLD attached: a switch tunnels only to
+	 * its MLD Ports (CXL r4.0 Section 7.6.7.3.1). Of byte 1, only
+	 * Bits[3:0] are the Current Port Configuration State, 3h being DSP,
+	 * and Connected Device Type 05h is a Type 3 MLD (Table 7-21).
+	 */
+	no_tunnel_port_reason = "no MLD port found";
 	for (int i = 0; i < rsp->num_ports; i++) {
-		/* config_state == 3 means DSP (Downstream Port) */
-		if (rsp->ports[i].config_state == 3 &&
-		    rsp->ports[i].conn_dev_type >= 2) {  /* CXL Type 1/2/3 */
-			tunnel_port = rsp->ports[i].port_id;
-			if (verbose)
-				printf("  Auto-detected tunnel port: %d (device type %u)\n",
-				       tunnel_port, rsp->ports[i].conn_dev_type);
+		if ((rsp->ports[i].config_state & 0xf) != 3 ||
+		    rsp->ports[i].conn_dev_type != 5)
+			continue;
 
-			/* If it's an MLD (Type 5), also set tunnel_ld */
-			if (rsp->ports[i].conn_dev_type == 5 &&
-			    rsp->ports[i].supported_ld_count > 1) {
-				tunnel_ld = 0;  /* Start with LD 0 */
-				if (verbose)
-					printf("  Auto-detected MLD with %u LDs\n",
-					       rsp->ports[i].supported_ld_count);
-			}
-			break;
-		}
+		tunnel_port = rsp->ports[i].port_id;
+		/* An MLD has at least one LD (Table 8-54), so an LD 0 */
+		tunnel_ld = 0;
+		if (verbose)
+			printf("  Auto-detected MLD port %d (Supported LD Count %u), LD %d\n",
+			       tunnel_port, rsp->ports[i].supported_ld_count,
+			       tunnel_ld);
+		break;
 	}
 
 	free(req);
