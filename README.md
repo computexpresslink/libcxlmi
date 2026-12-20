@@ -364,6 +364,38 @@ is that if disabled by the user, the failure is at the library level (`-1` with
 `errno` set to `EOPNOTSUPP`), while unsupported is the expected hardware
 return via `CXLMI_RET_UNSUPPORTED`.
 
+Event Notifications
+-------------------
+Over MCTP, a CXL component can tell the agent that manages it, the Fabric
+Manager or a BMC, that it has new event records, or that a background
+operation has completed, without being asked: it sends an Event Notification
+(0106h). libcxlmi receives these per endpoint:
+
+- `cxlmi_notify_enable()` opens a listener for the endpoint, then turns
+notifications on in the component with Set MCTP Event Interrupt Policy
+(0105h), for the events and the handler given.
+
+- `cxlmi_notify_get_fd()` gives a file descriptor to poll, from the
+application's own event loop.
+
+- `cxlmi_notify_process()`, called when that descriptor is readable,
+acknowledges each notification and calls the handler with the endpoint and
+the events notified.
+
+- `cxlmi_notify_disable()` turns off, in the component, the notifications it
+enabled and closes the listener; `cxlmi_notify_get_enabled()` reads what the
+component has on (0104h).
+
+A notification only says which event logs have new records: the handler
+reads and clears them with Get and Clear Event Records. Only events that come
+after the 0105h are notified, so every enabled log should be read once after
+enabling, and, as a notification can be lost, on a timer as well.
+
+Notifications need an MCTP endpoint, not an ioctl one or a tunnel, Linux 6.17
+or later (before it, `cxlmi_notify_enable()` fails with `EOPNOTSUPP`), and
+`CAP_NET_BIND_SERVICE`. See [Event Notifications](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Notifications.md)
+for the details and an example.
+
 Logging
 -------
 Library internal logging information is set upon context creation, using `stderr`
@@ -412,9 +444,7 @@ API References
 
 - [Supported Commands](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Supported-Commands.md)
 
-- [Event Notifications](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Notifications.md): receiving the Event
-  Notifications (0106h) a component sends over MCTP, with
-  `cxlmi_notify_enable()` and a handler
+- [Event Notifications](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Notifications.md)
 
 - [Python Bindings](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Python.md)
 
