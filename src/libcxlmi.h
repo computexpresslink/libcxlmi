@@ -558,6 +558,31 @@ int cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_set_event_interrupt_policy_req *in);
+/**
+ * enum cxlmi_event_notify - MCTP event notification bits
+ * @CXLMI_EVENT_NOTIFY_INFO:    Informational Event Log
+ * @CXLMI_EVENT_NOTIFY_WARN:    Warning Event Log
+ * @CXLMI_EVENT_NOTIFY_FAIL:    Failure Event Log
+ * @CXLMI_EVENT_NOTIFY_FATAL:   Fatal Event Log
+ * @CXLMI_EVENT_NOTIFY_DCD:     Dynamic Capacity Event Log
+ * @CXLMI_EVENT_NOTIFY_BG_OP:   Background Operation completed
+ * @CXLMI_EVENT_NOTIFY_DEFINED: Every bit CXL 4.0 defines; Bits[14:5] are
+ *                              Reserved
+ *
+ * One layout for the Event Interrupt Settings of Get/Set MCTP Event
+ * Interrupt Policy and the Event of Event Notification: CXL r4.0 Tables
+ * 8-236 and 8-237.
+ */
+enum cxlmi_event_notify {
+	CXLMI_EVENT_NOTIFY_INFO    = 1 << 0,
+	CXLMI_EVENT_NOTIFY_WARN    = 1 << 1,
+	CXLMI_EVENT_NOTIFY_FAIL    = 1 << 2,
+	CXLMI_EVENT_NOTIFY_FATAL   = 1 << 3,
+	CXLMI_EVENT_NOTIFY_DCD     = 1 << 4,
+	CXLMI_EVENT_NOTIFY_BG_OP   = 1 << 15,
+	CXLMI_EVENT_NOTIFY_DEFINED = 0x801f,
+};
+
 int cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp *ret);

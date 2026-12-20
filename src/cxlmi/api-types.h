@@ -121,12 +121,18 @@ struct cxlmi_cmd_set_event_interrupt_policy_req {
 #endif
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.6: Get MCTP Event Interrupt Policy (Opcode 0104h) */
+/*
+ * CXL r4.0 Section 8.2.10.2.6: Get MCTP Event Interrupt Policy (Opcode 0104h)
+ * The bits of event_interrupt_settings: enum cxlmi_event_notify
+ */
 struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp {
 	uint16_t event_interrupt_settings;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.7: Set MCTP Event Interrupt Policy (Opcode 0105h) */
+/*
+ * CXL r4.0 Section 8.2.10.2.7: Set MCTP Event Interrupt Policy (Opcode 0105h)
+ * The bits of event_interrupt_settings: enum cxlmi_event_notify
+ */
 struct cxlmi_cmd_set_mctp_event_interrupt_policy_req {
 	uint16_t event_interrupt_settings;
 } __attribute__((packed));

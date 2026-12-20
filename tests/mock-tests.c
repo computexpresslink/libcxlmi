@@ -2827,6 +2827,29 @@ static int test_cmd_get_mctp_event_interrupt_policy(void)
 	return 0;
 }
 
+/*
+ * The bits of the Event Interrupt Settings of 0104h/0105h and of the Event
+ * of 0106h: CXL r4.0 Tables 8-236 and 8-237.
+ */
+static int test_event_notify_bits(void)
+{
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_INFO, 1 << 0, "Bit[0]: Informational");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_WARN, 1 << 1, "Bit[1]: Warning");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_FAIL, 1 << 2, "Bit[2]: Failure");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_FATAL, 1 << 3, "Bit[3]: Fatal");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DCD, 1 << 4, "Bit[4]: Dynamic Capacity");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_BG_OP, 1 << 15,
+		  "Bit[15]: Background Operation completed");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DEFINED, 0x801f,
+		  "every defined bit, Bits[14:5] Reserved");
+	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DEFINED,
+		  CXLMI_EVENT_NOTIFY_INFO | CXLMI_EVENT_NOTIFY_WARN |
+		  CXLMI_EVENT_NOTIFY_FAIL | CXLMI_EVENT_NOTIFY_FATAL |
+		  CXLMI_EVENT_NOTIFY_DCD | CXLMI_EVENT_NOTIFY_BG_OP,
+		  "the defined bits, together");
+	return 0;
+}
+
 static int test_cmd_set_mctp_event_interrupt_policy(void)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {0};
@@ -15682,6 +15705,7 @@ int main(void)
 	RUN_TEST(test_cmd_clear_event_records);
 	RUN_TEST(test_cmd_get_event_interrupt_policy);
 	RUN_TEST(test_cmd_set_event_interrupt_policy);
+	RUN_TEST(test_event_notify_bits);
 	RUN_TEST(test_cmd_get_mctp_event_interrupt_policy);
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_cmd_set_mctp_event_interrupt_policy_payload);
