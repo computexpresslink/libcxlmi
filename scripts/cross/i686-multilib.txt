@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Meson cross file: 32-bit x86 build on an x86-64 host with gcc-multilib.
 # Usage: meson setup build --cross-file scripts/cross/i686-multilib.txt
 # Needs i386 multiarch packages for dependencies (e.g. libdbus-1-dev:i386).

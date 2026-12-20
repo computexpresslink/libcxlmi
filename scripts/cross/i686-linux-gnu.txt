@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Meson cross file: 32-bit x86 (i686) build with a real cross toolchain,
 # for a non-x86 host such as an arm64 workstation targeting an i386 BMC.
 # Debian/Ubuntu: apt-get install gcc-i686-linux-gnu

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Overlay for scripts/cross/arm-linux-gnueabihf.txt: run the cross-built
 # test binaries under qemu-user on an x86-64 host.
 # Debian/Ubuntu: apt-get install qemu-user-static libc6-armhf-cross

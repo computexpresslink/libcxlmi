@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
 
 # Check if we should build Python bindings
 python_option = get_option('python')

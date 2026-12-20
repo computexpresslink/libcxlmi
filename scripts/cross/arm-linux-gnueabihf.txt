@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Meson cross file: 32-bit ARMv7 (armhf) build, e.g. for a BMC.
 # Debian/Ubuntu: apt-get install gcc-arm-linux-gnueabihf
 # Usage: meson setup build --cross-file scripts/cross/arm-linux-gnueabihf.txt
