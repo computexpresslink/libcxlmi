@@ -301,7 +301,10 @@ Otherwise `-1` is returned to indicate a problem sending the command, while
 `> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`
 (through a tunnel, that of the tunneled command or of the Tunnel Management
 Command or Fabric Crawl Out of any hop), which can be translated to a string with
-`cxlmi_cmd_retcode_tostr()`.
+`cxlmi_cmd_retcode_tostr()`. It never returns `NULL`: a code that CXL r4.0
+Table 8-208 does not define, such as one from a device of a later revision,
+gives "unknown return code". `-1` is not a return code, so check for it, and
+`errno`, first.
 Upon error, the return payload is undefined and should be considered invalid.
 Over MCTP, a command that gets no reply within the endpoint's timeout returns
 `-1` with `errno` set to `ETIMEDOUT`. A reply with another tag answers another

@@ -323,6 +323,119 @@ static int test_mock_response_sequence_helper(void)
 }
 
 /* ============================================================
+ * Return Codes
+ * ============================================================ */
+
+/* CXL r4.0 Table 8-208 "CXL-defined Command Return Codes" */
+static const struct {
+	enum cxlmi_cmd_retcode code;
+	unsigned int spec;
+	const char *str;
+} spec_retcodes[] = {
+	{ CXLMI_RET_SUCCESS, 0x0000, "success" },
+	{ CXLMI_RET_BACKGROUND, 0x0001, "background cmd started successfully" },
+	{ CXLMI_RET_INPUT, 0x0002, "cmd input was invalid" },
+	{ CXLMI_RET_UNSUPPORTED, 0x0003, "cmd is not supported" },
+	{ CXLMI_RET_INTERNAL, 0x0004, "internal device error" },
+	{ CXLMI_RET_RETRY, 0x0005, "temporary error, retry once" },
+	{ CXLMI_RET_BUSY, 0x0006, "ongoing background operation" },
+	{ CXLMI_RET_MEDIADISABLED, 0x0007, "media access is disabled" },
+	{ CXLMI_RET_FWINPROGRESS, 0x0008,
+	  "one FW package can be transferred at a time" },
+	{ CXLMI_RET_FWOOO, 0x0009,
+	  "FW package content was transferred out of order" },
+	{ CXLMI_RET_FWAUTH, 0x000A, "FW package verification failed" },
+	{ CXLMI_RET_FWSLOT, 0x000B,
+	  "FW slot is not supported or not valid for requested operation" },
+	{ CXLMI_RET_FWROLLBACK, 0x000C, "rolled back to the previous active FW" },
+	{ CXLMI_RET_FWRESET, 0x000D, "FW failed to activate, needs cold reset" },
+	{ CXLMI_RET_HANDLE, 0x000E,
+	  "one or more Event Record Handles were invalid or out of order" },
+	{ CXLMI_RET_PADDR, 0x000F, "physical address specified is invalid" },
+	{ CXLMI_RET_POISONLMT, 0x0010, "poison injection limit has been reached" },
+	{ CXLMI_RET_MEDIAFAILURE, 0x0011, "permanent issue with the media" },
+	{ CXLMI_RET_ABORT, 0x0012, "background cmd was aborted by device" },
+	{ CXLMI_RET_SECURITY, 0x0013, "not valid in the current security state" },
+	{ CXLMI_RET_PASSPHRASE, 0x0014,
+	  "passphrase doesn't match the currently set passphrase" },
+	{ CXLMI_RET_MBUNSUPPORTED, 0x0015,
+	  "unsupported on the mailbox or CCI it was issued on" },
+	{ CXLMI_RET_PAYLOADLEN, 0x0016, "invalid payload length" },
+	{ CXLMI_RET_LOG, 0x0017, "invalid or unsupported log page" },
+	{ CXLMI_RET_INTERRUPTED, 0x0018, "interrupted by an asynchronous event" },
+	{ CXLMI_RET_FEATUREVERSION, 0x0019, "unsupported feature version" },
+	{ CXLMI_RET_FEATURESELVALUE, 0x001A,
+	  "unsupported feature selection value" },
+	{ CXLMI_RET_FEATURETRANSFERIP, 0x001B, "feature transfer in progress" },
+	{ CXLMI_RET_FEATURETRANSFEROOO, 0x001C, "feature transfer out of order" },
+	{ CXLMI_RET_RESOURCEEXHAUSTED, 0x001D, "resources are exhausted" },
+	{ CXLMI_RET_EXTLIST, 0x001E, "invalid Extent List" },
+	{ CXLMI_RET_TRANSFEROOO, 0x001F, "transfer out of order" },
+	{ CXLMI_RET_NO_BGABORT, 0x0020,
+	  "on-going background cmd is not abortable" },
+};
+
+#define RETCODE_UNKNOWN "unknown return code"
+
+static int test_retcode_spec_values(void)
+{
+	size_t i;
+
+	/* every Table 8-208 code, 0000h to 0020h, with no gap */
+	ASSERT_EQ(sizeof(spec_retcodes) / sizeof(spec_retcodes[0]), 0x21,
+		  "Table 8-208 has 33 codes");
+	for (i = 0; i < sizeof(spec_retcodes) / sizeof(spec_retcodes[0]); i++) {
+		ASSERT_EQ(spec_retcodes[i].spec, i, "codes in order");
+		ASSERT_EQ((unsigned int)spec_retcodes[i].code, spec_retcodes[i].spec,
+			  "enumerator has the Table 8-208 value");
+	}
+	return 0;
+}
+
+static int test_retcode_tostr_spec(void)
+{
+	size_t i, j;
+
+	for (i = 0; i < sizeof(spec_retcodes) / sizeof(spec_retcodes[0]); i++) {
+		const char *s = cxlmi_cmd_retcode_tostr(spec_retcodes[i].spec);
+
+		if (!s || strcmp(s, spec_retcodes[i].str)) {
+			fprintf(stderr, "\n    %04Xh: got \"%s\", expected \"%s\"\n",
+				spec_retcodes[i].spec, s ? s : "(NULL)",
+				spec_retcodes[i].str);
+			return 1;
+		}
+		for (j = 0; j < i; j++)
+			ASSERT_TRUE(strcmp(s, cxlmi_cmd_retcode_tostr(
+					       spec_retcodes[j].spec)),
+				    "each code has its own string");
+	}
+	return 0;
+}
+
+static int test_retcode_tostr_unknown(void)
+{
+	/* not in Table 8-208: past 0020h, and not a code at all */
+	static const long long unknown[] = {
+		0x21, 0x22, 0xFF, 0x100, 0xFFFF, 0x10000, 0x7FFFFFFF,
+		-1, -0x21, -0x7FFFFFFF - 1,
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
+		const char *s = cxlmi_cmd_retcode_tostr(
+			(enum cxlmi_cmd_retcode)unknown[i]);
+
+		if (!s || strcmp(s, RETCODE_UNKNOWN)) {
+			fprintf(stderr, "\n    %lld: got \"%s\", expected \"%s\"\n",
+				unknown[i], s ? s : "(NULL)", RETCODE_UNKNOWN);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* ============================================================
  * Generic Component Commands (Info/Status - 0x00)
  * ============================================================ */
 
@@ -16896,6 +17009,11 @@ int main(void)
 	RUN_TEST(test_notify_reenable);
 	RUN_TEST(test_notify_get_enabled);
 	RUN_TEST(test_notify_close);
+
+	TEST_SUITE("Return Codes");
+	RUN_TEST(test_retcode_spec_values);
+	RUN_TEST(test_retcode_tostr_spec);
+	RUN_TEST(test_retcode_tostr_unknown);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

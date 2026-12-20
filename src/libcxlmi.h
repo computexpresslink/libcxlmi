@@ -265,114 +265,120 @@ struct cxlmi_endpoint *cxlmi_first_endpoint(struct cxlmi_ctx *ctx);
 
 /**
  * enum cxlmi_cmd_retcode - CXL-defined Command Return Codes
- * @CXLMI_RET_SUCCESS:            Success
- * @CXLMI_RET_BACKGROUND:         Background operation started (Success).
- * @CXLMI_RET_INPUT:              One or more command inputs are invalid.
- * @CXLMI_RET_UNSUPPORTED:        The command is not supported
- * @CXLMI_RET_INTERNAL:           The command was not completed because of an
-				  internal device error.
- * @CXLMI_RET_RETRY:              The command was not completed because of a
-				  temporary error. An optional single retry may
-				  resolve the issue.
- * @CXLMI_RET_BUSY:               The device is currently busy processing a
-				  background operation.
-				  Wait until background command completes and then
-				  retry the command.
- * @CXLMI_RET_MEDIADISABLED:      The command could not be completed because it
-				  requires media access and media is disabled.
- * @CXLMI_RET_FWINPROGRESS:       Only one FW package can be transferred at a time.
-				  Complete the current FW package transfer before
-				  starting a new one.
- * @CXLMI_RET_FWOOO:              The FW package transfer was aborted because
-				  the FW package content was transferred out
-				  of order.
- * @CXLMI_RET_FWAUTH:             The FW package was not saved to the device
-				  because the FW package verification failed.
- * @CXLMI_RET_FWSLOT:             The FW slot specified is not supported or not
-				  valid for the requested operation.
- * @CXLMI_RET_FWROLLBACK:         The new FW failed to activate and rolled back
-				  to the previous active FW.
- * @CXLMI_RET_FWRESET:            The new FW failed to activate. A cold reset is
-				  required.
- * @CXLMI_RET_HANDLE:             One or more Event Record Handles were invalid
-				  or specified out of order.
- * @CXLMI_RET_PADDR:              The physical address specified is invalid.
- * @CXLMI_RET_POISONLMT:          The device’s limit on allowed poison injection
-				  has been reached. Clear injected poison requests
-				  before attempting to inject more.
- * @CXLMI_RET_MEDIAFAILURE:       The device could not clear poison because of a
-				  permanent issue with the media.
- * @CXLMI_RET_ABORT:              The background command was aborted by the device.
-				  either on its own or as a result of a Request
-				  Abort Background Operation command.
- * @CXLMI_RET_SECURITY:           The command is invalid in the current
-				  security state.
- * @CXLMI_RET_PASSPHRASE:         The passphrase does not match the currently
-				  set passphrase.
- * @CXLMI_RET_MBUNSUPPORTED:      The command is not supported on the mailbox
-				  or CCI it was issued on.
- * @CXLMI_RET_PAYLOADLEN:         The input payload length specified for the
-				  command is invalid or exceeds the component’s
-				  Maximum Supported Message Size. The device is
-				  required to perform this check prior to
-				  processing any command defined in this
-				  specification.
- * @CXLMI_RET_LOG:                The log page is not supported or not valid.
- * @CXLMI_RET_INTERRUPTED:        The command could not be successfully completed
-				  because of an asynchronous event.
- * @CXLMI_RET_FEATUREVERSION:     The Feature version in the input payload is not
-				  supported.
- * @CXLMI_RET_FEATURESELVALUE:    The selection value in the input payload is not
-				  supported.
- * @CXLMI_RET_FEATURETRANSFERIP:  Only one Feature data can be transferred at a
-				  time for each Feature. Complete the current
-				  Feature data transfer before starting a new one.
- * @CXLMI_RET_FEATURETRANSFEROOO: The Feature data transfer was aborted because
-				  the Feature data content was transferred out
-				  of order.
- * @CXLMI_RET_RESOURCEEXHAUSTED:  The Device cannot perform the operation as
-				  resources are exhausted.
- * @CXLMI_RET_EXTLIST:            The Dynamic Capacity Extent List contains
-				  invalid starting DPA and length
- * @CXLMI_RET_TRANSFEROOO:        The input parameters data transfer was aborted
-				  because it occurred out of order.
- * @CXLMI_RET_NO_BGABORT:         The ongoing background operation does not
-				  support the Request Abort command.
-*/
+ * @CXLMI_RET_SUCCESS: 0000h Success: the command successfully completed.
+ * @CXLMI_RET_BACKGROUND: 0001h Background Command Started: the background
+ *	command successfully started.
+ * @CXLMI_RET_INPUT: 0002h Invalid Input: a command input was invalid.
+ * @CXLMI_RET_UNSUPPORTED: 0003h Unsupported: the command is not supported.
+ * @CXLMI_RET_INTERNAL: 0004h Internal Error: the command was not completed
+ *	because of an internal device error.
+ * @CXLMI_RET_RETRY: 0005h Retry Required: the command was not completed
+ *	because of a temporary error. An optional single retry may resolve
+ *	the issue.
+ * @CXLMI_RET_BUSY: 0006h Busy: the device is currently busy processing a
+ *	background operation. Wait until background command completes and
+ *	then retry the command.
+ * @CXLMI_RET_MEDIADISABLED: 0007h Media Disabled: the command could not be
+ *	completed because it requires media access and media is disabled.
+ * @CXLMI_RET_FWINPROGRESS: 0008h FW Transfer in Progress: only one FW package
+ *	can be transferred at a time. Complete the current FW package transfer
+ *	before starting a new one.
+ * @CXLMI_RET_FWOOO: 0009h FW Transfer Out of Order: the FW package transfer
+ *	was aborted because the FW package content was transferred out of
+ *	order.
+ * @CXLMI_RET_FWAUTH: 000Ah FW Verification Failed: the FW package was not
+ *	saved to the device because the FW package verification failed.
+ * @CXLMI_RET_FWSLOT: 000Bh Invalid Slot: the FW slot specified is not
+ *	supported or not valid for the requested operation.
+ * @CXLMI_RET_FWROLLBACK: 000Ch Activation Failed, FW Rolled Back: the new FW
+ *	failed to activate and rolled back to the previous active FW.
+ * @CXLMI_RET_FWRESET: 000Dh Activation Failed, Cold Reset Required: the new
+ *	FW failed to activate. A Cold Reset is required.
+ * @CXLMI_RET_HANDLE: 000Eh Invalid Handle: one or more Event Record Handles
+ *	were invalid or specified out of order.
+ * @CXLMI_RET_PADDR: 000Fh Invalid Physical Address: the physical address
+ *	specified is invalid.
+ * @CXLMI_RET_POISONLMT: 0010h Inject Poison Limit Reached: the device's limit
+ *	on allowed poison injection has been reached. Clear injected poison
+ *	requests before attempting to inject more.
+ * @CXLMI_RET_MEDIAFAILURE: 0011h Permanent Media Failure: the device could not
+ *	clear poison because of a permanent issue with the media.
+ * @CXLMI_RET_ABORT: 0012h Aborted: the background command was aborted by the
+ *	device, either on its own or as a result of a Request Abort Background
+ *	Operation command.
+ * @CXLMI_RET_SECURITY: 0013h Invalid Security State: the command is invalid
+ *	in the current security state.
+ * @CXLMI_RET_PASSPHRASE: 0014h Incorrect Passphrase: the passphrase does not
+ *	match the currently set passphrase.
+ * @CXLMI_RET_MBUNSUPPORTED: 0015h Unsupported Mailbox or CCI: the command is
+ *	not supported on the mailbox or CCI it was issued on.
+ * @CXLMI_RET_PAYLOADLEN: 0016h Invalid Payload Length: the input payload
+ *	length specified for the command is invalid or exceeds the
+ *	component's Maximum Supported Message Size. The device is required to
+ *	perform this check prior to processing any command defined in the
+ *	specification.
+ * @CXLMI_RET_LOG: 0017h Invalid Log: the log page is not supported or not
+ *	valid.
+ * @CXLMI_RET_INTERRUPTED: 0018h Interrupted: the command could not be
+ *	successfully completed because of an asynchronous event.
+ * @CXLMI_RET_FEATUREVERSION: 0019h Unsupported Feature Version: the Feature
+ *	version in the input payload is not supported.
+ * @CXLMI_RET_FEATURESELVALUE: 001Ah Unsupported Feature Selection Value: the
+ *	selection value in the input payload is not supported.
+ * @CXLMI_RET_FEATURETRANSFERIP: 001Bh Feature Transfer in Progress: only one
+ *	Feature data can be transferred at a time for each Feature. Complete
+ *	the current Feature data transfer before starting a new one.
+ * @CXLMI_RET_FEATURETRANSFEROOO: 001Ch Feature Transfer Out of Order: the
+ *	Feature data transfer was aborted because the Feature data content
+ *	was transferred out of order.
+ * @CXLMI_RET_RESOURCEEXHAUSTED: 001Dh Resources Exhausted: the Device cannot
+ *	perform the operation because resources are exhausted.
+ * @CXLMI_RET_EXTLIST: 001Eh Invalid Extent List: the Dynamic Capacity Extent
+ *	List contains invalid starting DPA and length that are not contained
+ *	within the Extent List the device is maintaining.
+ * @CXLMI_RET_TRANSFEROOO: 001Fh Transfer Out of Order: the input parameters
+ *	data transfer was aborted because it occurred out of order.
+ * @CXLMI_RET_NO_BGABORT: 0020h Request Abort Not Supported by Background
+ *	Operation: the ongoing background operation does not support the
+ *	Request Abort command.
+ *
+ * The values of CXL r4.0 Table 8-208, which a device returns on the wire.
+ * A device conforming to a later revision may return a code not listed here.
+ */
 enum cxlmi_cmd_retcode {
-	CXLMI_RET_SUCCESS = 0x0,
-	CXLMI_RET_BACKGROUND,
-	CXLMI_RET_INPUT,
-	CXLMI_RET_UNSUPPORTED,
-	CXLMI_RET_INTERNAL,
-	CXLMI_RET_RETRY,
-	CXLMI_RET_BUSY,
-	CXLMI_RET_MEDIADISABLED,
-	CXLMI_RET_FWINPROGRESS,
-	CXLMI_RET_FWOOO,
-	CXLMI_RET_FWAUTH,
-	CXLMI_RET_FWSLOT,
-	CXLMI_RET_FWROLLBACK,
-	CXLMI_RET_FWRESET,
-	CXLMI_RET_HANDLE,
-	CXLMI_RET_PADDR,
-	CXLMI_RET_POISONLMT,
-	CXLMI_RET_MEDIAFAILURE,
-	CXLMI_RET_ABORT,
-	CXLMI_RET_SECURITY,
-	CXLMI_RET_PASSPHRASE,
-	CXLMI_RET_MBUNSUPPORTED,
-	CXLMI_RET_PAYLOADLEN,
-	CXLMI_RET_LOG,
-	CXLMI_RET_INTERRUPTED,
-	CXLMI_RET_FEATUREVERSION,
-	CXLMI_RET_FEATURESELVALUE,
-	CXLMI_RET_FEATURETRANSFERIP,
-	CXLMI_RET_FEATURETRANSFEROOO,
-	CXLMI_RET_RESOURCEEXHAUSTED,
-	CXLMI_RET_EXTLIST,
-	CXLMI_RET_TRANSFEROOO,
-	CXLMI_RET_NO_BGABORT,
+	CXLMI_RET_SUCCESS = 0x00,
+	CXLMI_RET_BACKGROUND = 0x01,
+	CXLMI_RET_INPUT = 0x02,
+	CXLMI_RET_UNSUPPORTED = 0x03,
+	CXLMI_RET_INTERNAL = 0x04,
+	CXLMI_RET_RETRY = 0x05,
+	CXLMI_RET_BUSY = 0x06,
+	CXLMI_RET_MEDIADISABLED = 0x07,
+	CXLMI_RET_FWINPROGRESS = 0x08,
+	CXLMI_RET_FWOOO = 0x09,
+	CXLMI_RET_FWAUTH = 0x0a,
+	CXLMI_RET_FWSLOT = 0x0b,
+	CXLMI_RET_FWROLLBACK = 0x0c,
+	CXLMI_RET_FWRESET = 0x0d,
+	CXLMI_RET_HANDLE = 0x0e,
+	CXLMI_RET_PADDR = 0x0f,
+	CXLMI_RET_POISONLMT = 0x10,
+	CXLMI_RET_MEDIAFAILURE = 0x11,
+	CXLMI_RET_ABORT = 0x12,
+	CXLMI_RET_SECURITY = 0x13,
+	CXLMI_RET_PASSPHRASE = 0x14,
+	CXLMI_RET_MBUNSUPPORTED = 0x15,
+	CXLMI_RET_PAYLOADLEN = 0x16,
+	CXLMI_RET_LOG = 0x17,
+	CXLMI_RET_INTERRUPTED = 0x18,
+	CXLMI_RET_FEATUREVERSION = 0x19,
+	CXLMI_RET_FEATURESELVALUE = 0x1a,
+	CXLMI_RET_FEATURETRANSFERIP = 0x1b,
+	CXLMI_RET_FEATURETRANSFEROOO = 0x1c,
+	CXLMI_RET_RESOURCEEXHAUSTED = 0x1d,
+	CXLMI_RET_EXTLIST = 0x1e,
+	CXLMI_RET_TRANSFEROOO = 0x1f,
+	CXLMI_RET_NO_BGABORT = 0x20,
 };
 
 /**
@@ -381,7 +387,12 @@ enum cxlmi_cmd_retcode {
  *
  * Returned string is const, and should not be free()ed.
  *
- * Return: a string describing the return code, otherwise NULL if undefined.
+ * A command's return of -1 is not a return code: check for it, and errno,
+ * before calling this.
+ *
+ * Return: a string describing the return code. For a code CXL r4.0 Table
+ * 8-208 does not define, such as one of a later revision or a negative
+ * value, the string "unknown return code". Never NULL.
  */
 const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code);
 

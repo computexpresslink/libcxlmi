@@ -101,6 +101,29 @@ class TestReturnCodes(unittest.TestCase):
         self.assertEqual(cxlmi.CXLMI_RET_INTERNAL, 4)
         self.assertEqual(cxlmi.CXLMI_RET_RETRY, 5)
         self.assertEqual(cxlmi.CXLMI_RET_BUSY, 6)
+        self.assertEqual(cxlmi.CXLMI_RET_FWAUTH, 0x0A)
+        self.assertEqual(cxlmi.CXLMI_RET_PADDR, 0x0F)
+        self.assertEqual(cxlmi.CXLMI_RET_PASSPHRASE, 0x14)
+        self.assertEqual(cxlmi.CXLMI_RET_EXTLIST, 0x1E)
+        self.assertEqual(cxlmi.CXLMI_RET_NO_BGABORT, 0x20)
+
+    def tostr(self, code):
+        ptr = cxlmi.cxlmi_cmd_retcode_tostr(code)
+        self.assertTrue(ptr)
+        return ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
+
+    def test_return_code_tostr(self):
+        """Every code of CXL r4.0 Table 8-208 has its own string"""
+        strs = [self.tostr(code) for code in range(0x21)]
+        self.assertEqual(strs[cxlmi.CXLMI_RET_UNSUPPORTED],
+                         "cmd is not supported")
+        self.assertNotIn("unknown return code", strs)
+        self.assertEqual(len(set(strs)), len(strs))
+
+    def test_return_code_tostr_unknown(self):
+        """A code Table 8-208 does not define is not NULL"""
+        for code in (0x21, 0xFF, 0xFFFF, -1):
+            self.assertEqual(self.tostr(code), "unknown return code")
 
 class TestFlexibleArrayStructures(unittest.TestCase):
     """Test that structures with flexible array members work correctly

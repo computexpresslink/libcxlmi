@@ -261,7 +261,7 @@ int main(int argc, char **argv)
 
 	rc = identify_sw(ep);
 	printf("before the claim, Identify Switch Device: %s\n",
-	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	       rc < 0 ? "transport error" : cxlmi_cmd_retcode_tostr(rc));
 	bad |= rc != CXLMI_RET_UNSUPPORTED;
 
 	rc = cxlmi_cmd_identify_pbr_component(ep, NULL, &id);
@@ -276,7 +276,7 @@ int main(int argc, char **argv)
 	rc = cxlmi_cmd_claim_ownership(ep, NULL, &req, &rsp);
 	printf("Claim Ownership as FM %03xh, assigning PID %03xh: %s\n",
 	       FM_PID, SWITCH_PID,
-	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	       rc < 0 ? "transport error" : cxlmi_cmd_retcode_tostr(rc));
 	if (rc)
 		return 1;
 	bad |= rsp.primary_fm_pid != FM_PID;
@@ -288,7 +288,7 @@ int main(int argc, char **argv)
 
 	rc = identify_sw(ep);
 	printf("after the claim, Identify Switch Device: %s\n",
-	       cxlmi_cmd_retcode_tostr(rc) ?: "transport error");
+	       rc < 0 ? "transport error" : cxlmi_cmd_retcode_tostr(rc));
 	bad |= rc != CXLMI_RET_SUCCESS;
 
 	cxlmi_close(ep);

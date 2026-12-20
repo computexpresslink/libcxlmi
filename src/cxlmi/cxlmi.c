@@ -1661,48 +1661,83 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 	return nopen;
 }
 
-static const char *const cxlmi_cmd_retcode_tbl[] = {
-	[CXLMI_RET_SUCCESS] = "success",
-	[CXLMI_RET_BACKGROUND] = "background cmd started successfully",
-	[CXLMI_RET_INPUT] = "cmd input was invalid",
-	[CXLMI_RET_UNSUPPORTED] = "cmd is not supported",
-	[CXLMI_RET_INTERNAL] = "internal device error",
-	[CXLMI_RET_RETRY] = "temporary error, retry once",
-	[CXLMI_RET_BUSY] = "ongoing background operation",
-	[CXLMI_RET_MEDIADISABLED] = "media access is disabled",
-	[CXLMI_RET_FWINPROGRESS] = "one FW package can be transferred at a time",
-	[CXLMI_RET_FWOOO] = "FW package content was transferred out of order",
-	[CXLMI_RET_FWAUTH] = "FW package authentication failed",
-	[CXLMI_RET_FWSLOT] = "FW slot is not supported for requested operation",
-	[CXLMI_RET_FWROLLBACK] = "rolled back to the previous active FW",
-	[CXLMI_RET_FWRESET] = "FW failed to activate, needs cold reset",
-	[CXLMI_RET_HANDLE] = "one or more Event Record Handles were invalid",
-	[CXLMI_RET_PADDR] = "physical address specified is invalid",
-	[CXLMI_RET_POISONLMT] = "poison injection limit has been reached",
-	[CXLMI_RET_MEDIAFAILURE] = "permanent issue with the media",
-	[CXLMI_RET_ABORT] = "background cmd was aborted by device",
-	[CXLMI_RET_SECURITY] = "not valid in the current security state",
-	[CXLMI_RET_PASSPHRASE] = "phrase doesn't match current set passphrase",
-	[CXLMI_RET_MBUNSUPPORTED] = "unsupported on the mailbox it was issued on",
-	[CXLMI_RET_PAYLOADLEN] = "invalid payload length",
-	[CXLMI_RET_LOG] = "invalid or unsupported log page",
-	[CXLMI_RET_INTERRUPTED] = "asynchronous event occurred",
-	[CXLMI_RET_FEATUREVERSION] = "unsupported feature version",
-	[CXLMI_RET_FEATURESELVALUE] = "unsupported feature selection value",
-	[CXLMI_RET_FEATURETRANSFERIP] = "feature transfer in progress",
-	[CXLMI_RET_FEATURETRANSFEROOO] = "feature transfer out of order",
-	[CXLMI_RET_RESOURCEEXHAUSTED] = "resources are exhausted",
-	[CXLMI_RET_EXTLIST] = "invalid Extent List",
-	[CXLMI_RET_TRANSFEROOO] = "transfer out of order",
-	[CXLMI_RET_NO_BGABORT] = "on-going background cmd is not abortable",
-};
-
 CXLMI_EXPORT const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code)
 {
-	if (code > ARRAY_SIZE(cxlmi_cmd_retcode_tbl) - 1)
-		return NULL;
+	/*
+	 * One case for each code of CXL r4.0 Table 8-208, 0000h-0020h, and no
+	 * default: -Wswitch then warns of an enumerator that has no string.
+	 */
+	switch (code) {
+	case CXLMI_RET_SUCCESS:
+		return "success";
+	case CXLMI_RET_BACKGROUND:
+		return "background cmd started successfully";
+	case CXLMI_RET_INPUT:
+		return "cmd input was invalid";
+	case CXLMI_RET_UNSUPPORTED:
+		return "cmd is not supported";
+	case CXLMI_RET_INTERNAL:
+		return "internal device error";
+	case CXLMI_RET_RETRY:
+		return "temporary error, retry once";
+	case CXLMI_RET_BUSY:
+		return "ongoing background operation";
+	case CXLMI_RET_MEDIADISABLED:
+		return "media access is disabled";
+	case CXLMI_RET_FWINPROGRESS:
+		return "one FW package can be transferred at a time";
+	case CXLMI_RET_FWOOO:
+		return "FW package content was transferred out of order";
+	case CXLMI_RET_FWAUTH:
+		return "FW package verification failed";
+	case CXLMI_RET_FWSLOT:
+		return "FW slot is not supported or not valid for requested operation";
+	case CXLMI_RET_FWROLLBACK:
+		return "rolled back to the previous active FW";
+	case CXLMI_RET_FWRESET:
+		return "FW failed to activate, needs cold reset";
+	case CXLMI_RET_HANDLE:
+		return "one or more Event Record Handles were invalid or out of order";
+	case CXLMI_RET_PADDR:
+		return "physical address specified is invalid";
+	case CXLMI_RET_POISONLMT:
+		return "poison injection limit has been reached";
+	case CXLMI_RET_MEDIAFAILURE:
+		return "permanent issue with the media";
+	case CXLMI_RET_ABORT:
+		return "background cmd was aborted by device";
+	case CXLMI_RET_SECURITY:
+		return "not valid in the current security state";
+	case CXLMI_RET_PASSPHRASE:
+		return "passphrase doesn't match the currently set passphrase";
+	case CXLMI_RET_MBUNSUPPORTED:
+		return "unsupported on the mailbox or CCI it was issued on";
+	case CXLMI_RET_PAYLOADLEN:
+		return "invalid payload length";
+	case CXLMI_RET_LOG:
+		return "invalid or unsupported log page";
+	case CXLMI_RET_INTERRUPTED:
+		return "interrupted by an asynchronous event";
+	case CXLMI_RET_FEATUREVERSION:
+		return "unsupported feature version";
+	case CXLMI_RET_FEATURESELVALUE:
+		return "unsupported feature selection value";
+	case CXLMI_RET_FEATURETRANSFERIP:
+		return "feature transfer in progress";
+	case CXLMI_RET_FEATURETRANSFEROOO:
+		return "feature transfer out of order";
+	case CXLMI_RET_RESOURCEEXHAUSTED:
+		return "resources are exhausted";
+	case CXLMI_RET_EXTLIST:
+		return "invalid Extent List";
+	case CXLMI_RET_TRANSFEROOO:
+		return "transfer out of order";
+	case CXLMI_RET_NO_BGABORT:
+		return "on-going background cmd is not abortable";
+	}
 
-	return cxlmi_cmd_retcode_tbl[code];
+	/* past 0020h, or negative: not a code of Table 8-208 */
+	return "unknown return code";
 }
 
 CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_first_endpoint(struct cxlmi_ctx *ctx)
