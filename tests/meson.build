@@ -30,6 +30,19 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
     )
 
     test('tunnel-tests', tunnel_tests)
+
+    # The Event Notification listener of an MCTP endpoint, against the
+    # same fake: its sockets, their addresses, and the acknowledgments.
+    if conf.get('HAVE_LINUX_MCTP_H') == 1
+        notify_tests = executable(
+            'notify-tests',
+            ['notify-tests.c', 'fake-transport.c'],
+            dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+            include_directories: [inc]
+        )
+
+        test('notify-tests', notify_tests)
+    endif
 endif
 
 # The MCTP transport over AF_MCTP loopback, with a responder in the test

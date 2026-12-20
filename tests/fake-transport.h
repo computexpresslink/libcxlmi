@@ -11,6 +11,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* an AF_MCTP address, as a fake MCTP socket was given or gives one */
+struct fake_addr {
+	int set;
+	unsigned int net;
+	uint8_t eid;
+	uint8_t type;
+	uint8_t tag;
+};
+
 /*
  * depth 0 is the request the library sends; each 5300h or 5701h nests one
  * deeper
@@ -37,10 +46,18 @@ struct fake_cxl {
 	int sendto_hits;
 	/* requests with a header field set that must be 0 in a request */
 	int bad_header_hits;
+	int connect_hits;
+	int bind_hits;
 
 	/* script, cleared by fake_reset() */
 	int ioctl_errno;	/* the ioctl fails with this errno */
 	int sendto_errno;	/* sendto() on a fake MCTP socket fails */
+	int connect_errno;	/* connect() on a fake MCTP socket fails */
+	int bind_errno;		/* bind() on one fails ... */
+	int bind_nth;		/* ... the nth since fake_reset(), or all if 0 */
+	int ack_errno;		/* sendto() on a fake listener fails */
+	int recv_errno;		/* recvfrom() on a fake listener fails ... */
+	int recv_nth;		/* ... the nth since fake_reset(), or all if 0 */
 	/* if > 0, sendto() sends only this many bytes, and gets no reply */
 	size_t sendto_short;
 	/* the 5300h at this depth fails with this return code, no payload */
@@ -79,6 +96,20 @@ struct fake_cxl {
 	 * or with a header field set that must be 0 in a request
 	 */
 	int bad_request;
+
+	/*
+	 * socket(), connect(), bind() and sendto() on fake MCTP sockets, in
+	 * order: "socket(<flags>)", "connect(<net>,<eid>,<type>,<tag>)",
+	 * "bind(<net>,<eid>,<type>)", "send(<opcode>)" and "ack" (a sendto()
+	 * on a listener), each followed by a space
+	 */
+	char trace[1024];
+	/* what was sent on a listener, the last time */
+	int ack_hits;
+	int ack_flags;
+	struct fake_addr ack_addr;
+	uint8_t ack[64];
+	size_t ack_len;
 };
 
 extern struct fake_cxl fake;
@@ -88,5 +119,13 @@ void fake_reset(void);
 
 /* wait for the child sending fake.stream_ms replies, if any */
 void fake_wait(void);
+
+/*
+ * Queue @msg on the fake MCTP socket bound for @type most recently, as a
+ * request from (@net, @eid) with MCTP tag @tag (Tag Owner as given).
+ * Returns 0, or -1 with errno ENOENT if no socket is bound for @type.
+ */
+int fake_notify(unsigned int net, uint8_t eid, uint8_t type, uint8_t tag,
+		const void *msg, size_t len);
 
 #endif /* FAKE_TRANSPORT_H */

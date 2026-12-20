@@ -5,8 +5,13 @@
  * Event Notifications: a component sends Event Notification requests
  * (0106h, CXL r4.0 Section 8.2.10.2.8) to the requester of its last Set
  * MCTP Event Interrupt Policy (0105h, Section 8.2.10.2.7). Each endpoint
- * that enables them gets a listener of its own. A mock endpoint's listener
- * is a socketpair the test writes requests into.
+ * that enables them gets a listener of its own: an AF_MCTP socket per MCTP
+ * message type, connect()ed to the endpoint and bound to MCTP_ADDR_ANY on
+ * its network, so that the kernel gives it that endpoint's requests, and
+ * those only. That takes Linux 6.17, whose AF_MCTP has connect(): the
+ * peer-limited bind. The command sockets are not bound, so the replies to
+ * commands never reach the listener. A mock endpoint's listener is a
+ * socketpair the test writes requests into.
  */
 #include <errno.h>
 #include <stddef.h>
@@ -98,12 +103,64 @@ static int listen_mock(struct cxlmi_notify *n)
 	return epoll_add(n, n->mock_rx);
 }
 
+/* the listener's socket for message type @type, in n->sd[@i] */
+static int listen_mctp_type(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
+			    int i, uint8_t type)
+{
+	struct cxlmi_transport_mctp *mctp = ep->transport_data;
+	/* not mctp->addr: connect() takes no tag, Tag Owner neither */
+	struct sockaddr_mctp peer = {
+		.smctp_family = AF_MCTP,
+		.smctp_network = mctp->nid,
+		.smctp_addr.s_addr = mctp->eid,
+		.smctp_type = type,
+		.smctp_tag = 0,
+	};
+	struct sockaddr_mctp local = {
+		.smctp_family = AF_MCTP,
+		.smctp_network = mctp->nid,
+		.smctp_addr.s_addr = MCTP_ADDR_ANY,
+		.smctp_type = type,
+	};
+	const char *what;
+
+	n->sd[i] = socket(AF_MCTP, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
+			  0);
+	if (n->sd[i] < 0) {
+		what = "socket";
+		goto err;
+	}
+	/* EOPNOTSUPP before Linux 6.17 */
+	if (connect(n->sd[i], (struct sockaddr *)&peer, sizeof(peer))) {
+		what = "connect";
+		goto err;
+	}
+	/* EACCES without CAP_NET_BIND_SERVICE; EADDRINUSE if another has it */
+	if (bind(n->sd[i], (struct sockaddr *)&local, sizeof(local))) {
+		what = "bind";
+		goto err;
+	}
+	if (epoll_add(n, n->sd[i])) {
+		what = "epoll_ctl";
+		goto err;
+	}
+	return 0;
+
+err:
+	cxlmi_msg(ep->ctx, LOG_INFO,
+		  "notify: %s for %d:%d type %02xh failed: %m\n", what,
+		  mctp->nid, mctp->eid, type);
+	return -1;
+}
+
 static int listen_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n)
 {
-	(void)ep;
-	(void)n;
-	errno = EOPNOTSUPP;
-	return -1;
+	if (listen_mctp_type(ep, n, 0, MCTP_TYPE_CXL_CCI))
+		return -1;
+	if ((n->flags & CXLMI_NOTIFY_FMAPI_TYPE) &&
+	    listen_mctp_type(ep, n, 1, MCTP_TYPE_CXL_FMAPI))
+		return -1;
+	return 0;
 }
 
 /* Open the listener of @ep, for 08h (and 07h with the flag): all or none */
@@ -365,11 +422,78 @@ static int take_mock(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 	return 1;
 }
 
+/*
+ * Take one message from the AF_MCTP listener of type n->sd[@i], as
+ * take_mock() does. The kernel gives it only requests from the endpoint:
+ * what it is given is checked all the same.
+ */
+static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
+		     int i, void *userdata)
+{
+	struct cxlmi_transport_mctp *mctp = ep->transport_data;
+	struct cxlmi_cci_msg *msg = (void *)n->buf;
+	struct sockaddr_mctp from;
+	struct cxlmi_cci_msg ack;
+	socklen_t from_len;
+	ssize_t len;
+
+	do {
+		memset(&from, 0, sizeof(from));
+		from_len = sizeof(from);
+		len = recvfrom(n->sd[i], n->buf, NOTIFY_MSG_MAX,
+			       MSG_DONTWAIT | MSG_TRUNC,
+			       (struct sockaddr *)&from, &from_len);
+	} while (len < 0 && errno == EINTR);
+	if (len < 0)
+		return -1;
+	if (len > NOTIFY_MSG_MAX) {
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "notify: dropping a %zd byte message\n", len);
+		return 0;
+	}
+
+	if (from_len < sizeof(from) || from.smctp_family != AF_MCTP ||
+	    from.smctp_addr.s_addr != mctp->eid ||
+	    (mctp->nid != MCTP_NET_ANY &&
+	     from.smctp_network != (unsigned int)mctp->nid) ||
+	    !(from.smctp_tag & MCTP_TAG_OWNER)) {
+		cxlmi_msg(ep->ctx, LOG_DEBUG,
+			  "notify: dropping a message from %u:%u tag %02xh\n",
+			  from.smctp_network, from.smctp_addr.s_addr,
+			  from.smctp_tag);
+		return 0;
+	}
+	if (!is_notification(ep, msg, len))
+		return 0;
+
+	/* the response goes back with the request's tag, not as its owner */
+	make_ack(msg, &ack);
+	from.smctp_tag &= MCTP_TAG_MASK;
+	if (sendto(n->sd[i], &ack, sizeof(ack), MSG_DONTWAIT,
+		   (struct sockaddr *)&from, sizeof(from)) < 0)
+		cxlmi_msg(ep->ctx, LOG_WARNING,
+			  "notify: cannot acknowledge %d:%d: %m\n",
+			  mctp->nid, mctp->eid);
+
+	deliver(ep, n, msg, len, i ? MCTP_TYPE_CXL_FMAPI : MCTP_TYPE_CXL_CCI,
+		userdata);
+	return 1;
+}
+
+/* take one message from the source @src: see take_mock() */
+static int take(struct cxlmi_endpoint *ep, struct cxlmi_notify *n, int src,
+		void *userdata)
+{
+	if (src < 2)
+		return n->sd[src] < 0 ? -2 : take_mctp(ep, n, src, userdata);
+	return n->mock_rx < 0 ? -2 : take_mock(ep, n, userdata);
+}
+
 CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
 				      void *userdata)
 {
 	struct cxlmi_notify *n;
-	int taken = 0, delivered = 0, rc;
+	int taken = 0, delivered = 0, rc, src;
 	bool any;
 
 	if (!ep || !ep_is_enabled(ep)) {
@@ -382,17 +506,19 @@ CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
 		return -1;
 	}
 
+	/* in turn from each source, until none has any or enough were taken */
 	do {
 		any = false;
-		if (n->mock_rx >= 0 && taken < NOTIFY_MAX_PER_PROCESS) {
-			rc = take_mock(ep, n, userdata);
-			if (rc < 0 && errno != EAGAIN)
-				return -1;
-			if (rc >= 0) {
-				any = true;
-				taken++;
-				delivered += rc;
-			}
+		for (src = 0; src < 3 && taken < NOTIFY_MAX_PER_PROCESS; src++) {
+			rc = take(ep, n, src, userdata);
+			if (rc == -2 || (rc == -1 && errno == EAGAIN))
+				continue;
+			/* what was delivered is told; a lasting error comes again */
+			if (rc < 0)
+				return delivered ? delivered : -1;
+			any = true;
+			taken++;
+			delivered += rc;
 		}
 	} while (any && taken < NOTIFY_MAX_PER_PROCESS);
 

@@ -8,8 +8,8 @@
  * or privileges. The mock endpoint cannot do this: send_cmd_cci() hands a
  * mock endpoint its command before choosing a transport.
  *
- * The test executable defines open(), open64(), close(), ioctl(), socket()
- * and sendto(). libcxlmi calls them through its PLT (or directly, linked
+ * The test executable defines open(), open64(), close(), ioctl(), socket(),
+ * sendto(), connect(), bind() and recvfrom(). libcxlmi calls them through its PLT (or directly, linked
  * statically), so these definitions win. Only /dev/cxl/<name> paths,
  * CXL_MEM_SEND_COMMAND on the fds handed out for them, and AF_MCTP
  * sockets are faked; everything else goes to the next definition (libc,
@@ -27,6 +27,11 @@
  * An AF_MCTP socket is one end of an AF_UNIX SOCK_SEQPACKET pair: sendto()
  * builds the reply and writes it to the other end, so the library's own
  * poll() and recvfrom() (fortified or not) read it from a real socket.
+ *
+ * A socket that is bound is a listener, as for Event Notifications:
+ * fake_notify() queues a request on it, with the address it comes from,
+ * recvfrom() gives both back as the kernel would, and sendto() on it
+ * records what is sent (an acknowledgment) and answers nothing.
  *
  * The component answers a Tunnel Management Command (5300h, CXL r4.0
  * 7.6.7.3.1) or a Fabric Crawl Out (5701h, 7.7.13.2) by answering the
@@ -49,6 +54,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -57,6 +63,21 @@
 #include <sys/wait.h>
 #include <linux/ioctl.h>
 #include <linux/cxl_mem.h>
+#if HAVE_LINUX_MCTP_H
+#include <linux/mctp.h>
+#else
+struct sockaddr_mctp {
+	unsigned short int	smctp_family;
+	uint16_t		__smctp_pad0;
+	unsigned int		smctp_network;
+	struct {
+		uint8_t		s_addr;
+	} smctp_addr;
+	uint8_t			smctp_type;
+	uint8_t			smctp_tag;
+	uint8_t			__smctp_pad1;
+};
+#endif
 
 #include <libcxlmi.h>
 
@@ -66,9 +87,12 @@
 #define AF_MCTP 45
 #endif
 
-/* glibc's sendto() takes a transparent union for the address */
+/* glibc's socket calls take a transparent union for the address */
 #ifndef __CONST_SOCKADDR_ARG
 #define __CONST_SOCKADDR_ARG const struct sockaddr *
+#endif
+#ifndef __SOCKADDR_ARG
+#define __SOCKADDR_ARG struct sockaddr *
 #endif
 
 #define CCI_HDR 12
@@ -85,7 +109,14 @@ static struct {
 	int fd;
 	int peer;	/* FAKE_MCTP: the end the replies are written to */
 	int kind;
+	int bound;	/* FAKE_MCTP: bind() was called: a listener, the nth */
+	uint8_t type;	/* the MCTP type it was connect()ed or bound to */
 } fds[32];
+
+/* binds since fake_reset(), for fake.bind_nth; and in all, for fds[].bound */
+static int binds, binds_ever;
+/* recvfrom() calls on fake listeners since fake_reset() */
+static int recvs;
 
 static uint8_t reqbuf[FAKE_BUF], rspbuf[FAKE_BUF];
 
@@ -126,6 +157,7 @@ void fake_reset(void)
 	int oh = fake.open_hits, ih = fake.ioctl_hits;
 	int sh = fake.socket_hits, th = fake.sendto_hits;
 	int bh = fake.bad_header_hits;
+	int ch = fake.connect_hits, bdh = fake.bind_hits;
 
 	memset(&fake, 0, sizeof(fake));
 	fake.open_hits = oh;
@@ -133,10 +165,37 @@ void fake_reset(void)
 	fake.socket_hits = sh;
 	fake.sendto_hits = th;
 	fake.bad_header_hits = bh;
+	fake.connect_hits = ch;
+	fake.bind_hits = bdh;
+	binds = 0;
+	recvs = 0;
 	fake.inner_opcode = -1;
 	fake.inner_depth = -1;
 	fake.reply_len = -1;
 	fake.inner_pl_len = 18;	/* Identify (0001h) */
+}
+
+static void trace(const char *fmt, ...)
+	__attribute__((format(printf, 1, 2)));
+
+static void trace(const char *fmt, ...)
+{
+	size_t n = strlen(fake.trace);
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(fake.trace + n, sizeof(fake.trace) - n, fmt, ap);
+	va_end(ap);
+}
+
+static int fake_slot(int fd)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(fds) / sizeof(fds[0]); i++)
+		if (fds[i].kind != FAKE_NONE && fds[i].fd == fd)
+			return i;
+	return -1;
 }
 
 static int fake_kind(int fd)
@@ -158,6 +217,8 @@ static int fake_add(int fd, int peer, int kind)
 			fds[i].fd = fd;
 			fds[i].peer = peer;
 			fds[i].kind = kind;
+			fds[i].bound = 0;
+			fds[i].type = 0;
 			return 0;
 		}
 	}
@@ -332,6 +393,8 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len)
 	size_t i, n;
 
 	fake.sendto_hits++;
+	trace("send(%04x) ", len > 4 ? ((const uint8_t *)buf)[4] << 8 |
+	      ((const uint8_t *)buf)[3] : 0);
 	if (fake.sendto_errno) {
 		errno = fake.sendto_errno;
 		return -1;
@@ -480,7 +543,11 @@ int socket(int domain, int type, int protocol)
 		return real(domain, type, protocol);
 
 	fake.socket_hits++;
-	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv))
+	trace("socket(%s%s%s) ", (type & 0xf) == SOCK_DGRAM ? "dgram" : "?",
+	      type & SOCK_NONBLOCK ? ",nonblock" : "",
+	      type & SOCK_CLOEXEC ? ",cloexec" : "");
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET |
+		       (type & (SOCK_NONBLOCK | SOCK_CLOEXEC)), 0, sv))
 		return -1;
 	if (fake_add(sv[0], sv[1], FAKE_MCTP)) {
 		close(sv[0]);
@@ -491,14 +558,221 @@ int socket(int domain, int type, int protocol)
 	return sv[0];
 }
 
+/* the address a socket call was given, in a transparent union or not */
+static const struct sockaddr_mctp *mctp_addr(const void *arg, socklen_t len)
+{
+	const struct sockaddr_mctp *a;
+
+	memcpy(&a, arg, sizeof(a));
+	if (!a || len < sizeof(*a))
+		return NULL;
+	return a;
+}
+
+/* sendto() on a listener: an acknowledgment, recorded and not answered */
+static ssize_t fake_ack(const void *buf, size_t len, int flags,
+			const struct sockaddr_mctp *to)
+{
+	fake.ack_hits++;
+	trace("ack ");
+	fake.ack_flags = flags;
+	memset(&fake.ack_addr, 0, sizeof(fake.ack_addr));
+	if (to) {
+		fake.ack_addr.set = to->smctp_family == AF_MCTP;
+		fake.ack_addr.net = to->smctp_network;
+		fake.ack_addr.eid = to->smctp_addr.s_addr;
+		fake.ack_addr.type = to->smctp_type;
+		fake.ack_addr.tag = to->smctp_tag;
+	}
+	fake.ack_len = len < sizeof(fake.ack) ? len : sizeof(fake.ack);
+	memcpy(fake.ack, buf, fake.ack_len);
+	if (fake.ack_errno) {
+		errno = fake.ack_errno;
+		return -1;
+	}
+	return len;
+}
+
 ssize_t sendto(int fd, const void *buf, size_t len, int flags,
 	       __CONST_SOCKADDR_ARG addr, socklen_t addrlen)
 {
 	static __typeof__(sendto) *real;
+	int i = fake_slot(fd);
 
+	if (i >= 0 && fds[i].kind == FAKE_MCTP && fds[i].bound)
+		return fake_ack(buf, len, flags, mctp_addr(&addr, addrlen));
 	if (fake_kind(fd) == FAKE_MCTP)
 		return fake_mctp_send(fd, buf, len);
 	if (!real)
 		real = (__typeof__(sendto) *)dlsym(RTLD_NEXT, "sendto");
 	return real(fd, buf, len, flags, addr, addrlen);
+}
+
+int connect(int fd, __CONST_SOCKADDR_ARG addr, socklen_t addrlen)
+{
+	static __typeof__(connect) *real;
+	const struct sockaddr_mctp *a;
+	int i = fake_slot(fd);
+
+	if (i < 0 || fds[i].kind != FAKE_MCTP) {
+		if (!real)
+			real = (__typeof__(connect) *)dlsym(RTLD_NEXT, "connect");
+		return real(fd, addr, addrlen);
+	}
+
+	fake.connect_hits++;
+	a = mctp_addr(&addr, addrlen);
+	if (!a || a->smctp_family != AF_MCTP) {
+		trace("connect(?) ");
+		errno = EINVAL;
+		return -1;
+	}
+	trace("connect(%u,%u,%u,%u) ", a->smctp_network, a->smctp_addr.s_addr,
+	      a->smctp_type, a->smctp_tag);
+	if (fake.connect_errno) {
+		errno = fake.connect_errno;
+		return -1;
+	}
+	fds[i].type = a->smctp_type;
+	return 0;
+}
+
+int bind(int fd, __CONST_SOCKADDR_ARG addr, socklen_t addrlen)
+{
+	static __typeof__(bind) *real;
+	const struct sockaddr_mctp *a;
+	int i = fake_slot(fd);
+
+	if (i < 0 || fds[i].kind != FAKE_MCTP) {
+		if (!real)
+			real = (__typeof__(bind) *)dlsym(RTLD_NEXT, "bind");
+		return real(fd, addr, addrlen);
+	}
+
+	fake.bind_hits++;
+	binds++;
+	a = mctp_addr(&addr, addrlen);
+	if (!a || a->smctp_family != AF_MCTP) {
+		trace("bind(?) ");
+		errno = EINVAL;
+		return -1;
+	}
+	trace("bind(%u,%u,%u) ", a->smctp_network, a->smctp_addr.s_addr,
+	      a->smctp_type);
+	if (fake.bind_errno && (!fake.bind_nth || fake.bind_nth == binds)) {
+		errno = fake.bind_errno;
+		return -1;
+	}
+	fds[i].type = a->smctp_type;
+	fds[i].bound = ++binds_ever;
+	return 0;
+}
+
+int fake_notify(unsigned int net, uint8_t eid, uint8_t type, uint8_t tag,
+		const void *msg, size_t len)
+{
+	ssize_t (*real_send)(int, const void *, size_t, int);
+	static uint8_t rec[sizeof(struct fake_addr) + FAKE_BUF];
+	struct fake_addr from = {
+		.set = 1, .net = net, .eid = eid, .type = type, .tag = tag,
+	};
+	size_t i;
+	int best = -1;
+
+	for (i = 0; i < sizeof(fds) / sizeof(fds[0]); i++) {
+		if (fds[i].kind == FAKE_MCTP && fds[i].bound &&
+		    fds[i].type == type &&
+		    (best < 0 || fds[i].bound > fds[best].bound))
+			best = i;
+	}
+	if (best < 0 || len > FAKE_BUF) {
+		errno = best < 0 ? ENOENT : EMSGSIZE;
+		return -1;
+	}
+
+	memcpy(rec, &from, sizeof(from));
+	memcpy(rec + sizeof(from), msg, len);
+	real_send = (ssize_t (*)(int, const void *, size_t, int))
+		dlsym(RTLD_NEXT, "send");
+	if (real_send(fds[best].peer, rec, sizeof(from) + len, 0) < 0)
+		return -1;
+	return 0;
+}
+
+/* recvfrom() on a listener: a request fake_notify() queued, and its sender */
+static ssize_t fake_recv_request(int fd, void *buf, size_t len, int flags,
+				 void *addr_arg, socklen_t *addrlen)
+{
+	ssize_t (*real_recv)(int, void *, size_t, int);
+	static uint8_t rec[sizeof(struct fake_addr) + FAKE_BUF];
+	struct sockaddr_mctp *a = NULL;
+	struct fake_addr from;
+	ssize_t n;
+	size_t msg_len;
+
+	recvs++;
+	if (fake.recv_errno && (!fake.recv_nth || fake.recv_nth == recvs)) {
+		errno = fake.recv_errno;
+		return -1;
+	}
+	real_recv = (ssize_t (*)(int, void *, size_t, int))
+		dlsym(RTLD_NEXT, "recv");
+	n = real_recv(fd, rec, sizeof(rec), flags & ~MSG_TRUNC);
+	if (n < 0)
+		return -1;
+	if ((size_t)n < sizeof(from)) {
+		errno = EIO;
+		return -1;
+	}
+	memcpy(&from, rec, sizeof(from));
+	msg_len = n - sizeof(from);
+	memcpy(buf, rec + sizeof(from), msg_len < len ? msg_len : len);
+
+	memcpy(&a, addr_arg, sizeof(a));
+	if (a && addrlen && *addrlen >= sizeof(*a)) {
+		memset(a, 0, sizeof(*a));
+		a->smctp_family = AF_MCTP;
+		a->smctp_network = from.net;
+		a->smctp_addr.s_addr = from.eid;
+		a->smctp_type = from.type;
+		a->smctp_tag = from.tag;
+		*addrlen = sizeof(*a);
+	}
+
+	if (flags & MSG_TRUNC)
+		return msg_len;
+	return msg_len < len ? msg_len : len;
+}
+
+ssize_t recvfrom(int fd, void *buf, size_t len, int flags,
+		 __SOCKADDR_ARG addr, socklen_t *addrlen)
+{
+	static __typeof__(recvfrom) *real;
+	int i = fake_slot(fd);
+
+	if (i >= 0 && fds[i].kind == FAKE_MCTP && fds[i].bound)
+		return fake_recv_request(fd, buf, len, flags, &addr, addrlen);
+	if (!real)
+		real = (__typeof__(recvfrom) *)dlsym(RTLD_NEXT, "recvfrom");
+	return real(fd, buf, len, flags, addr, addrlen);
+}
+
+/* what glibc's fortified recvfrom() calls */
+ssize_t __recvfrom_chk(int fd, void *buf, size_t len, size_t buflen,
+		       int flags, struct sockaddr *addr, socklen_t *addrlen);
+ssize_t __recvfrom_chk(int fd, void *buf, size_t len, size_t buflen,
+		       int flags, struct sockaddr *addr, socklen_t *addrlen)
+{
+	static __typeof__(__recvfrom_chk) *real;
+	int i = fake_slot(fd);
+
+	if (i >= 0 && fds[i].kind == FAKE_MCTP && fds[i].bound) {
+		if (len > buflen)
+			abort();
+		return fake_recv_request(fd, buf, len, flags, &addr, addrlen);
+	}
+	if (!real)
+		real = (__typeof__(__recvfrom_chk) *)dlsym(RTLD_NEXT,
+							   "__recvfrom_chk");
+	return real(fd, buf, len, buflen, flags, addr, addrlen);
 }

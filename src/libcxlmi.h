@@ -741,7 +741,10 @@ int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep);
  *
  * Return: the number of notifications given to the handler (0 if none was
  * pending), or -1 with errno: EINVAL (@ep NULL or not enabled), EBUSY
- * (called from the handler of @ep), or that of a failed receive.
+ * (called from the handler of @ep), or that of a failed receive. A receive
+ * that fails after a notification was given to the handler ends the call,
+ * which returns the number given: an error that lasts is returned by the
+ * next call.
  */
 int cxlmi_notify_process(struct cxlmi_endpoint *ep, void *userdata);
 
