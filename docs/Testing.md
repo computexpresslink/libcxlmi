@@ -1463,6 +1463,15 @@ scripts/check-exports.py
 scripts/check-header-names.py
 ```
 
+The library is built with hidden visibility, so it exports only what
+`CXLMI_EXPORT` marks. The `exported-symbols` test, part of `meson test` on a
+shared build, fails if the library exports any symbol that does not start
+with `cxlmi_`:
+
+```bash
+meson test -C build exported-symbols
+```
+
 ## Doc Checks
 
 CI checks the docs against the code:

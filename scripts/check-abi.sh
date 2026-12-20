@@ -13,8 +13,8 @@
 #                  (e.g. "main..HEAD"), read from CURRENT's repository
 #
 # The ABI is what the installed headers declare. The library also exports
-# internal functions (it is not built with -fvisibility=hidden), and the
-# in-tree mock API, which are not compared. An ABI change passes if a
+# the in-tree mock API, declared by the uninstalled cxlmi/test.h, which is
+# not compared. An ABI change passes if a
 # commit in RANGE has a line starting "ABI-Change:" in its message, saying
 # why. Functions that were only added are not a change.
 #

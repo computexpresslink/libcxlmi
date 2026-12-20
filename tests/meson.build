@@ -18,6 +18,18 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
+# Only the public API is exported from the shared library
+if get_option('default_library') != 'static'
+    nm = find_program('nm', required: false)
+    if nm.found()
+        test('exported-symbols',
+            find_program('python3'),
+            args: [files('../scripts/check-symbols.py'), cxlmi, nm.full_path()],
+            depends: cxlmi,
+        )
+    endif
+endif
+
 # The ioctl and MCTP send paths, against a fake component that the test
 # puts behind open(), ioctl(), socket() and sendto(). It runs in its own
 # process: those definitions apply to all of it.

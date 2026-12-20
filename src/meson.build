@@ -17,6 +17,8 @@ cxlmi = library('cxlmi', # defaults to shared lib
 		include_directories : inc,
 		dependencies : deps,
 		install : true,
+		# only what CXLMI_EXPORT marks is exported
+		gnu_symbol_visibility : 'hidden',
 		link_with: libccan)
 
 libcxlmi_dep = declare_dependency(
