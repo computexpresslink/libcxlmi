@@ -355,7 +355,7 @@ Command Name:
    ```C
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
-			  struct cxlmi_cmd_get_fw_info_rsp *out);
+			  struct cxlmi_cmd_get_fw_info_rsp *ret);
    ```
 
 ## Transfer FW (0201h)

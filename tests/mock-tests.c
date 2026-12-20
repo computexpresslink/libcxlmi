@@ -2374,7 +2374,7 @@ static int test_cmd_get_poison_list(void)
 
 	rsp.poison_list_flags = 0x01;
 	rsp.overflow_timestamp = 0x123456789ABCDEF0ULL;
-	rsp.more_err_media_record_cnt = 0;
+	rsp.media_error_record_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
@@ -2395,7 +2395,7 @@ static int test_cmd_get_scan_media_results(void)
 	rsp.scan_media_restart_physaddr = 0x1000;
 	rsp.scan_media_restart_physaddr_length = 0x500;
 	rsp.scan_media_flags = 0x01;
-	rsp.media_error_count = 0;
+	rsp.media_error_record_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
@@ -2795,7 +2795,7 @@ static int test_cmd_fmapi_get_head_info(void)
  * FM-API DCD Management Commands (0x56)
  * ============================================================ */
 
-static int test_cmd_fmapi_get_dc_reg_config(void)
+static int test_cmd_fmapi_get_host_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp rsp = {0}, ret;
@@ -2812,7 +2812,7 @@ static int test_cmd_fmapi_get_dc_reg_config(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -2826,7 +2826,7 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 	int rc;
 
 	req.region_id = 0;
-	req.block_sz = 0x10000;
+	req.block_size = 0x10000;
 	req.sanitize_on_release = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -3700,7 +3700,7 @@ static int test_cmd_fmapi_set_ld_allocations(void)
 
 static int test_cmd_fmapi_dc_add_reference(void)
 {
-	struct cxlmi_cmd_fmapi_dc_add_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_add_reference_req req = {0};
 	int rc;
 
 	memset(req.tag, 0xAA, sizeof(req.tag));
@@ -3716,7 +3716,7 @@ static int test_cmd_fmapi_dc_add_reference(void)
 
 static int test_cmd_fmapi_dc_remove_reference(void)
 {
-	struct cxlmi_cmd_fmapi_dc_remove_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_remove_reference_req req = {0};
 	int rc;
 
 	memset(req.tag, 0xBB, sizeof(req.tag));
@@ -7694,7 +7694,7 @@ static int test_edge_get_poison_list_empty(void)
 
 	rsp.poison_list_flags = 0;
 	rsp.overflow_timestamp = 0;
-	rsp.more_err_media_record_cnt = 0;
+	rsp.media_error_record_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
@@ -7703,7 +7703,7 @@ static int test_edge_get_poison_list_empty(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.more_err_media_record_cnt, 0, "should be 0 records");
+	ASSERT_EQ(ret.media_error_record_count, 0, "should be 0 records");
 	return 0;
 }
 
@@ -7711,11 +7711,11 @@ static int test_edge_get_poison_list_empty(void)
 static int test_edge_get_poison_list_multiple(void)
 {
 	uint8_t rsp_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			2 * sizeof(struct cxlmi_memdev_media_err_record)] = {0};
+			2 * sizeof(struct cxlmi_media_error_record)] = {0};
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *rsp =
 		(struct cxlmi_cmd_memdev_get_poison_list_rsp *)rsp_buf;
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			2 * sizeof(struct cxlmi_memdev_media_err_record)] = {0};
+			2 * sizeof(struct cxlmi_media_error_record)] = {0};
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret =
 		(struct cxlmi_cmd_memdev_get_poison_list_rsp *)ret_buf;
 	struct cxlmi_cmd_memdev_get_poison_list_req req = {0};
@@ -7725,13 +7725,13 @@ static int test_edge_get_poison_list_multiple(void)
 	req.get_poison_list_phy_addr_len = 0x100000;
 
 	rsp->poison_list_flags = 0;
-	rsp->more_err_media_record_cnt = cpu_to_le16(2);
+	rsp->media_error_record_count = cpu_to_le16(2);
 	/* Record 0 */
-	rsp->records[0].media_err_addr = cpu_to_le64(0x1000);
-	rsp->records[0].media_err_len = cpu_to_le32(64);
+	rsp->records[0].media_error_address = cpu_to_le64(0x1000);
+	rsp->records[0].media_error_length = cpu_to_le32(64);
 	/* Record 1 */
-	rsp->records[1].media_err_addr = cpu_to_le64(0x2000);
-	rsp->records[1].media_err_len = cpu_to_le32(128);
+	rsp->records[1].media_error_address = cpu_to_le64(0x2000);
+	rsp->records[1].media_error_length = cpu_to_le32(128);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
@@ -7740,7 +7740,7 @@ static int test_edge_get_poison_list_multiple(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret->more_err_media_record_cnt, 2, "should be 2 records");
+	ASSERT_EQ(ret->media_error_record_count, 2, "should be 2 records");
 	return 0;
 }
 
@@ -7956,7 +7956,7 @@ static int test_edge_get_scan_media_results_empty(void)
 	rsp.scan_media_restart_physaddr = 0;
 	rsp.scan_media_restart_physaddr_length = 0;
 	rsp.scan_media_flags = 0;
-	rsp.media_error_count = 0;
+	rsp.media_error_record_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
@@ -7965,7 +7965,7 @@ static int test_edge_get_scan_media_results_empty(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.media_error_count, 0, "should be 0 errors");
+	ASSERT_EQ(ret.media_error_record_count, 0, "should be 0 errors");
 	return 0;
 }
 
@@ -8234,7 +8234,7 @@ static int test_edge_poison_list_overflow(void)
 
 	rsp.poison_list_flags = 0x03; /* More data + overflow */
 	rsp.overflow_timestamp = cpu_to_le64(0xFFFFFFFFFFFFFFFFULL);
-	rsp.more_err_media_record_cnt = 0;
+	rsp.media_error_record_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
@@ -10811,7 +10811,7 @@ static int test_payload_fmapi_get_vcs_domain_validation_sv_state(void)
 	return 0;
 }
 
-static int test_payload_fmapi_get_dc_reg_config(void)
+static int test_payload_fmapi_get_host_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
@@ -10827,7 +10827,7 @@ static int test_payload_fmapi_get_dc_reg_config(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS, rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -10847,11 +10847,11 @@ static int test_payload_fmapi_set_dc_region_config(void)
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {0};
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload);
-	uint64_t block_sz;
+	uint64_t block_size;
 	int rc;
 
 	req.region_id = 2;
-	req.block_sz = 0x100000;
+	req.block_size = 0x100000;
 	req.sanitize_on_release = 1;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -10864,8 +10864,8 @@ static int test_payload_fmapi_set_dc_region_config(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 16, "payload size mismatch");
 	ASSERT_EQ(payload[0], 2, "region_id mismatch");
-	block_sz = le64_to_cpu(*(leint64_t *)&payload[4]);
-	ASSERT_EQ(block_sz, 0x100000, "block_sz mismatch");
+	block_size = le64_to_cpu(*(leint64_t *)&payload[4]);
+	ASSERT_EQ(block_size, 0x100000, "block_size mismatch");
 	ASSERT_EQ(payload[12], 1, "sanitize_on_release mismatch");
 
 	return 0;
@@ -10906,7 +10906,7 @@ static int test_payload_fmapi_get_dc_region_ext_list(void)
 
 static int test_payload_fmapi_dc_add_reference(void)
 {
-	struct cxlmi_cmd_fmapi_dc_add_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_add_reference_req req = {0};
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload);
 	int rc;
@@ -10930,7 +10930,7 @@ static int test_payload_fmapi_dc_add_reference(void)
 
 static int test_payload_fmapi_dc_remove_reference(void)
 {
-	struct cxlmi_cmd_fmapi_dc_remove_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_remove_reference_req req = {0};
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload);
 	int rc;
@@ -11317,11 +11317,11 @@ static int test_response_get_fw_info(void)
 static int test_response_memdev_get_poison_list(void)
 {
 	uint8_t rsp_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			2 * sizeof(struct cxlmi_memdev_media_err_record)];
+			2 * sizeof(struct cxlmi_media_error_record)];
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *rsp =
 		(struct cxlmi_cmd_memdev_get_poison_list_rsp *)rsp_buf;
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			2 * sizeof(struct cxlmi_memdev_media_err_record)];
+			2 * sizeof(struct cxlmi_media_error_record)];
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret =
 		(struct cxlmi_cmd_memdev_get_poison_list_rsp *)ret_buf;
 	struct cxlmi_cmd_memdev_get_poison_list_req req = {0};
@@ -11332,11 +11332,11 @@ static int test_response_memdev_get_poison_list(void)
 
 	rsp->poison_list_flags = 0x01;
 	rsp->overflow_timestamp = cpu_to_le64(0x123456789ABCDEF0ULL);
-	rsp->more_err_media_record_cnt = cpu_to_le16(2);
-	rsp->records[0].media_err_addr = cpu_to_le64(0x1000);
-	rsp->records[0].media_err_len = cpu_to_le32(0x100);
-	rsp->records[1].media_err_addr = cpu_to_le64(0x2000);
-	rsp->records[1].media_err_len = cpu_to_le32(0x200);
+	rsp->media_error_record_count = cpu_to_le16(2);
+	rsp->records[0].media_error_address = cpu_to_le64(0x1000);
+	rsp->records[0].media_error_length = cpu_to_le32(0x100);
+	rsp->records[1].media_error_address = cpu_to_le64(0x2000);
+	rsp->records[1].media_error_length = cpu_to_le32(0x200);
 
 	req.get_poison_list_phy_addr = 0;
 	req.get_poison_list_phy_addr_len = 0x10000;
@@ -11350,10 +11350,10 @@ static int test_response_memdev_get_poison_list(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret->poison_list_flags, 0x01, "poison_list_flags mismatch");
 	ASSERT_EQ(ret->overflow_timestamp, 0x123456789ABCDEF0ULL, "overflow_timestamp mismatch");
-	ASSERT_EQ(ret->more_err_media_record_cnt, 2, "more_err_media_record_cnt mismatch");
-	ASSERT_EQ(ret->records[0].media_err_addr, 0x1000, "record[0].media_err_addr mismatch");
-	ASSERT_EQ(ret->records[0].media_err_len, 0x100, "record[0].media_err_len mismatch");
-	ASSERT_EQ(ret->records[1].media_err_addr, 0x2000, "record[1].media_err_addr mismatch");
+	ASSERT_EQ(ret->media_error_record_count, 2, "media_error_record_count mismatch");
+	ASSERT_EQ(ret->records[0].media_error_address, 0x1000, "records[0].media_error_address mismatch");
+	ASSERT_EQ(ret->records[0].media_error_length, 0x100, "records[0].media_error_length mismatch");
+	ASSERT_EQ(ret->records[1].media_error_address, 0x2000, "records[1].media_error_address mismatch");
 
 	return 0;
 }
@@ -11589,7 +11589,7 @@ static int test_response_get_scan_media_results(void)
 	rsp.scan_media_restart_physaddr = cpu_to_le64(0x2000);
 	rsp.scan_media_restart_physaddr_length = cpu_to_le64(0x8000);
 	rsp.scan_media_flags = 0x01;
-	rsp.media_error_count = cpu_to_le16(0); /* No records to avoid flexible array */
+	rsp.media_error_record_count = cpu_to_le16(0); /* No records to avoid flexible array */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
@@ -12262,22 +12262,22 @@ static int test_response_fmapi_get_head_info(void)
 
 	/* Head 0 at offset 4 */
 	rsp_buf[4] = 1;    /* port_num */
-	rsp_buf[5] = 0x10; /* field_1 (max link width) */
-	rsp_buf[6] = 0x08; /* field_2 (negotiated link width) */
-	rsp_buf[7] = 0x1F; /* field_3 (supported link speed vector) */
-	rsp_buf[8] = 0x04; /* field_4 (max link speed) */
-	rsp_buf[9] = 0x03; /* field_5 (current link speed) */
+	rsp_buf[5] = 0x10; /* max_link_width */
+	rsp_buf[6] = 0x08; /* negotiated_link_width */
+	rsp_buf[7] = 0x1F; /* supported_link_speeds_vector */
+	rsp_buf[8] = 0x04; /* max_link_speed */
+	rsp_buf[9] = 0x03; /* current_link_speed */
 	rsp_buf[10] = 0x10; /* ltssm_state */
 	rsp_buf[11] = 0;   /* first_negotiated_lane_num */
 	rsp_buf[12] = 0x01; /* link_state_flags */
 
 	/* Head 1 at offset 13 */
 	rsp_buf[13] = 2;    /* port_num */
-	rsp_buf[14] = 0x10; /* field_1 */
-	rsp_buf[15] = 0x08; /* field_2 */
-	rsp_buf[16] = 0x1F; /* field_3 */
-	rsp_buf[17] = 0x04; /* field_4 */
-	rsp_buf[18] = 0x03; /* field_5 */
+	rsp_buf[14] = 0x10; /* max_link_width */
+	rsp_buf[15] = 0x08; /* negotiated_link_width */
+	rsp_buf[16] = 0x1F; /* supported_link_speeds_vector */
+	rsp_buf[17] = 0x04; /* max_link_speed */
+	rsp_buf[18] = 0x03; /* current_link_speed */
 	rsp_buf[19] = 0x10; /* ltssm_state */
 	rsp_buf[20] = 0;    /* first_negotiated_lane_num */
 	rsp_buf[21] = 0x01; /* link_state_flags */
@@ -12294,12 +12294,12 @@ static int test_response_fmapi_get_head_info(void)
 	ASSERT_EQ(ret->head_info_list[0].ltssm_state, 0x10, "head[0].ltssm_state mismatch");
 	ASSERT_EQ(ret->head_info_list[0].link_state_flags, 0x01, "head[0].link_state_flags mismatch");
 	ASSERT_EQ(ret->head_info_list[1].port_num, 2, "head[1].port_num mismatch");
-	ASSERT_EQ(ret->head_info_list[1].field_5, 0x03, "head[1].field_5 mismatch");
+	ASSERT_EQ(ret->head_info_list[1].current_link_speed, 0x03, "head[1].current_link_speed mismatch");
 
 	return 0;
 }
 
-static int test_response_fmapi_get_dc_reg_config(void)
+static int test_response_fmapi_get_host_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
@@ -12308,7 +12308,7 @@ static int test_response_fmapi_get_dc_reg_config(void)
 	 * returned region_configs, not at a fixed offset. Build a buffer with
 	 * 2 regions followed by the 4 uint32 fields.
 	 * Region config: base(8) + decode_len(8) + region_len(8) + block_size(8) +
-	 *                flags(1) + rsvd(3) + sanitize(1) + rsvd2(3) = 40 bytes
+	 *                attributes1(1) + rsvd(3) + attributes2(1) + rsvd2(3) = 40 bytes
 	 */
 	uint8_t rsp_buf[4 + 2*40 + 16] = {0}; /* hdr + 2 regions + 4 u32s */
 	uint8_t *p = rsp_buf;
@@ -12324,16 +12324,16 @@ static int test_response_fmapi_get_dc_reg_config(void)
 	write_le64(p, 0x80000000ULL); p += 8;  /* decode_len */
 	write_le64(p, 0x80000000ULL); p += 8;  /* region_len */
 	write_le64(p, 0x40); p += 8;           /* block_size */
-	*p++ = 0; p += 3;                       /* flags + rsvd */
-	*p++ = 0; p += 3;                       /* sanitize + rsvd2 */
+	*p++ = 0; p += 3;                       /* attributes1 + rsvd */
+	*p++ = 0; p += 3;                       /* attributes2 + rsvd2 */
 
 	/* Region config 1 */
 	write_le64(p, 0x200000000ULL); p += 8; /* base */
 	write_le64(p, 0x40000000ULL); p += 8;  /* decode_len */
 	write_le64(p, 0x40000000ULL); p += 8;  /* region_len */
 	write_le64(p, 0x80); p += 8;           /* block_size */
-	*p++ = 0; p += 3;                       /* flags + rsvd */
-	*p++ = 0; p += 3;                       /* sanitize + rsvd2 */
+	*p++ = 0; p += 3;                       /* attributes1 + rsvd */
+	*p++ = 0; p += 3;                       /* attributes2 + rsvd2 */
 
 	/* Extents/tags fields immediately after 2 regions */
 	write_le32(p, 512); p += 4;  /* num_extents_supported */
@@ -12348,7 +12348,7 @@ static int test_response_fmapi_get_dc_reg_config(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
 				rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -13708,9 +13708,9 @@ static int test_endian_get_poison_list_request(void)
 static int test_endian_get_poison_list_response(void)
 {
 	uint8_t wire_rsp_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			    2 * sizeof(struct cxlmi_memdev_media_err_record)];
+			    2 * sizeof(struct cxlmi_media_error_record)];
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			2 * sizeof(struct cxlmi_memdev_media_err_record)];
+			2 * sizeof(struct cxlmi_media_error_record)];
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *wire_rsp =
 		(struct cxlmi_cmd_memdev_get_poison_list_rsp *)wire_rsp_buf;
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret =
@@ -13724,13 +13724,13 @@ static int test_endian_get_poison_list_response(void)
 	/* Encode wire data in LE - library should decode correctly */
 	wire_rsp->poison_list_flags = 0x03;
 	wire_rsp->overflow_timestamp = cpu_to_le64(0x123456789ABCDEF0ULL);
-	wire_rsp->more_err_media_record_cnt = cpu_to_le16(2);
+	wire_rsp->media_error_record_count = cpu_to_le16(2);
 
 	/* Records with distinct byte patterns */
-	wire_rsp->records[0].media_err_addr = cpu_to_le64(0xFEDCBA9876543210ULL);
-	wire_rsp->records[0].media_err_len = cpu_to_le32(0xCAFEBABE);
-	wire_rsp->records[1].media_err_addr = cpu_to_le64(0x1122334455667788ULL);
-	wire_rsp->records[1].media_err_len = cpu_to_le32(0xDEADBEEF);
+	wire_rsp->records[0].media_error_address = cpu_to_le64(0xFEDCBA9876543210ULL);
+	wire_rsp->records[0].media_error_length = cpu_to_le32(0xCAFEBABE);
+	wire_rsp->records[1].media_error_address = cpu_to_le64(0x1122334455667788ULL);
+	wire_rsp->records[1].media_error_length = cpu_to_le32(0xDEADBEEF);
 
 	req.get_poison_list_phy_addr = 0x1000;
 	req.get_poison_list_phy_addr_len = 0x10000;
@@ -13745,17 +13745,17 @@ static int test_endian_get_poison_list_response(void)
 	ASSERT_EQ(ret->poison_list_flags, 0x03, "poison_list_flags wrong");
 	ASSERT_TRUE(ret->overflow_timestamp == 0x123456789ABCDEF0ULL,
 		    "overflow_timestamp endianness wrong");
-	ASSERT_EQ(ret->more_err_media_record_cnt, 2, "more_err_media_record_cnt wrong");
+	ASSERT_EQ(ret->media_error_record_count, 2, "media_error_record_count wrong");
 
-	ASSERT_TRUE(ret->records[0].media_err_addr == 0xFEDCBA9876543210ULL,
-		    "record[0].media_err_addr endianness wrong");
-	ASSERT_EQ(ret->records[0].media_err_len, 0xCAFEBABE,
-		  "record[0].media_err_len endianness wrong");
+	ASSERT_TRUE(ret->records[0].media_error_address == 0xFEDCBA9876543210ULL,
+		    "records[0].media_error_address endianness wrong");
+	ASSERT_EQ(ret->records[0].media_error_length, 0xCAFEBABE,
+		  "records[0].media_error_length endianness wrong");
 
-	ASSERT_TRUE(ret->records[1].media_err_addr == 0x1122334455667788ULL,
-		    "record[1].media_err_addr endianness wrong");
-	ASSERT_EQ(ret->records[1].media_err_len, 0xDEADBEEF,
-		  "record[1].media_err_len endianness wrong");
+	ASSERT_TRUE(ret->records[1].media_error_address == 0x1122334455667788ULL,
+		    "records[1].media_error_address endianness wrong");
+	ASSERT_EQ(ret->records[1].media_error_length, 0xDEADBEEF,
+		  "records[1].media_error_length endianness wrong");
 
 	return 0;
 }
@@ -13835,13 +13835,13 @@ static int test_endian_get_scan_media_results(void)
 	wire_rsp->scan_media_restart_physaddr = cpu_to_le64(0x123456789ABCDEF0ULL);
 	wire_rsp->scan_media_restart_physaddr_length = cpu_to_le64(0xFEDCBA9876543210ULL);
 	wire_rsp->scan_media_flags = 0x05;
-	wire_rsp->media_error_count = cpu_to_le16(2);
+	wire_rsp->media_error_record_count = cpu_to_le16(2);
 
 	/* Records with distinct byte patterns */
-	wire_rsp->record[0].media_error_address = cpu_to_le64(0xAABBCCDDEEFF0011ULL);
-	wire_rsp->record[0].media_error_length = cpu_to_le32(0x12345678);
-	wire_rsp->record[1].media_error_address = cpu_to_le64(0x1122334455667788ULL);
-	wire_rsp->record[1].media_error_length = cpu_to_le32(0xABCDEF01);
+	wire_rsp->records[0].media_error_address = cpu_to_le64(0xAABBCCDDEEFF0011ULL);
+	wire_rsp->records[0].media_error_length = cpu_to_le32(0x12345678);
+	wire_rsp->records[1].media_error_address = cpu_to_le64(0x1122334455667788ULL);
+	wire_rsp->records[1].media_error_length = cpu_to_le32(0xABCDEF01);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
@@ -13855,17 +13855,17 @@ static int test_endian_get_scan_media_results(void)
 	ASSERT_TRUE(ret->scan_media_restart_physaddr_length == 0xFEDCBA9876543210ULL,
 		    "scan_media_restart_physaddr_length endianness wrong");
 	ASSERT_EQ(ret->scan_media_flags, 0x05, "scan_media_flags wrong");
-	ASSERT_EQ(ret->media_error_count, 2, "media_error_count wrong");
+	ASSERT_EQ(ret->media_error_record_count, 2, "media_error_record_count wrong");
 
-	ASSERT_TRUE(ret->record[0].media_error_address == 0xAABBCCDDEEFF0011ULL,
-		    "record[0].media_error_address endianness wrong");
-	ASSERT_EQ(ret->record[0].media_error_length, 0x12345678,
-		  "record[0].media_error_length endianness wrong");
+	ASSERT_TRUE(ret->records[0].media_error_address == 0xAABBCCDDEEFF0011ULL,
+		    "records[0].media_error_address endianness wrong");
+	ASSERT_EQ(ret->records[0].media_error_length, 0x12345678,
+		  "records[0].media_error_length endianness wrong");
 
-	ASSERT_TRUE(ret->record[1].media_error_address == 0x1122334455667788ULL,
-		    "record[1].media_error_address endianness wrong");
-	ASSERT_EQ(ret->record[1].media_error_length, 0xABCDEF01,
-		  "record[1].media_error_length endianness wrong");
+	ASSERT_TRUE(ret->records[1].media_error_address == 0x1122334455667788ULL,
+		    "records[1].media_error_address endianness wrong");
+	ASSERT_EQ(ret->records[1].media_error_length, 0xABCDEF01,
+		  "records[1].media_error_length endianness wrong");
 
 	return 0;
 }
@@ -14455,9 +14455,9 @@ static int test_endian_fmapi_get_dc_region_ext_list_response(void)
 }
 
 /*
- * Test fmapi_get_dc_reg_config request encoding (16-bit host_id).
+ * Test fmapi_get_host_dc_region_config request encoding (16-bit host_id).
  */
-static int test_endian_fmapi_get_dc_reg_config_request(void)
+static int test_endian_fmapi_get_host_dc_region_config_request(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
@@ -14473,7 +14473,7 @@ static int test_endian_fmapi_get_dc_reg_config_request(void)
 	/* DCD_MANAGEMENT=0x56, GET_HOST_DC_REGION_CONFIG=0x01 */
 	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
 				NULL, 0);
-	cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, &ret);
+	cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload, &payload_size);
 	teardown();
@@ -14489,10 +14489,10 @@ static int test_endian_fmapi_get_dc_reg_config_request(void)
 }
 
 /*
- * Test fmapi_get_dc_reg_config response (16-bit host_id, 64-bit region fields, 32-bit trailing).
+ * Test fmapi_get_host_dc_region_config response (16-bit host_id, 64-bit region fields, 32-bit trailing).
  * Similar to memdev_get_dc_config but with host_id field.
  */
-static int test_endian_fmapi_get_dc_reg_config_response(void)
+static int test_endian_fmapi_get_host_dc_region_config_response(void)
 {
 	/*
 	 * Variable-length response like memdev_get_dc_config.
@@ -14507,9 +14507,9 @@ static int test_endian_fmapi_get_dc_reg_config_response(void)
 			uint64_t decode_len;
 			uint64_t region_len;
 			uint64_t block_size;
-			uint8_t flags;
+			uint8_t attributes1;
 			uint8_t rsvd[3];
-			uint8_t sanitize_on_release;
+			uint8_t attributes2;
 			uint8_t rsvd2[3];
 		} region_configs[2];
 		uint32_t num_extents_supported;
@@ -14550,7 +14550,7 @@ static int test_endian_fmapi_get_dc_reg_config_response(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
 				&wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -15211,7 +15211,7 @@ static int call_5601(void *ret)
 		.region_cnt = 8,
 	};
 
-	return cxlmi_cmd_fmapi_get_dc_reg_config(test_ep, NULL, &req, ret);
+	return cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, ret);
 }
 
 static int call_4800(void *ret)
@@ -17180,7 +17180,7 @@ int main(void)
 
 	TEST_SUITE("FM-API DCD Management Commands");
 	RUN_TEST(test_cmd_fmapi_get_dcd_info);
-	RUN_TEST(test_cmd_fmapi_get_dc_reg_config);
+	RUN_TEST(test_cmd_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_cmd_fmapi_set_dc_region_config);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_ext_list);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_ext_list_too_many);
@@ -17433,7 +17433,7 @@ int main(void)
 	RUN_TEST(test_payload_fmapi_get_domain_validation_sv);
 	RUN_TEST(test_payload_fmapi_set_domain_validation_sv);
 	RUN_TEST(test_payload_fmapi_get_vcs_domain_validation_sv_state);
-	RUN_TEST(test_payload_fmapi_get_dc_reg_config);
+	RUN_TEST(test_payload_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_payload_fmapi_set_dc_region_config);
 	RUN_TEST(test_payload_fmapi_get_dc_region_ext_list);
 	RUN_TEST(test_payload_fmapi_dc_add_reference);
@@ -17482,7 +17482,7 @@ int main(void)
 	RUN_TEST(test_response_fmapi_get_dcd_info);
 	RUN_TEST(test_response_fmapi_get_multiheaded_info);
 	RUN_TEST(test_response_fmapi_get_head_info);
-	RUN_TEST(test_response_fmapi_get_dc_reg_config);
+	RUN_TEST(test_response_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_response_fmapi_get_dc_region_ext_list);
 	RUN_TEST(test_response_fmapi_dc_list_tags);
 	RUN_TEST(test_response_memdev_media_operations_discovery);
@@ -17530,8 +17530,8 @@ int main(void)
 	RUN_TEST(test_endian_get_event_records);
 	RUN_TEST(test_endian_fmapi_get_dc_region_ext_list_request);
 	RUN_TEST(test_endian_fmapi_get_dc_region_ext_list_response);
-	RUN_TEST(test_endian_fmapi_get_dc_reg_config_request);
-	RUN_TEST(test_endian_fmapi_get_dc_reg_config_response);
+	RUN_TEST(test_endian_fmapi_get_host_dc_region_config_request);
+	RUN_TEST(test_endian_fmapi_get_host_dc_region_config_response);
 	RUN_TEST(test_endian_fmapi_initiate_dc_add_request);
 	RUN_TEST(test_endian_fmapi_initiate_dc_release_request);
 	RUN_TEST(test_endian_get_log_cel);

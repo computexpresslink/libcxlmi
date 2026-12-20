@@ -295,8 +295,8 @@ static void test_get_poison_list(struct cxlmi_endpoint *ep)
 	if (verbose) {
 		printf("           poison_list_flags: 0x%02x\n",
 		       rsp->poison_list_flags);
-		printf("           more_err_media_record_cnt: %u\n",
-		       rsp->more_err_media_record_cnt);
+		printf("           media_error_record_count: %u\n",
+		       rsp->media_error_record_count);
 	}
 	free(rsp);
 }
@@ -746,7 +746,7 @@ static void test_get_scan_media_results(struct cxlmi_endpoint *ep)
 	int rc;
 
 	rsp = calloc(1, sizeof(*rsp) +
-		     CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp->record[0]));
+		     CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp->records[0]));
 	if (!rsp) {
 		TEST_FAIL("get_scan_media_results", "allocation failed");
 		return;
@@ -768,8 +768,8 @@ static void test_get_scan_media_results(struct cxlmi_endpoint *ep)
 	if (verbose) {
 		printf("           scan_media_flags: 0x%02x\n",
 		       rsp->scan_media_flags);
-		printf("           media_error_count: %u\n",
-		       rsp->media_error_count);
+		printf("           media_error_record_count: %u\n",
+		       rsp->media_error_record_count);
 	}
 	free(rsp);
 }

@@ -804,7 +804,7 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
 
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
-			  struct cxlmi_cmd_get_fw_info_rsp *out);
+			  struct cxlmi_cmd_get_fw_info_rsp *ret);
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_transfer_fw_req *in, size_t data_sz);
@@ -1260,7 +1260,7 @@ int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
-int cxlmi_cmd_fmapi_get_dc_reg_config(struct cxlmi_endpoint *ep,
+int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret);
@@ -1279,10 +1279,10 @@ int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_initiate_dc_release_req *in);
 int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_dc_add_ref_req *in);
+			struct cxlmi_cmd_fmapi_dc_add_reference_req *in);
 int cxlmi_cmd_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_dc_remove_ref_req *in);
+			struct cxlmi_cmd_fmapi_dc_remove_reference_req *in);
 int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_dc_list_tags_req *in,

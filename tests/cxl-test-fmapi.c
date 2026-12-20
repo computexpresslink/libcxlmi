@@ -923,7 +923,7 @@ static void test_get_dcd_info(struct cxlmi_endpoint *ep)
 	}
 }
 
-static void test_get_dc_reg_config(struct cxlmi_endpoint *ep)
+static void test_get_host_dc_region_config(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp rsp = {0};
@@ -933,17 +933,17 @@ static void test_get_dc_reg_config(struct cxlmi_endpoint *ep)
 	req.region_cnt = 8;
 	req.start_region_id = 0;
 
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(ep, get_tunnel_info(), &req, &rsp);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(ep, get_tunnel_info(), &req, &rsp);
 	if (is_unsupported(rc)) {
-		TEST_SKIP("get_dc_reg_config", "not supported");
+		TEST_SKIP("get_host_dc_region_config", "not supported");
 		return;
 	}
 	if (rc) {
-		TEST_FAIL("get_dc_reg_config", rc_str(rc));
+		TEST_FAIL("get_host_dc_region_config", rc_str(rc));
 		return;
 	}
 
-	TEST_PASS("get_dc_reg_config");
+	TEST_PASS("get_host_dc_region_config");
 	if (verbose) {
 		printf("           host_id: %u\n", rsp.host_id);
 		printf("           num_regions: %u\n", rsp.num_regions);
@@ -957,7 +957,7 @@ static void test_set_dc_region_config(struct cxlmi_endpoint *ep)
 	int rc;
 
 	req.region_id = 0;
-	req.block_sz = 0; /* Use default block size */
+	req.block_size = 0; /* Use default block size */
 	req.sanitize_on_release = 0;
 
 	rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, get_tunnel_info(), &req);
@@ -1077,7 +1077,7 @@ static void test_initiate_dc_release(struct cxlmi_endpoint *ep)
 
 static void test_dc_add_reference(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_dc_add_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_add_reference_req req = {0};
 	int rc;
 
 	/* tag[0x10] is the only field - zeroed by default */
@@ -1098,7 +1098,7 @@ static void test_dc_add_reference(struct cxlmi_endpoint *ep)
 
 static void test_dc_remove_reference(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_dc_remove_ref_req req = {0};
+	struct cxlmi_cmd_fmapi_dc_remove_reference_req req = {0};
 	int rc;
 
 	/* tag[0x10] is the only field - zeroed by default */
@@ -2099,7 +2099,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 
 	/* Dynamic Capacity Commands */
 	test_get_dcd_info(ep);
-	test_get_dc_reg_config(ep);
+	test_get_host_dc_region_config(ep);
 	test_set_dc_region_config(ep);
 	test_get_dc_region_ext_list(ep);
 	test_initiate_dc_add(ep);

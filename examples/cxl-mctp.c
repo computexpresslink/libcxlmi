@@ -90,9 +90,9 @@ static int get_physical_port_state(struct cxlmi_endpoint *ep)
 	for (int k = 0; k < rsp_pps->num_ports; k++) {
 		printf("\tPort_id: %d\n", rsp_pps->ports[k].port_id);
 		printf("\tPort_config_state: %d\n", rsp_pps->ports[k].config_state);
-		printf("\tConnected_device_mode: %d\n", rsp_pps->ports[k].conn_dev_cxl_ver);
+		printf("\tConnected_device_mode: %d\n", rsp_pps->ports[k].conn_dev_mode);
 		printf("\tConnected_device_type: %d\n", rsp_pps->ports[k].conn_dev_type);
-		printf("\tPort_cxl_version_bitmask: %d\n", rsp_pps->ports[k].port_cxl_ver_bitmask);
+		printf("\tSupported_cxl_modes: %d\n", rsp_pps->ports[k].supported_cxl_modes);
 		printf("\tMax_link_width: %d\n", rsp_pps->ports[k].max_link_width);
 		printf("\tNegotiated_link_width: %d\n", rsp_pps->ports[k].negotiated_link_width);
 		printf("\tSupported_link_speeds_vector: %d\n", rsp_pps->ports[k].supported_link_speeds_vector);
@@ -529,11 +529,11 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 			printf("Get poison list overflow timestamp - %" PRIu64 "\n",
 			       plist->overflow_timestamp);
 			printf("Get poison list more media err count - %d\n",
-			       plist->more_err_media_record_cnt);
+			       plist->media_error_record_count);
 			printf("Get poison list media err records err address - %" PRIu64 "\n",
-			       plist->records[0].media_err_addr);
+			       plist->records[0].media_error_address);
 			printf("Get poison list media err records err length - %d\n",
-			       plist->records[0].media_err_len);
+			       plist->records[0].media_error_length);
 		}
 
 		rc[i] = cxlmi_cmd_memdev_clear_poison(ep, NULL, &clear_poison[i]);
@@ -596,7 +596,7 @@ static int test_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep)
 		return -1;
 	}
 
-	rc = cxlmi_cmd_fmapi_get_dc_reg_config(ep, NULL, &dc_region_config_req, dc_region_config_rsp);
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(ep, NULL, &dc_region_config_req, dc_region_config_rsp);
 	if (rc) {
 		rc = -1;
 		goto free_out;
@@ -614,7 +614,8 @@ static int test_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep)
 		printf("\t\t\tBlk_sz: %" PRIu64 "\n", dc_region_config_rsp->region_configs[i].block_size);
 		printf("\t\t\tLen: %" PRIu64 "\n", dc_region_config_rsp->region_configs[i].region_len);
 		printf("\t\t\tDecode_len: %" PRIu64 "\n", dc_region_config_rsp->region_configs[i].decode_len);
-		printf("\t\t\tFlags: %hhu\n", dc_region_config_rsp->region_configs[i].flags);
+		printf("\t\t\tAttributes1: %hhu\n", dc_region_config_rsp->region_configs[i].attributes1);
+		printf("\t\t\tAttributes2: %hhu\n", dc_region_config_rsp->region_configs[i].attributes2);
 	}
 
 free_out:
@@ -626,7 +627,7 @@ static int test_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {
 		.region_id = 0,
-		.block_sz = 128 * MiB,
+		.block_size = 128 * MiB,
 		.sanitize_on_release = 0,
 	};
 
@@ -926,7 +927,7 @@ cleanup:
 
 static int test_fmapi_dc_add_reference(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_dc_add_ref_req req = {
+	struct cxlmi_cmd_fmapi_dc_add_reference_req req = {
 		.tag = {0}
 	};
 
@@ -942,7 +943,7 @@ static int test_fmapi_dc_add_reference(struct cxlmi_endpoint *ep)
 
 static int test_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_dc_remove_ref_req req = {
+	struct cxlmi_cmd_fmapi_dc_remove_reference_req req = {
 		.tag = {0}
 	};
 

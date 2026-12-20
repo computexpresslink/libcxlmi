@@ -1705,19 +1705,19 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 	ret->poison_list_flags = rsp_pl->poison_list_flags;
 	ret->overflow_timestamp =
 		le64_to_cpu(rsp_pl->overflow_timestamp);
-	ret->more_err_media_record_cnt = le16_to_cpu(rsp_pl->more_err_media_record_cnt);
+	ret->media_error_record_count = le16_to_cpu(rsp_pl->media_error_record_count);
 	if (!cci_list_fits(ep, "media error records",
-			   ret->more_err_media_record_cnt,
+			   ret->media_error_record_count,
 			   CXLMI_MAX_POISON_RECORDS)) {
-		ret->more_err_media_record_cnt = 0;
+		ret->media_error_record_count = 0;
 		return -1;
 	}
 
-	for (i = 0; i < ret->more_err_media_record_cnt; i++) {
-		ret->records[i].media_err_addr =
-			le64_to_cpu(rsp_pl->records[i].media_err_addr);
-		ret->records[i].media_err_len =
-			le32_to_cpu(rsp_pl->records[i].media_err_len);
+	for (i = 0; i < ret->media_error_record_count; i++) {
+		ret->records[i].media_error_address =
+			le64_to_cpu(rsp_pl->records[i].media_error_address);
+		ret->records[i].media_error_length =
+			le32_to_cpu(rsp_pl->records[i].media_error_length);
 	}
 
 	return rc;
@@ -1855,12 +1855,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	int i, rc;
 	ssize_t rsp_sz;
 
-	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->record[0]) != 0x10);
+	CXLMI_BUILD_BUG_ON(sizeof(rsp_pl->records[0]) != 0x10);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
 
 	arm_cci_request(ep, &req, 0, MEDIA_AND_POISON, GET_SCAN_MEDIA_RESULTS);
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
-		 (CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp_pl->record[0]));
+		 (CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp_pl->records[0]));
 
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -1880,17 +1880,17 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	ret->scan_media_restart_physaddr_length =
 		le64_to_cpu(rsp_pl->scan_media_restart_physaddr_length);
 	ret->scan_media_flags = rsp_pl->scan_media_flags;
-	ret->media_error_count = le16_to_cpu(rsp_pl->media_error_count);
-	if (!cci_list_fits(ep, "media error records", ret->media_error_count,
+	ret->media_error_record_count = le16_to_cpu(rsp_pl->media_error_record_count);
+	if (!cci_list_fits(ep, "media error records", ret->media_error_record_count,
 			   CXLMI_MAX_SCAN_MEDIA_RECORDS)) {
-		ret->media_error_count = 0;
+		ret->media_error_record_count = 0;
 		return -1;
 	}
-	for (i = 0; i < ret->media_error_count; i++) {
-		ret->record[i].media_error_address =
-			le64_to_cpu(rsp_pl->record[i].media_error_address);
-		ret->record[i].media_error_length =
-			le32_to_cpu(rsp_pl->record[i].media_error_length);
+	for (i = 0; i < ret->media_error_record_count; i++) {
+		ret->records[i].media_error_address =
+			le64_to_cpu(rsp_pl->records[i].media_error_address);
+		ret->records[i].media_error_length =
+			le32_to_cpu(rsp_pl->records[i].media_error_length);
 	}
 
 	return rc;
@@ -2629,10 +2629,10 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 	for (i = 0; i < rsp_pl->num_ports; i++) {
 		ret->ports[i].port_id = rsp_pl->ports[i].port_id;
 		ret->ports[i].config_state = rsp_pl->ports[i].config_state;
-		ret->ports[i].conn_dev_cxl_ver = rsp_pl->ports[i].conn_dev_cxl_ver;
+		ret->ports[i].conn_dev_mode = rsp_pl->ports[i].conn_dev_mode;
 		ret->ports[i].conn_dev_type = rsp_pl->ports[i].conn_dev_type;
-		ret->ports[i].port_cxl_ver_bitmask =
-			rsp_pl->ports[i].port_cxl_ver_bitmask;
+		ret->ports[i].supported_cxl_modes =
+			rsp_pl->ports[i].supported_cxl_modes;
 		ret->ports[i].max_link_width = rsp_pl->ports[i].max_link_width;
 		ret->ports[i].negotiated_link_width =
 			rsp_pl->ports[i].negotiated_link_width;
@@ -3852,7 +3852,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
-CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_reg_config(struct cxlmi_endpoint *ep,
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
 				    struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
 				    struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret)
@@ -3907,8 +3907,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_reg_config(struct cxlmi_endpoint *ep,
 			le64_to_cpu(rsp_pl->region_configs[i].decode_len) * CXL_CAPACITY_MULTIPLIER;
 		ret->region_configs[i].region_len = le64_to_cpu(rsp_pl->region_configs[i].region_len);
 		ret->region_configs[i].block_size = le64_to_cpu(rsp_pl->region_configs[i].block_size);
-		ret->region_configs[i].flags = rsp_pl->region_configs[i].flags;
-		ret->region_configs[i].sanitize_on_release = rsp_pl->region_configs[i].sanitize_on_release;
+		ret->region_configs[i].attributes1 = rsp_pl->region_configs[i].attributes1;
+		ret->region_configs[i].attributes2 = rsp_pl->region_configs[i].attributes2;
 	}
 	p = (void *)&rsp_pl->region_configs[i];
 	ret->num_extents_supported = le32_to_cpu(*(uint32_t *)p);
@@ -3943,7 +3943,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_fmapi_set_dc_region_config_req *)req->payload;
 	req_pl->region_id = in->region_id;
-	req_pl->block_sz = cpu_to_le64(in->block_sz);
+	req_pl->block_size = cpu_to_le64(in->block_size);
 	req_pl->sanitize_on_release = in->sanitize_on_release;
 
 	/*
@@ -4138,9 +4138,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
-				struct cxlmi_cmd_fmapi_dc_add_ref_req *in)
+				struct cxlmi_cmd_fmapi_dc_add_reference_req *in)
 {
-	struct cxlmi_cmd_fmapi_dc_add_ref_req *req_pl;
+	struct cxlmi_cmd_fmapi_dc_add_reference_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz;
@@ -4153,7 +4153,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 		return -1;
 
 	arm_cci_request(ep, req, sizeof(*req_pl), DCD_MANAGEMENT, DC_ADD_REFERENCE);
-	req_pl = (struct cxlmi_cmd_fmapi_dc_add_ref_req *)req->payload;
+	req_pl = (struct cxlmi_cmd_fmapi_dc_add_reference_req *)req->payload;
 	memcpy(req_pl->tag, in->tag, 0x10);
 
 	rsp_sz = sizeof(*rsp);
@@ -4166,9 +4166,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
-				struct cxlmi_cmd_fmapi_dc_remove_ref_req *in)
+				struct cxlmi_cmd_fmapi_dc_remove_reference_req *in)
 {
-	struct cxlmi_cmd_fmapi_dc_remove_ref_req *req_pl;
+	struct cxlmi_cmd_fmapi_dc_remove_reference_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz;
@@ -4181,7 +4181,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep,
 		return -1;
 
 	arm_cci_request(ep, req, sizeof(*req_pl), DCD_MANAGEMENT, DC_REMOVE_REFERENCE);
-	req_pl = (struct cxlmi_cmd_fmapi_dc_remove_ref_req *)req->payload;
+	req_pl = (struct cxlmi_cmd_fmapi_dc_remove_reference_req *)req->payload;
 	memcpy(req_pl->tag, in->tag, 0x10);
 
 	rsp_sz = sizeof(*rsp);

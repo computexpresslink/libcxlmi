@@ -119,10 +119,10 @@ Return payload:
 struct cxlmi_cmd_fmapi_port_state_info_block {
 	uint8_t port_id;
 	uint8_t config_state;
-	uint8_t conn_dev_cxl_ver;
+	uint8_t conn_dev_mode;
 	uint8_t rsv1;
 	uint8_t conn_dev_type;
-	uint8_t port_cxl_ver_bitmask;
+	uint8_t supported_cxl_modes;
 	uint8_t max_link_width;
 	uint8_t negotiated_link_width;
 	uint8_t supported_link_speeds_vector;
@@ -852,11 +852,11 @@ Return payload:
    ```C
 struct cxlmi_cmd_fmapi_get_head_info_blkfmt {
 	uint8_t port_num;
-	uint8_t field_1; /* max link width */
-	uint8_t field_2; /* negotiated link width */
-	uint8_t field_3; /* supported link speed vector */
-	uint8_t field_4; /* max link speed */
-	uint8_t field_5; /* current link speed */
+	uint8_t max_link_width;
+	uint8_t negotiated_link_width;
+	uint8_t supported_link_speeds_vector;
+	uint8_t max_link_speed;
+	uint8_t current_link_speed;
 	uint8_t ltssm_state;
 	uint8_t first_negotiated_lane_num;
 	uint8_t link_state_flags;
@@ -939,9 +939,9 @@ struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp {
 		uint64_t decode_len;
 		uint64_t region_len;
 		uint64_t block_size;
-		uint8_t flags;
+		uint8_t attributes1;
 		uint8_t rsvd[3];
-		uint8_t sanitize_on_release;
+		uint8_t attributes2;
 		uint8_t rsvd2[3];
 	} region_configs[8];
 	uint32_t num_extents_supported;
@@ -954,7 +954,7 @@ struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp {
 Command name:
 
    ```C
-int cxlmi_cmd_fmapi_get_dc_reg_config(struct cxlmi_endpoint *ep,
+int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret);
@@ -966,7 +966,7 @@ Input Payload:
 struct cxlmi_cmd_fmapi_set_dc_region_config_req {
 	uint8_t region_id;
 	uint8_t rsvd[3];
-	uint64_t block_sz;
+	uint64_t block_size;
 	uint8_t sanitize_on_release;
 	uint8_t rsvd2[3];
 };
@@ -1078,7 +1078,7 @@ int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 ## DC Add Reference (5606h)
 Input Payload:
 ```C
-struct cxlmi_cmd_fmapi_dc_add_ref_req {
+struct cxlmi_cmd_fmapi_dc_add_reference_req {
 	uint8_t tag[0x10];
 };
 ```
@@ -1088,13 +1088,13 @@ Command name:
    ```C
 int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_dc_add_ref_req *in);
+			struct cxlmi_cmd_fmapi_dc_add_reference_req *in);
    ```
 
 ## DC Remove Reference (5607h)
 Input Payload:
 ```C
-struct cxlmi_cmd_fmapi_dc_remove_ref_req {
+struct cxlmi_cmd_fmapi_dc_remove_reference_req {
 	uint8_t tag[0x10];
 };
 ```
@@ -1104,7 +1104,7 @@ Command name:
    ```C
 int cxlmi_cmd_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_dc_remove_ref_req *in);
+			struct cxlmi_cmd_fmapi_dc_remove_reference_req *in);
    ```
 
 

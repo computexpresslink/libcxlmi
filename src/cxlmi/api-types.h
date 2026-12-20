@@ -443,25 +443,33 @@ struct cxlmi_cmd_memdev_set_shutdown_state_req {
 	uint8_t state;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.1: Get poison List (Opcode 4300h) */
+/*
+ * CXL r4.0 Section 8.2.10.9.4.1: Get Poison List (Opcode 4300h),
+ * Table 8-320: Get Poison List Input Payload
+ */
 struct cxlmi_cmd_memdev_get_poison_list_req {
 	uint64_t get_poison_list_phy_addr;
 	uint64_t get_poison_list_phy_addr_len;
 } __attribute__((packed));
 
-struct cxlmi_memdev_media_err_record {
-	uint64_t media_err_addr;
-	uint32_t media_err_len;
-	uint8_t rsvd1[4];
+/*
+ * CXL r4.0 Section 8.2.10.9.4.1, Table 8-322: Media Error Record, of
+ * Get Poison List (4300h) and Get Scan Media Results (4305h)
+ */
+struct cxlmi_media_error_record {
+	uint64_t media_error_address;
+	uint32_t media_error_length;
+	uint8_t rsvd[4];
 } __attribute__((packed));
 
+/* CXL r4.0 Table 8-321: Get Poison List Output Payload */
 struct cxlmi_cmd_memdev_get_poison_list_rsp {
 	uint8_t poison_list_flags;
 	uint8_t rsv1;
 	uint64_t overflow_timestamp;
-	uint16_t more_err_media_record_cnt;
+	uint16_t media_error_record_count;
 	uint8_t rsv2[0x14];
-	struct cxlmi_memdev_media_err_record records[];
+	struct cxlmi_media_error_record records[];
 } __attribute__((packed));
 
 /* CXL r3.1 Section 8.2.9.9.4.2: Inject Poison (Opcode 4301h) */
@@ -492,22 +500,18 @@ struct cxlmi_cmd_memdev_scan_media_req {
 	uint8_t scan_media_flags;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.4.1 Media Error Record  Table 8-140 */
-struct cxlmi_media_error_record {
-	uint64_t media_error_address;
-	uint32_t media_error_length;
-	uint8_t rsvd[4];
-} __attribute__((packed));
-
-/* CXL r3.1 Section 8.2.9.9.4.6 Get Scan Media Results (Opcode 4305h) */
+/*
+ * CXL r4.0 Section 8.2.10.9.4.6: Get Scan Media Results (Opcode 4305h),
+ * Table 8-328
+ */
 struct cxlmi_cmd_memdev_get_scan_media_results_rsp {
 	uint64_t scan_media_restart_physaddr;
 	uint64_t scan_media_restart_physaddr_length;
 	uint8_t scan_media_flags;
 	uint8_t rsvd1;
-	uint16_t media_error_count;
+	uint16_t media_error_record_count;
 	uint8_t rsvd2[12];
-	struct cxlmi_media_error_record record[];
+	struct cxlmi_media_error_record records[];
 } __attribute__((packed));
 
 /* CXL r3.2 Section 8.2.10.9.5.3 Media Operations (Opcode 4402h) */
@@ -698,19 +702,20 @@ struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t num_hdm_decoder_per_usp;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.2: Get Physical Port State (Opcode 5101h) */
+/* CXL r4.0 Section 7.6.7.1.2: Get Physical Port State (Opcode 5101h) */
 struct cxlmi_cmd_fmapi_get_phys_port_state_req {
 	uint8_t num_ports; /* TODO: check may get too large for MCTP message size */
 	uint8_t ports[];
 } __attribute__((packed));
 
+/* CXL r4.0 Table 7-21: Get Physical Port State Port Information Block Format */
 struct cxlmi_cmd_fmapi_port_state_info_block {
 	uint8_t port_id;
 	uint8_t config_state;
-	uint8_t conn_dev_cxl_ver;
+	uint8_t conn_dev_mode;
 	uint8_t rsv1;
 	uint8_t conn_dev_type;
-	uint8_t port_cxl_ver_bitmask;
+	uint8_t supported_cxl_modes;
 	uint8_t max_link_width;
 	uint8_t negotiated_link_width;
 	uint8_t supported_link_speeds_vector;
@@ -1016,19 +1021,20 @@ struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp {
 	uint8_t ld_map[];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.5.2: Get Head Info (Opcode 5501h) */
+/* CXL r4.0 Section 7.6.7.5.2: Get Head Info (Opcode 5501h) */
 struct cxlmi_cmd_fmapi_get_head_info_req {
 	uint8_t start_head;
 	uint8_t num_heads;
 } __attribute__((packed));
 
+/* CXL r4.0 Table 7-64: Get Head Info Head Information Block Format */
 struct cxlmi_cmd_fmapi_get_head_info_blkfmt {
 	uint8_t port_num;
-	uint8_t field_1; /* max link width */
-	uint8_t field_2; /* negotiated link width */
-	uint8_t field_3; /* supported link speed vector */
-	uint8_t field_4; /* max link speed */
-	uint8_t field_5; /* current link speed */
+	uint8_t max_link_width;
+	uint8_t negotiated_link_width;
+	uint8_t supported_link_speeds_vector;
+	uint8_t max_link_speed;
+	uint8_t current_link_speed;
 	uint8_t ltssm_state;
 	uint8_t first_negotiated_lane_num;
 	uint8_t link_state_flags;
@@ -1063,7 +1069,10 @@ struct cxlmi_cmd_fmapi_get_dcd_info_rsp {
 	uint64_t region_7_supported_blk_sz_mask;
 } __attribute__((packed));
 
-/* CXL r3.2 7.6.7.6.2 Get Host DC Region Configuration (Opcode 5601h) */
+/*
+ * CXL r4.0 Section 7.6.7.6.2 Get Host DC Region Configuration (Opcode 5601h),
+ * Tables 7-66 and 7-67
+ */
 /* Note: The region configs structure array is fixed to hold 8 regions */
 struct cxlmi_cmd_fmapi_get_host_dc_region_config_req {
 	uint16_t host_id;
@@ -1080,22 +1089,22 @@ struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp {
 		uint64_t decode_len;
 		uint64_t region_len;
 		uint64_t block_size;
-		uint8_t flags;
+		uint8_t attributes1;
 		uint8_t rsvd[3];
-		uint8_t sanitize_on_release;
+		uint8_t attributes2;
 		uint8_t rsvd2[3];
-	} __attribute__((packed)) region_configs[8];
+	} __attribute__((packed)) region_configs[8]; /* CXL r4.0 Table 7-68 */
 	uint32_t num_extents_supported;
 	uint32_t num_extents_available;
 	uint32_t num_tags_supported;
 	uint32_t num_tags_available;
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.3 Set DC Region Configuration (Opcode 5602h) */
+/* CXL r4.0 Section 7.6.7.6.3 Set DC Region Configuration (Opcode 5602h), Table 7-69 */
 struct cxlmi_cmd_fmapi_set_dc_region_config_req {
 	uint8_t region_id;
 	uint8_t rsvd[3];
-	uint64_t block_sz;
+	uint64_t block_size;
 	uint8_t sanitize_on_release;
 	uint8_t rsvd2[3];
 }__attribute__((packed));
@@ -1159,13 +1168,13 @@ struct cxlmi_cmd_fmapi_initiate_dc_release_req {
        } __attribute__((packed)) extents[];
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.7 Dynamic Capacity Add Reference (Opcode 5606h) */
-struct cxlmi_cmd_fmapi_dc_add_ref_req {
+/* CXL r4.0 Section 7.6.7.6.7 Dynamic Capacity Add Reference (Opcode 5606h), Table 7-74 */
+struct cxlmi_cmd_fmapi_dc_add_reference_req {
 	uint8_t tag[0x10];
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.8 Dynamic Capacity Remove Reference (Opcode 5607h) */
-struct cxlmi_cmd_fmapi_dc_remove_ref_req {
+/* CXL r4.0 Section 7.6.7.6.8 Dynamic Capacity Remove Reference (Opcode 5607h), Table 7-75 */
+struct cxlmi_cmd_fmapi_dc_remove_reference_req {
 	uint8_t tag[0x10];
 }__attribute__((packed));
 

@@ -197,7 +197,7 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 	sleep(rsp.estimated_scan_media_time);
 
 	results = calloc(1, sizeof(*results) +
-			 CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(results->record[0]));
+			 CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(results->records[0]));
 	if (!results)
 		return -1;
 
@@ -214,7 +214,7 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 	       results->scan_media_restart_physaddr,
 	       results->scan_media_restart_physaddr_length,
 	       results->scan_media_flags,
-	       results->media_error_count);
+	       results->media_error_record_count);
 
 	free(results);
 	return 0;
@@ -468,11 +468,11 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 			printf("Get poison list overflow timestamp - %" PRIu64 "\n",
 					plist->overflow_timestamp);
 			printf("Get poison list more media err count - %d\n",
-					plist->more_err_media_record_cnt);
+					plist->media_error_record_count);
 			printf("Get poison list media err records err address - %" PRIu64 "\n",
-					plist->records[0].media_err_addr);
+					plist->records[0].media_error_address);
 			printf("Get poison list media err records err length - %d\n",
-					plist->records[0].media_err_len);
+					plist->records[0].media_error_length);
 		}
 
 		rc[i] = cxlmi_cmd_memdev_clear_poison(ep, NULL, &clear_poison[i]);

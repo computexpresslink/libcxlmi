@@ -712,14 +712,14 @@ static void test_commands(bool is_switch)
 		poison = calloc(1, sizeof(*poison) + CXLMI_MAX_POISON_RECORDS *
 				sizeof(poison->records[0]));
 		scan = calloc(1, sizeof(*scan) + CXLMI_MAX_SCAN_MEDIA_RECORDS *
-			      sizeof(scan->record[0]));
+			      sizeof(scan->records[0]));
 		if (!poison || !scan)
 			die("out of memory");
 		rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &poison_req, poison);
-		CHECK(rc == 0 && poison->more_err_media_record_cnt == 1 &&
-		      poison->records[0].media_err_addr == 0x40,
+		CHECK(rc == 0 && poison->media_error_record_count == 1 &&
+		      poison->records[0].media_error_address == 0x40,
 		      "get poison list: %d, %u records", rc,
-		      poison->more_err_media_record_cnt);
+		      poison->media_error_record_count);
 		/* no results before a Scan Media */
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
 		CHECK(rc == CXLMI_RET_UNSUPPORTED,
@@ -727,10 +727,10 @@ static void test_commands(bool is_switch)
 		rc = cxlmi_cmd_memdev_scan_media(ep, NULL, &scan_req);
 		CHECK(rc == 0, "scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
-		CHECK(rc == 0 && scan->media_error_count == 1 &&
-		      scan->record[0].media_error_address == 0x80,
+		CHECK(rc == 0 && scan->media_error_record_count == 1 &&
+		      scan->records[0].media_error_address == 0x80,
 		      "get scan media results: %d, %u records", rc,
-		      scan->media_error_count);
+		      scan->media_error_record_count);
 		free(poison);
 		free(scan);
 	}

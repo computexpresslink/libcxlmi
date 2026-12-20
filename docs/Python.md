@@ -753,7 +753,7 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_fmapi_get_multiheaded_info()` - Get multi-headed info
 - `cxlmi_cmd_fmapi_get_head_info()` - Get head info
 - `cxlmi_cmd_fmapi_get_dcd_info()` - Get DCD info
-- `cxlmi_cmd_fmapi_get_dc_reg_config()` - Get DC region config
+- `cxlmi_cmd_fmapi_get_host_dc_region_config()` - Get DC region config
 - `cxlmi_cmd_fmapi_set_dc_region_config()` - Set DC region config
 - `cxlmi_cmd_fmapi_get_dc_region_ext_list()` - Get DC region extent list
 - `cxlmi_cmd_fmapi_initiate_dc_add()` - Initiate DC add

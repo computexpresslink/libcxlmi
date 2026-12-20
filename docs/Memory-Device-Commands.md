@@ -300,19 +300,19 @@ struct cxlmi_cmd_memdev_get_poison_list_req {
 Return payload:
 
    ```C
-struct cxlmi_memdev_media_err_record {
-	uint64_t media_err_addr;
-	uint32_t media_err_len;
-	uint8_t rsvd1[4];
+struct cxlmi_media_error_record {
+	uint64_t media_error_address;
+	uint32_t media_error_length;
+	uint8_t rsvd[4];
 };
 
 struct cxlmi_cmd_memdev_get_poison_list_rsp {
 	uint8_t poison_list_flags;
 	uint8_t rsv1;
 	uint64_t overflow_timestamp;
-	uint16_t more_err_media_record_cnt;
+	uint16_t media_error_record_count;
 	uint8_t rsv2[0x14];
-	struct cxlmi_memdev_media_err_record records[];
+	struct cxlmi_media_error_record records[];
 };
    ```
 
@@ -426,9 +426,9 @@ struct cxlmi_cmd_memdev_get_scan_media_results_rsp {
 	uint64_t scan_media_restart_physaddr_length;
 	uint8_t scan_media_flags;
 	uint8_t rsvd1;
-	uint16_t media_error_count;
+	uint16_t media_error_record_count;
 	uint8_t rsvd2[12];
-	struct cxlmi_media_error_record record[];
+	struct cxlmi_media_error_record records[];
 };
    ```
 

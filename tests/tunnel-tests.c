@@ -591,7 +591,7 @@ static void test_ld_allocations_length(struct env *e)
 static void test_set_dc_region_config_length(struct env *e)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {
-		.region_id = 1, .block_sz = 0x10000000,
+		.region_id = 1, .block_size = 0x10000000,
 	};
 	struct cxlmi_tunnel_info ti, *tip;
 	struct cxlmi_endpoint *ep;
