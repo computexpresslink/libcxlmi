@@ -9555,29 +9555,36 @@ static int test_payload_media_operations_sanitize_wrapping_count(void)
  */
 static int test_payload_send_ld_cxlio_mem_request_layout(void)
 {
-	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
-	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4] = {0};
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 8] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 8] = {0};
 	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
 	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
-	uint8_t reply[8] = {0};
+	uint8_t reply[12] = {0};
 	uint8_t payload[64];
 	size_t payload_size = sizeof(payload);
-	uint8_t want[0x14] = {
-		0x11, 0x00, 0xf0, 0x00,		/* port, byte enables, read */
+	uint8_t want[0x18] = {
+		0x11,				/* Port ID */
+		0x00, 0xf0, 0x03,		/* First, Last DW BE, read */
 		0x33, 0x22,			/* LD ID */
-		0x04, 0x00,			/* Transaction Length */
+		0x08, 0x00,			/* Transaction Length */
 		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
 		0xa1, 0xa2, 0xa3, 0xa4,		/* Transaction Data */
+		0xa5, 0xa6, 0xa7, 0xa8,
 	};
 	int rc;
 
 	req->port_id = 0x11;
-	req->field_1[1] = 0xf0;
+	/* two Dwords: all of the first, the low two bytes of the last */
+	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
+			       CXLMI_CXLIO_FIRST_DW_BE_MASK |
+			       0x3 << CXLMI_CXLIO_LAST_DW_BE_SHIFT);
+	ASSERT_EQ(CXLMI_CXLIO_FIELDS_GET(req->transaction_fields) &
+		  CXLMI_CXLIO_LAST_DW_BE_MASK, 0x030000, "Last Dword Byte Enable");
 	req->ld_id = 0x2233;
-	req->transaction_len = 4;
+	req->transaction_len = 8;
 	req->transaction_addr = 0x0102030405060708ULL;
-	memcpy(req->transaction_data, "\xa1\xa2\xa3\xa4", 4);
-	write_le16(reply, 4);
+	memcpy(req->transaction_data, "\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8", 8);
+	write_le16(reply, 8);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
@@ -9668,7 +9675,8 @@ static int test_payload_send_ld_cxlio_mem_request_write(void)
 	int rc, i;
 
 	memset(canary, 0x5a, 4 + 16);
-	req->field_1[sizeof(req->field_1) - 1] = 0x80;	/* Bit[23]: write */
+	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
+			       CXLMI_CXLIO_TRANSACTION_WRITE);
 	req->transaction_len = 4;
 	write_le16(reply, 4);
 	memset(&reply[4], 0xee, 4);
@@ -12180,6 +12188,255 @@ static int test_response_fmapi_get_phys_port_state(void)
 	ASSERT_EQ(ret->ports[0].current_link_speed, 5, "ports[0].current_link_speed mismatch");
 	ASSERT_EQ(ret->ports[1].port_id, 2, "ports[1].port_id mismatch");
 
+	return 0;
+}
+
+/*
+ * The packed fields of Get Physical Port State's Port Information Block
+ * (CXL r4.0 Table 7-21) come back as they are sent, reserved bits and
+ * all, and the CXLMI_ masks take them apart.
+ */
+static int test_response_fmapi_port_state_packed_fields(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) + 2];
+	uint8_t rsp_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
+			2 * sizeof(struct cxlmi_cmd_fmapi_port_state_info_block)] = {0};
+	uint8_t ret_buf[sizeof(rsp_buf)] = {0};
+	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_port_state_info_block *port;
+	uint8_t *blk = rsp_buf + sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp);
+	uint8_t *blk2 = blk + sizeof(struct cxlmi_cmd_fmapi_port_state_info_block);
+	int rc;
+
+	rsp_buf[0] = 2;		/* Number of Ports */
+	blk[0x0] = 7;		/* Port ID */
+	blk[0x1] = 0xd4;	/* USP, GAE Support, Bits[7:6] Reserved set */
+	blk[0x2] = 0xf3;	/* Standard 256B Flit mode, Bits[7:4] Reserved set */
+	blk[0x5] = 0xff;	/* every mode, Bits[7:5] Reserved set */
+	blk[0x6] = 0xc8;	/* Maximum Link Width x8 */
+	blk[0x7] = 0xc4;	/* Negotiated Link Width x4 */
+	blk[0x8] = 0xdf;	/* Supported Link Speeds Vector */
+	blk[0x9] = 0xc5;	/* Max Link Speed */
+	blk[0xa] = 0xc3;	/* Current Link Speed */
+
+	blk2[0x0] = 9;		/* Port ID */
+	blk2[0x1] = 0xef;	/* Fh Invalid Port_ID, no GAE, Bits[7:5] set */
+	blk2[0x2] = 0xfd;	/* Dh, a reserved encoding, Bits[7:4] set */
+	blk2[0x6] = 0xe0;	/* Bits[5:0] 20h, Bits[7:6] Reserved set */
+
+	req->num_ports = 2;
+	req->ports[0] = 7;
+	req->ports[1] = 9;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x51, 0x01, CXLMI_RET_SUCCESS,
+				rsp_buf, sizeof(rsp_buf));
+	rc = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	port = &ret->ports[0];
+	ASSERT_EQ(port->config_state & CXLMI_PORT_CONFIG_STATE_MASK, 0x4,
+		  "Current Port Configuration State");
+	ASSERT_TRUE(port->config_state & CXLMI_PORT_GAE_SUPPORT, "GAE Support");
+	ASSERT_EQ(port->conn_dev_mode & CXLMI_CONN_DEV_MODE_MASK, 0x3,
+		  "Connected Device Mode");
+	ASSERT_EQ(port->supported_cxl_modes & 0x1f,
+		  CXLMI_CXL_MODE_RCD | CXLMI_CXL_MODE_68B_FLIT_VH |
+		  CXLMI_CXL_MODE_256B_FLIT | CXLMI_CXL_MODE_LO_256B_FLIT |
+		  CXLMI_CXL_MODE_PBR, "Supported CXL Modes");
+	ASSERT_EQ(CXLMI_CXL_MODE_RCD, 0x01, "Bit[0]: RCD Mode");
+	ASSERT_EQ(CXLMI_CXL_MODE_PBR, 0x10, "Bit[4]: PBR Capable");
+	ASSERT_EQ(port->max_link_width & CXLMI_LINK_FIELD_MASK, 8,
+		  "Maximum Link Width");
+	ASSERT_EQ(port->negotiated_link_width & CXLMI_LINK_FIELD_MASK, 4,
+		  "Negotiated Link Width");
+	ASSERT_EQ(port->supported_link_speeds_vector & CXLMI_LINK_FIELD_MASK,
+		  0x1f, "Supported Link Speeds Vector");
+	ASSERT_EQ(port->max_link_speed & CXLMI_LINK_FIELD_MASK, 5,
+		  "Max Link Speed");
+	ASSERT_EQ(port->current_link_speed & CXLMI_LINK_FIELD_MASK, 3,
+		  "Current Link Speed");
+
+	port = &ret->ports[1];
+	ASSERT_EQ(port->config_state & CXLMI_PORT_CONFIG_STATE_MASK, 0xf,
+		  "Fh = Invalid Port_ID");
+	ASSERT_TRUE(!(port->config_state & CXLMI_PORT_GAE_SUPPORT),
+		    "no GAE Support");
+	ASSERT_EQ(port->conn_dev_mode & CXLMI_CONN_DEV_MODE_MASK, 0xd,
+		  "Connected Device Mode, Bits[3:0]");
+	ASSERT_EQ(port->max_link_width & CXLMI_LINK_FIELD_MASK, 0x20,
+		  "Maximum Link Width, Bits[5:0]");
+	return 0;
+}
+
+/* Get Head Info's link fields are those of 5101h (CXL r4.0 Table 7-64) */
+static int test_response_fmapi_head_info_link_fields(void)
+{
+	struct cxlmi_cmd_fmapi_get_head_info_req req = { .num_heads = 1 };
+	uint8_t rsp_buf[4 + 9] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_head_info_rsp) +
+			sizeof(struct cxlmi_cmd_fmapi_get_head_info_blkfmt)] = {0};
+	struct cxlmi_cmd_fmapi_get_head_info_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_get_head_info_blkfmt *head;
+	int rc;
+
+	rsp_buf[0] = 1;		/* Number of Heads */
+	rsp_buf[4] = 3;		/* Port Number */
+	rsp_buf[5] = 0xd0;	/* Maximum Link Width x16, Bits[7:6] set */
+	rsp_buf[6] = 0x48;	/* Negotiated Link Width x8 */
+	rsp_buf[7] = 0x9f;	/* Supported Link Speeds Vector */
+	rsp_buf[8] = 0xc6;	/* Max Link Speed */
+	rsp_buf[9] = 0x45;	/* Current Link Speed */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x55, 0x01, CXLMI_RET_SUCCESS,
+				rsp_buf, sizeof(rsp_buf));
+	rc = cxlmi_cmd_fmapi_get_head_info(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	head = &ret->head_info_list[0];
+	ASSERT_EQ(head->max_link_width & CXLMI_LINK_FIELD_MASK, 0x10,
+		  "Maximum Link Width");
+	ASSERT_EQ(head->negotiated_link_width & CXLMI_LINK_FIELD_MASK, 0x08,
+		  "Negotiated Link Width");
+	ASSERT_EQ(head->supported_link_speeds_vector & CXLMI_LINK_FIELD_MASK,
+		  0x1f, "Supported Link Speeds Vector");
+	ASSERT_EQ(head->max_link_speed & CXLMI_LINK_FIELD_MASK, 0x06,
+		  "Max Link Speed");
+	ASSERT_EQ(head->current_link_speed & CXLMI_LINK_FIELD_MASK, 0x05,
+		  "Current Link Speed");
+	return 0;
+}
+
+/*
+ * The 3-byte field at 1h of Send PPB CXL.io Configuration Request (CXL
+ * r4.0 Table 7-23) and of Send LD CXL.io Configuration Request (Table
+ * 7-41): Bits[7:0] Register Number, Bits[11:8] Extended Register
+ * Number, Bits[15:12] First Dword Byte Enable, Bit[23] Transaction
+ * Type, little-endian on the wire.
+ */
+static int test_payload_cxlio_config_transaction_fields(void)
+{
+	struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req ppb = {0};
+	struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_rsp ppb_rsp = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req ld = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp ld_rsp = {0};
+	uint32_t fields;
+	uint8_t payload[16];
+	size_t payload_size;
+	int rc;
+
+	/* the masks are the bits of Tables 7-23, 7-41 and 7-43 */
+	ASSERT_EQ(CXLMI_CXLIO_REG_NUM_MASK, 0x0000ff, "Bits[7:0]");
+	ASSERT_EQ(CXLMI_CXLIO_EXT_REG_NUM_MASK, 0x000f00, "Bits[11:8]");
+	ASSERT_EQ(CXLMI_CXLIO_FIRST_DW_BE_MASK, 0x00f000, "Bits[15:12]");
+	ASSERT_EQ(CXLMI_CXLIO_LAST_DW_BE_MASK, 0x0f0000, "Bits[19:16]");
+	ASSERT_EQ(CXLMI_CXLIO_TRANSACTION_WRITE, 0x800000, "Bit[23]");
+
+	/*
+	 * a write of the Dword at 504h: register 41h, extended register 5h,
+	 * bytes 0 and 2 enabled
+	 */
+	fields = (0x504 >> 2 & CXLMI_CXLIO_REG_NUM_MASK) |
+		 (0x5 << CXLMI_CXLIO_EXT_REG_NUM_SHIFT) |
+		 (0x5 << CXLMI_CXLIO_FIRST_DW_BE_SHIFT) |
+		 CXLMI_CXLIO_TRANSACTION_WRITE;
+	CXLMI_CXLIO_FIELDS_SET(ppb.transaction_fields, fields);
+	ASSERT_EQ(CXLMI_CXLIO_FIELDS_GET(ppb.transaction_fields), fields,
+		  "FIELDS_GET does not give back FIELDS_SET");
+	ASSERT_EQ(ppb.transaction_fields[0], 0x41, "Register Number");
+	ASSERT_EQ(ppb.transaction_fields[1], 0x55,
+		  "First Dword Byte Enable, Extended Register Number");
+	ASSERT_EQ(ppb.transaction_fields[2], 0x80, "Transaction Type");
+
+	ppb.ppb_id = 2;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x51, 0x03, CXLMI_RET_SUCCESS,
+				&ppb_rsp, sizeof(ppb_rsp));
+	rc = cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(test_ep, NULL, &ppb,
+							   &ppb_rsp);
+	payload_size = sizeof(payload);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5103h failed");
+	ASSERT_EQ(payload[1], 0x41, "5103h Bits[7:0]");
+	ASSERT_EQ(payload[2], 0x55, "5103h Bits[15:8]");
+	ASSERT_EQ(payload[3], 0x80, "5103h Bits[23:16]");
+
+	/* a read with extended register Fh, register FFh: the Dword at FFCh */
+	fields = CXLMI_CXLIO_REG_NUM_MASK | CXLMI_CXLIO_EXT_REG_NUM_MASK |
+		 CXLMI_CXLIO_FIRST_DW_BE_MASK;
+	CXLMI_CXLIO_FIELDS_SET(ld.transaction_fields, fields);
+	ld.ppb_id = 1;
+	ld.ld_id = 3;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x53, 0x01, CXLMI_RET_SUCCESS,
+				&ld_rsp, sizeof(ld_rsp));
+	rc = cxlmi_cmd_fmapi_send_ld_cxlio_config_request(test_ep, NULL, &ld,
+							  &ld_rsp);
+	payload_size = sizeof(payload);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5301h failed");
+	ASSERT_EQ(payload[1], 0xff, "5301h Bits[7:0]");
+	ASSERT_EQ(payload[2], 0xff, "5301h Bits[15:8]");
+	ASSERT_EQ(payload[3], 0x00, "5301h Bits[23:16]");
+	return 0;
+}
+
+/*
+ * Get Host DC Region Configuration's Attributes1 and Attributes2 (CXL
+ * r4.0 Table 7-68), and Set DC Region Configuration's Sanitize on
+ * Release (Table 7-69), with the bits of Table 8-347.
+ */
+static int test_dc_region_attributes(void)
+{
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {
+		.region_cnt = 1,
+	};
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
+	struct cxlmi_cmd_fmapi_set_dc_region_config_req set = {0};
+	uint8_t rsp_buf[4 + 0x28 + 16] = {0};
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	rsp_buf[2] = 1;		/* Number of Available Regions */
+	rsp_buf[3] = 1;		/* Number of Regions Returned */
+	rsp_buf[4 + 0x20] = 0x44;	/* Attributes1: NonVolatile, Read-Only */
+	rsp_buf[4 + 0x24] = 0x01;	/* Attributes2: Sanitize on Release */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
+				rsp_buf, sizeof(rsp_buf));
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5601h failed");
+	ASSERT_EQ(ret.region_configs[0].attributes1,
+		  CXLMI_DC_REGION_ATTR1_NONVOLATILE | CXLMI_DC_REGION_ATTR1_READ_ONLY,
+		  "Attributes1");
+	ASSERT_EQ(CXLMI_DC_REGION_ATTR1_SHARABLE, 1 << 3, "Bit[3]: Sharable");
+	ASSERT_EQ(CXLMI_DC_REGION_ATTR1_HW_MANAGED_COHERENCY, 1 << 4,
+		  "Bit[4]: Hardware Managed Coherency");
+	ASSERT_EQ(CXLMI_DC_REGION_ATTR1_IC_SPECIFIC_DC_MANAGEMENT, 1 << 5,
+		  "Bit[5]: Interconnect specific Dynamic Capacity Management");
+	ASSERT_EQ(ret.region_configs[0].attributes2,
+		  CXLMI_DC_REGION_SANITIZE_ON_RELEASE, "Attributes2");
+
+	set.region_id = 1;
+	set.sanitize_on_release = CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &set);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5602h failed");
+	ASSERT_EQ(payload[0xc], 0x01, "5602h Ch Bit[0]: Sanitize on Release");
 	return 0;
 }
 
@@ -17479,6 +17736,10 @@ int main(void)
 	RUN_TEST(test_response_get_feature);
 	RUN_TEST(test_response_memdev_get_dc_extent_list);
 	RUN_TEST(test_response_fmapi_get_phys_port_state);
+	RUN_TEST(test_response_fmapi_port_state_packed_fields);
+	RUN_TEST(test_response_fmapi_head_info_link_fields);
+	RUN_TEST(test_payload_cxlio_config_transaction_fields);
+	RUN_TEST(test_dc_region_attributes);
 	RUN_TEST(test_response_fmapi_get_dcd_info);
 	RUN_TEST(test_response_fmapi_get_multiheaded_info);
 	RUN_TEST(test_response_fmapi_get_head_info);

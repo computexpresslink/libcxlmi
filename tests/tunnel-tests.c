@@ -675,7 +675,8 @@ static void test_cxlio_mem_request_length(struct env *e)
 
 		/* a write of 64 bytes: the reply is Return Size alone */
 		memset(reqbuf, 0, sizeof(reqbuf));
-		req->field_1[2] = 0x80;	/* Bit[23]: Write */
+		CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
+				       CXLMI_CXLIO_TRANSACTION_WRITE);
 		req->transaction_len = 64;
 		put_le16(pl, 64);
 		fake_reset();
@@ -689,7 +690,7 @@ static void test_cxlio_mem_request_length(struct env *e)
 		      name, rc, errno, ret->return_size);
 
 		/* a read of 64 bytes of which 32 were transferred */
-		req->field_1[2] = 0;
+		CXLMI_CXLIO_FIELDS_SET(req->transaction_fields, 0);
 		put_le16(pl, 32);
 		pl[2] = pl[3] = 0;
 		fake_reset();

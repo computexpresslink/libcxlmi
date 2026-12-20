@@ -146,9 +146,10 @@ static void test_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_rsp rsp = {0};
 	int rc;
 
-	/* Read config space offset 0 (vendor ID) */
+	/* Read the Dword at config space offset 0, Vendor and Device ID */
 	req.ppb_id = 0;
-	/* field_1[0x3] contains destination_type/opcode/address_offset packed */
+	CXLMI_CXLIO_FIELDS_SET(req.transaction_fields,
+			       CXLMI_CXLIO_FIRST_DW_BE_MASK);
 	req.transaction_data = 0;
 
 	rc = cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(ep, get_tunnel_info(), &req, &rsp);
@@ -354,7 +355,9 @@ static void test_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep)
 
 	req.ppb_id = 0;
 	req.ld_id = 0;
-	/* field_1[0x3] and transaction_data contain packed config info */
+	/* Read the Dword at config space offset 0, Vendor and Device ID */
+	CXLMI_CXLIO_FIELDS_SET(req.transaction_fields,
+			       CXLMI_CXLIO_FIRST_DW_BE_MASK);
 	req.transaction_data = 0;
 
 	rc = cxlmi_cmd_fmapi_send_ld_cxlio_config_request(ep, get_tunnel_info(), &req, &rsp);

@@ -619,7 +619,11 @@ struct cxlmi_cmd_memdev_get_sld_qos_status_rsp {
 	uint8_t backpressure_avg_percentage;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.9.1 Get Dynamic Capacity Configuration (Opcode 4800h) */
+/*
+ * CXL r4.0 Section 8.2.10.9.9.1 Get Dynamic Capacity Configuration (Opcode
+ * 4800h), Tables 8-345 and 8-346; each region_configs[] is a DC Region
+ * Configuration, Table 8-347
+ */
 /* Note: The region config structure array is fixed to hold 8 regions */
 struct cxlmi_cmd_memdev_get_dc_config_req {
 	uint8_t region_cnt;
@@ -644,6 +648,15 @@ struct cxlmi_cmd_memdev_get_dc_config_rsp {
 	uint32_t num_tags_supported;
 	uint32_t num_tags_available;
 } __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-347, DC Region Configuration, 24h "Flags": "Bit[0]:
+ * Sanitize on Release", "Bits[7:1]: Reserved". The same bit is Bit[0] of
+ * Get Host DC Region Configuration's attributes2 (Table 7-68, 24h) and of
+ * Set DC Region Configuration's sanitize_on_release (Table 7-69, Ch), both
+ * "As defined in Table 8-347".
+ */
+#define CXLMI_DC_REGION_SANITIZE_ON_RELEASE	(1 << 0)
 
 /* CXL r3.1 Section 8.2.9.9.9.2 Get Dynamic Capacity Extent List (Opcode 4801h) */
 struct cxlmi_cmd_memdev_get_dc_extent_list_req {
@@ -727,6 +740,27 @@ struct cxlmi_cmd_fmapi_port_state_info_block {
 	uint8_t supported_ld_count;
 } __attribute__((packed));
 
+/*
+ * CXL r4.0 Table 7-21, the packed bytes of a Port Information Block:
+ * - config_state, 1h: "Bits[3:0]: Current Port Configuration State",
+ *   "Bit[4]: GAE Support", "Bits[7:5]: Reserved".
+ * - conn_dev_mode, 2h: "Bits[3:0]: Connected Device Mode",
+ *   "Bits[7:4]: Reserved".
+ * - supported_cxl_modes, 5h: "Supported CXL Modes", a bitmask,
+ *   "Bits[7:5]: Reserved for future CXL use", undefined when 00h.
+ * - max_link_width to current_link_speed, 6h to Ah: each "Bits[5:0]",
+ *   with "Bits[7:6]: Reserved"; so are those of Get Head Info (Table 7-64).
+ */
+#define CXLMI_PORT_CONFIG_STATE_MASK	0x0f
+#define CXLMI_PORT_GAE_SUPPORT		(1 << 4)
+#define CXLMI_CONN_DEV_MODE_MASK	0x0f
+#define CXLMI_CXL_MODE_RCD		(1 << 0)
+#define CXLMI_CXL_MODE_68B_FLIT_VH	(1 << 1)
+#define CXLMI_CXL_MODE_256B_FLIT	(1 << 2)
+#define CXLMI_CXL_MODE_LO_256B_FLIT	(1 << 3)
+#define CXLMI_CXL_MODE_PBR		(1 << 4)
+#define CXLMI_LINK_FIELD_MASK		0x3f
+
 struct cxlmi_cmd_fmapi_get_phys_port_state_rsp {
 	uint8_t num_ports;
 	uint8_t rsv1[3];
@@ -739,10 +773,46 @@ struct cxlmi_cmd_fmapi_phys_port_control_req {
 	uint8_t port_opcode;
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.1.4: Send PPB CXL.io Configuration Request (Opcode 5103h) */
+/*
+ * The 3-byte field at 1h of the CXL.io requests, little-endian: Bits[7:0]
+ * of the value are transaction_fields[0], Bits[23:16] transaction_fields[2].
+ * - Send PPB CXL.io Configuration Request (5103h), CXL r4.0 Table 7-23, and
+ *   Send LD CXL.io Configuration Request (5301h), Table 7-41: "Bits[7:0]:
+ *   Register Number", "Bits[11:8]: Extended Register Number", "Bits[15:12]:
+ *   First Dword Byte Enable", "Bits[22:16]: Reserved", "Bit[23]: Transaction
+ *   Type: 0 = Read, 1 = Write".
+ * - Send LD CXL.io Memory Request (5302h), Table 7-43: "Bits[11:0]:
+ *   Reserved", "Bits[15:12]: First Dword Byte Enable", "Bits[19:16]: Last
+ *   Dword Byte Enable", "Bits[22:20]: Reserved", "Bit[23]: Transaction Type".
+ * CXLMI_CXLIO_FIELDS_SET() and CXLMI_CXLIO_FIELDS_GET() store and load the
+ * value.
+ */
+#define CXLMI_CXLIO_REG_NUM_MASK	0x0000ffU
+#define CXLMI_CXLIO_EXT_REG_NUM_MASK	0x000f00U
+#define CXLMI_CXLIO_EXT_REG_NUM_SHIFT	8
+#define CXLMI_CXLIO_FIRST_DW_BE_MASK	0x00f000U
+#define CXLMI_CXLIO_FIRST_DW_BE_SHIFT	12
+#define CXLMI_CXLIO_LAST_DW_BE_MASK	0x0f0000U
+#define CXLMI_CXLIO_LAST_DW_BE_SHIFT	16
+#define CXLMI_CXLIO_TRANSACTION_WRITE	0x800000U
+
+#define CXLMI_CXLIO_FIELDS_GET(f)					\
+	((uint32_t)(f)[0] | (uint32_t)(f)[1] << 8 | (uint32_t)(f)[2] << 16)
+
+#define CXLMI_CXLIO_FIELDS_SET(f, v) do {				\
+	uint32_t cxlmi_v_ = (v);					\
+	(f)[0] = (uint8_t)cxlmi_v_;					\
+	(f)[1] = (uint8_t)(cxlmi_v_ >> 8);				\
+	(f)[2] = (uint8_t)(cxlmi_v_ >> 16);				\
+} while (0)
+
+/*
+ * CXL r4.0 Section 7.6.7.1.4: Send PPB CXL.io Configuration Request
+ * (Opcode 5103h), Table 7-23
+ */
 struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req {
 	uint8_t ppb_id;
-	uint8_t field_1[0x3];
+	uint8_t transaction_fields[0x3];
 	uint32_t transaction_data;
 } __attribute__((packed));
 
@@ -851,10 +921,13 @@ struct cxlmi_cmd_fmapi_generate_aer_event_req {
 	uint8_t aer_header[0x20];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.3.2: Send LD CXL.io Configuration Request (Opcode 5301h) */
+/*
+ * CXL r4.0 Section 7.6.7.3.2: Send LD CXL.io Configuration Request
+ * (Opcode 5301h), Table 7-41
+ */
 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req {
 	uint8_t ppb_id;
-	uint8_t field_1[0x3];
+	uint8_t transaction_fields[0x3];
 	uint16_t ld_id;
 	uint8_t rsvd[0x2];
 	uint32_t transaction_data;
@@ -864,10 +937,14 @@ struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp {
 	uint32_t return_data;
 } __attribute__((packed));
 
-/* CXL r4.0 Section 7.6.7.3.3: Send LD CXL.io Memory Request (Opcode 5302h) */
+/*
+ * CXL r4.0 Section 7.6.7.3.3: Send LD CXL.io Memory Request (Opcode 5302h),
+ * Table 7-43. The table gives the field at 01h a Length of 2, but its bits
+ * run to Bit[23] and LD ID is at 04h: it is 3 bytes.
+ */
 struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req {
 	uint8_t port_id;
-	uint8_t field_1[0x3];
+	uint8_t transaction_fields[0x3];
 	uint16_t ld_id;
 	uint16_t transaction_len;
 	uint64_t transaction_addr;
@@ -1100,7 +1177,25 @@ struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp {
 	uint32_t num_tags_available;
 }__attribute__((packed));
 
-/* CXL r4.0 Section 7.6.7.6.3 Set DC Region Configuration (Opcode 5602h), Table 7-69 */
+/*
+ * CXL r4.0 Table 7-68, 20h "Attributes1": "Bits[1:0]: Reserved", Bits[6:2]
+ * these, each "As defined in the Flags field of Device Scoped Memory
+ * Affinity Structure defined in" the CDAT Specification, "Bit[7]:
+ * Reserved". "More than one bit may be set at a time." Attributes2, 24h,
+ * holds CXLMI_DC_REGION_SANITIZE_ON_RELEASE.
+ */
+#define CXLMI_DC_REGION_ATTR1_NONVOLATILE		(1 << 2)
+#define CXLMI_DC_REGION_ATTR1_SHARABLE			(1 << 3)
+#define CXLMI_DC_REGION_ATTR1_HW_MANAGED_COHERENCY	(1 << 4)
+#define CXLMI_DC_REGION_ATTR1_IC_SPECIFIC_DC_MANAGEMENT	(1 << 5)
+#define CXLMI_DC_REGION_ATTR1_READ_ONLY			(1 << 6)
+
+/*
+ * CXL r4.0 Section 7.6.7.6.3 Set DC Region Configuration (Opcode 5602h),
+ * Table 7-69. The byte at Ch is "Bit[0]: Sanitize on Release: As defined
+ * in Table 8-347", "Bits[7:1]: Reserved", that the section calls "the
+ * Sanitize on Release field": CXLMI_DC_REGION_SANITIZE_ON_RELEASE.
+ */
 struct cxlmi_cmd_fmapi_set_dc_region_config_req {
 	uint8_t region_id;
 	uint8_t rsvd[3];
@@ -1168,12 +1263,18 @@ struct cxlmi_cmd_fmapi_initiate_dc_release_req {
        } __attribute__((packed)) extents[];
 }__attribute__((packed));
 
-/* CXL r4.0 Section 7.6.7.6.7 Dynamic Capacity Add Reference (Opcode 5606h), Table 7-74 */
+/*
+ * CXL r4.0 Section 7.6.7.6.7 Dynamic Capacity Add Reference (Opcode 5606h),
+ * Table 7-74
+ */
 struct cxlmi_cmd_fmapi_dc_add_reference_req {
 	uint8_t tag[0x10];
 }__attribute__((packed));
 
-/* CXL r4.0 Section 7.6.7.6.8 Dynamic Capacity Remove Reference (Opcode 5607h), Table 7-75 */
+/*
+ * CXL r4.0 Section 7.6.7.6.8 Dynamic Capacity Remove Reference
+ * (Opcode 5607h), Table 7-75
+ */
 struct cxlmi_cmd_fmapi_dc_remove_reference_req {
 	uint8_t tag[0x10];
 }__attribute__((packed));

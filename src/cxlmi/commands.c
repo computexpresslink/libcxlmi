@@ -2703,7 +2703,8 @@ int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req *)req->payload;
 
 	req_pl->ppb_id = in->ppb_id;
-	memcpy(req_pl->field_1, in->field_1, sizeof(in->field_1));
+	memcpy(req_pl->transaction_fields, in->transaction_fields,
+	       sizeof(in->transaction_fields));
 	req_pl->transaction_data = cpu_to_le32(in->transaction_data);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
@@ -3081,7 +3082,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req *)req->payload;
 
 	req_pl->ppb_id = in->ppb_id;
-	memcpy(req_pl->field_1, in->field_1, sizeof(in->field_1));
+	memcpy(req_pl->transaction_fields, in->transaction_fields,
+	       sizeof(in->transaction_fields));
 	req_pl->ld_id = cpu_to_le16(in->ld_id);
 	req_pl->transaction_data = cpu_to_le32(in->transaction_data);
 
@@ -3131,7 +3133,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *)req->payload;
 
 	req_pl->port_id = in->port_id;
-	memcpy(req_pl->field_1, in->field_1, sizeof(in->field_1));
+	memcpy(req_pl->transaction_fields, in->transaction_fields,
+	       sizeof(in->transaction_fields));
 	req_pl->ld_id = cpu_to_le16(in->ld_id);
 	req_pl->transaction_len = cpu_to_le16(in->transaction_len);
 	req_pl->transaction_addr = cpu_to_le64(in->transaction_addr);
@@ -3156,7 +3159,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	return_size = le16_to_cpu(rsp_pl->return_size);
 
 	/* Bit[23] of the field at 01h: the Transaction Type, 1 for a write */
-	write = in->field_1[2] & 0x80;
+	write = CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
+		CXLMI_CXLIO_TRANSACTION_WRITE;
 
 	/* Return Data is read data, and valid only for a read */
 	if (!write) {
