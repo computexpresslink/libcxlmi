@@ -161,7 +161,7 @@ static void test_get_health_info(struct cxlmi_endpoint *ep)
 		printf("           media_status: 0x%02x\n", rsp.media_status);
 		printf("           additional_status: 0x%02x\n", rsp.additional_status);
 		printf("           life_used: %u%%\n", rsp.life_used);
-		printf("           device_temperature: %d C\n", (int16_t)rsp.device_temperature);
+		printf("           device_temperature: %d C\n", rsp.device_temperature);
 		printf("           dirty_shutdown_count: %u\n", rsp.dirty_shutdown_count);
 		printf("           corrected_volatile_error_count: %u\n",
 		       rsp.corrected_volatile_error_count);
@@ -193,9 +193,9 @@ static void test_get_alert_config(struct cxlmi_endpoint *ep)
 		       rsp.life_used_critical_alert_threshold);
 		printf("           life_used_warning_threshold: %u%%\n",
 		       rsp.life_used_programmable_warning_threshold);
-		printf("           over_temp_critical_threshold: %u\n",
+		printf("           over_temp_critical_threshold: %d C\n",
 		       rsp.device_over_temperature_critical_alert_threshold);
-		printf("           under_temp_critical_threshold: %u\n",
+		printf("           under_temp_critical_threshold: %d C\n",
 		       rsp.device_under_temperature_critical_alert_threshold);
 	}
 }

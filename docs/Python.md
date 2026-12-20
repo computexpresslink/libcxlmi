@@ -152,6 +152,7 @@ Pre-processor macros are not included in the AST, thus are not translated to Pyt
     CXLMI_MAX_SUPPORTED_EVENT_RECORDS  # 20
     CXLMI_MAX_SUPPORTED_LOGS           # 7
     CXLMI_MAX_FEATURE_DATA_SIZE        # 2048 bytes
+    CXLMI_DEVICE_TEMPERATURE_NOT_IMPLEMENTED  # 0x7FFF
     ```
 
 ## Usage

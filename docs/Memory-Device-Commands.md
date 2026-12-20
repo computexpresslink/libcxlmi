@@ -181,7 +181,7 @@ struct cxlmi_cmd_memdev_get_health_info_rsp {
 	uint8_t media_status;
 	uint8_t additional_status;
 	uint8_t life_used;
-	uint16_t device_temperature;
+	int16_t device_temperature;
 	uint32_t dirty_shutdown_count;
 	uint32_t corrected_volatile_error_count;
 	uint32_t corrected_persistent_error_count;
@@ -206,10 +206,10 @@ struct cxlmi_cmd_memdev_get_alert_config_rsp {
 	uint8_t programmable_alerts;
 	uint8_t life_used_critical_alert_threshold;
 	uint8_t life_used_programmable_warning_threshold;
-	uint16_t device_over_temperature_critical_alert_threshold;
-	uint16_t device_under_temperature_critical_alert_threshold;
-	uint16_t device_over_temperature_programmable_warning_threshold;
-	uint16_t device_under_temperature_programmable_warning_threshold;
+	int16_t device_over_temperature_critical_alert_threshold;
+	int16_t device_under_temperature_critical_alert_threshold;
+	int16_t device_over_temperature_programmable_warning_threshold;
+	int16_t device_under_temperature_programmable_warning_threshold;
 	uint16_t corrected_volatile_mem_error_programmable_warning_threshold;
 	uint16_t corrected_persistent_mem_error_programmable_warning_threshold;
 };
@@ -233,8 +233,8 @@ struct cxlmi_cmd_memdev_set_alert_config_req {
 	uint8_t enable_alert_actions;
 	uint8_t life_used_programmable_warning_threshold;
 	uint8_t rsvd1;
-	uint16_t device_over_temperature_programmable_warning_threshold;
-	uint16_t device_under_temperature_programmable_warning_threshold;
+	int16_t device_over_temperature_programmable_warning_threshold;
+	int16_t device_under_temperature_programmable_warning_threshold;
 	uint16_t corrected_volatile_mem_error_programmable_warning_threshold;
 	uint16_t corrected_persistent_mem_error_programmable_warning_threshold;
 };

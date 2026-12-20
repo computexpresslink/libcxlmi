@@ -4,6 +4,7 @@
  */
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <ccan/array_size/array_size.h>
 #include <ccan/minmax/minmax.h>
@@ -22,6 +23,34 @@
  * is not the field's limit.
  */
 #define CCI_MAX_PAYLOAD 0xfffff
+
+/*
+ * A 2's complement 16-bit field (the temperatures of CXL r4.0 Tables 8-315
+ * to 8-317), byte-swapped as the unsigned value of its bits: converting a
+ * uint16_t above 7FFFh to int16_t is implementation-defined, copying the
+ * bits is not.
+ */
+static inline int16_t le16_to_cpu_s16(int16_t le_val)
+{
+	uint16_t u;
+	int16_t v;
+
+	memcpy(&u, &le_val, sizeof(u));
+	u = le16_to_cpu(u);
+	memcpy(&v, &u, sizeof(v));
+	return v;
+}
+
+static inline int16_t cpu_to_le16_s16(int16_t val)
+{
+	uint16_t u;
+	int16_t le_val;
+
+	memcpy(&u, &val, sizeof(u));
+	u = cpu_to_le16(u);
+	memcpy(&le_val, &u, sizeof(le_val));
+	return le_val;
+}
 
 CXLMI_EXPORT int cxlmi_cmd_identify(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
@@ -1478,7 +1507,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_health_info(struct cxlmi_endpoint *ep,
 	ret->media_status = rsp_pl->media_status;
 	ret->additional_status = rsp_pl->additional_status;
 	ret->life_used = rsp_pl->life_used;
-	ret->device_temperature = le16_to_cpu(rsp_pl->device_temperature);
+	ret->device_temperature = le16_to_cpu_s16(rsp_pl->device_temperature);
 	ret->dirty_shutdown_count = le32_to_cpu(rsp_pl->dirty_shutdown_count);
 	ret->corrected_volatile_error_count =
 		le32_to_cpu(rsp_pl->corrected_volatile_error_count);
@@ -1522,13 +1551,13 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_alert_config(struct cxlmi_endpoint *ep,
 	ret->life_used_programmable_warning_threshold =
 		rsp_pl->life_used_programmable_warning_threshold;
 	ret->device_over_temperature_critical_alert_threshold =
-		le16_to_cpu(rsp_pl->device_over_temperature_critical_alert_threshold);
+		le16_to_cpu_s16(rsp_pl->device_over_temperature_critical_alert_threshold);
 	ret->device_under_temperature_critical_alert_threshold =
-		le16_to_cpu(rsp_pl->device_under_temperature_critical_alert_threshold);
+		le16_to_cpu_s16(rsp_pl->device_under_temperature_critical_alert_threshold);
 	ret->device_over_temperature_programmable_warning_threshold =
-		le16_to_cpu(rsp_pl->device_over_temperature_programmable_warning_threshold);
+		le16_to_cpu_s16(rsp_pl->device_over_temperature_programmable_warning_threshold);
 	ret->device_under_temperature_programmable_warning_threshold =
-		le16_to_cpu(rsp_pl->device_under_temperature_programmable_warning_threshold);
+		le16_to_cpu_s16(rsp_pl->device_under_temperature_programmable_warning_threshold);
 	ret->corrected_volatile_mem_error_programmable_warning_threshold =
 		le16_to_cpu(rsp_pl->corrected_volatile_mem_error_programmable_warning_threshold);
 	ret->corrected_persistent_mem_error_programmable_warning_threshold =
@@ -1562,9 +1591,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_alert_config(struct cxlmi_endpoint *ep,
 	req_pl->life_used_programmable_warning_threshold =
 		in->life_used_programmable_warning_threshold;
 	req_pl->device_over_temperature_programmable_warning_threshold =
-		cpu_to_le16(in->device_over_temperature_programmable_warning_threshold);
+		cpu_to_le16_s16(in->device_over_temperature_programmable_warning_threshold);
 	req_pl->device_under_temperature_programmable_warning_threshold =
-		cpu_to_le16(in->device_under_temperature_programmable_warning_threshold);
+		cpu_to_le16_s16(in->device_under_temperature_programmable_warning_threshold);
 	req_pl->corrected_volatile_mem_error_programmable_warning_threshold =
 		cpu_to_le16(in->corrected_volatile_mem_error_programmable_warning_threshold);
 	req_pl->corrected_persistent_mem_error_programmable_warning_threshold =

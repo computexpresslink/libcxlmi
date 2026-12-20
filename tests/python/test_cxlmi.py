@@ -280,12 +280,16 @@ class TestMemdevCommands(unittest.TestCase):
         health.health_status = 0x00
         health.media_status = 0x00
         health.life_used = 50
-        health.device_temperature = 300  # 30.0°C
+        health.device_temperature = 30  # 30 C
 
         self.assertEqual(health.health_status, 0x00)
         self.assertEqual(health.media_status, 0x00)
         self.assertEqual(health.life_used, 50)
-        self.assertEqual(health.device_temperature, 300)
+        self.assertEqual(health.device_temperature, 30)
+
+        # 2's complement degrees Celsius (CXL r4.0 Table 8-315)
+        health.device_temperature = -5
+        self.assertEqual(health.device_temperature, -5)
 
     def test_partition_info_structure(self):
         """Test partition info structures"""

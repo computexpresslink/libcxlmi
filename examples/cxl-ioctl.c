@@ -7,8 +7,8 @@
 #include "examples.h"
 
 #define CXL_LUPWT 70U
-#define CXL_DOTPWT 10U
-#define CXL_DUTPWT 30U
+#define CXL_DOTPWT 10
+#define CXL_DUTPWT 30
 #define CXL_CVMEPWT 50U
 #define CXL_CPMEPWT 50U
 

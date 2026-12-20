@@ -728,7 +728,7 @@ static int test_cmd_memdev_get_health_info(void)
 	rsp.health_status = 0x01;
 	rsp.media_status = 0x00;
 	rsp.life_used = 10;
-	rsp.device_temperature = 350; /* 35.0 C */
+	rsp.device_temperature = cpu_to_le16(35); /* 35 C */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x42, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -7903,13 +7903,16 @@ static int test_edge_timestamp_zero_value(void)
 static int test_edge_health_info_critical(void)
 {
 	struct cxlmi_cmd_memdev_get_health_info_rsp rsp = {0}, ret;
+	uint16_t temperature;
 	int rc;
 
 	rsp.health_status = 0xFF; /* All flags set */
 	rsp.media_status = 0xFF;
 	rsp.additional_status = 0xFF;
 	rsp.life_used = 100; /* 100% life used */
-	rsp.device_temperature = cpu_to_le16(0x7FFF); /* Max positive temp */
+	/* CXL r4.0 Table 8-315: 7FFFh if not implemented */
+	temperature = cpu_to_le16(CXLMI_DEVICE_TEMPERATURE_NOT_IMPLEMENTED);
+	memcpy(&rsp.device_temperature, &temperature, sizeof(temperature));
 	rsp.dirty_shutdown_count = cpu_to_le32(0xFFFFFFFF);
 	rsp.corrected_volatile_error_count = cpu_to_le32(0xFFFFFFFF);
 	rsp.corrected_persistent_error_count = cpu_to_le32(0xFFFFFFFF);
@@ -7923,6 +7926,8 @@ static int test_edge_health_info_critical(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.health_status, 0xFF, "health_status mismatch");
 	ASSERT_EQ(ret.life_used, 100, "life_used mismatch");
+	ASSERT_EQ(ret.device_temperature, CXLMI_DEVICE_TEMPERATURE_NOT_IMPLEMENTED,
+		  "device_temperature not 7FFFh");
 	return 0;
 }
 
@@ -8541,8 +8546,8 @@ static int test_payload_set_alert_config(void)
 	req.valid_alert_actions = 0xFF;
 	req.enable_alert_actions = 0x0F;
 	req.life_used_programmable_warning_threshold = 80;
-	req.device_over_temperature_programmable_warning_threshold = 850; /* 85.0 C */
-	req.device_under_temperature_programmable_warning_threshold = 50;  /* 5.0 C */
+	req.device_over_temperature_programmable_warning_threshold = 85; /* 85 C */
+	req.device_under_temperature_programmable_warning_threshold = 5;  /* 5 C */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x42, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
@@ -8557,7 +8562,7 @@ static int test_payload_set_alert_config(void)
 	ASSERT_EQ(payload[2], 80, "life_used threshold mismatch");
 
 	temp = le16_to_cpu(*(leint16_t *)&payload[4]);
-	ASSERT_EQ(temp, 850, "over_temp threshold mismatch");
+	ASSERT_EQ(temp, 85, "over_temp threshold mismatch");
 
 	return 0;
 }
@@ -11015,7 +11020,7 @@ static int test_response_memdev_get_health_info(void)
 	rsp.media_status = 0x02;
 	rsp.additional_status = 0x03;
 	rsp.life_used = 25; /* 25% */
-	rsp.device_temperature = cpu_to_le16(325); /* 32.5C */
+	rsp.device_temperature = cpu_to_le16(32); /* 32 C */
 	rsp.dirty_shutdown_count = cpu_to_le32(5);
 	rsp.corrected_volatile_error_count = cpu_to_le32(100);
 	rsp.corrected_persistent_error_count = cpu_to_le32(50);
@@ -11030,7 +11035,7 @@ static int test_response_memdev_get_health_info(void)
 	ASSERT_EQ(ret.health_status, 0x01, "health_status mismatch");
 	ASSERT_EQ(ret.media_status, 0x02, "media_status mismatch");
 	ASSERT_EQ(ret.life_used, 25, "life_used mismatch");
-	ASSERT_EQ(ret.device_temperature, 325, "device_temperature mismatch");
+	ASSERT_EQ(ret.device_temperature, 32, "device_temperature mismatch");
 	ASSERT_EQ(ret.dirty_shutdown_count, 5, "dirty_shutdown_count mismatch");
 	ASSERT_EQ(ret.corrected_volatile_error_count, 100, "corrected_volatile_error_count mismatch");
 	ASSERT_EQ(ret.corrected_persistent_error_count, 50, "corrected_persistent_error_count mismatch");
@@ -11047,10 +11052,10 @@ static int test_response_memdev_get_alert_config(void)
 	rsp.programmable_alerts = 0x0F;
 	rsp.life_used_critical_alert_threshold = 90;
 	rsp.life_used_programmable_warning_threshold = 80;
-	rsp.device_over_temperature_critical_alert_threshold = cpu_to_le16(850);
-	rsp.device_under_temperature_critical_alert_threshold = cpu_to_le16(100);
-	rsp.device_over_temperature_programmable_warning_threshold = cpu_to_le16(750);
-	rsp.device_under_temperature_programmable_warning_threshold = cpu_to_le16(150);
+	rsp.device_over_temperature_critical_alert_threshold = cpu_to_le16(85);
+	rsp.device_under_temperature_critical_alert_threshold = cpu_to_le16(10);
+	rsp.device_over_temperature_programmable_warning_threshold = cpu_to_le16(75);
+	rsp.device_under_temperature_programmable_warning_threshold = cpu_to_le16(15);
 	rsp.corrected_volatile_mem_error_programmable_warning_threshold = cpu_to_le16(1000);
 	rsp.corrected_persistent_mem_error_programmable_warning_threshold = cpu_to_le16(500);
 
@@ -11063,8 +11068,8 @@ static int test_response_memdev_get_alert_config(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.valid_alerts, 0xFF, "valid_alerts mismatch");
 	ASSERT_EQ(ret.life_used_critical_alert_threshold, 90, "life_used_critical mismatch");
-	ASSERT_EQ(ret.device_over_temperature_critical_alert_threshold, 850, "over_temp_critical mismatch");
-	ASSERT_EQ(ret.device_over_temperature_programmable_warning_threshold, 750, "over_temp_warning mismatch");
+	ASSERT_EQ(ret.device_over_temperature_critical_alert_threshold, 85, "over_temp_critical mismatch");
+	ASSERT_EQ(ret.device_over_temperature_programmable_warning_threshold, 75, "over_temp_warning mismatch");
 	ASSERT_EQ(ret.corrected_volatile_mem_error_programmable_warning_threshold, 1000, "volatile_error_warning mismatch");
 
 	return 0;
@@ -13179,7 +13184,8 @@ static int test_endian_health_info(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.health_status, 0x01, "health_status wrong");
-	ASSERT_EQ(ret.device_temperature, 0xBEEF, "device_temperature endianness wrong");
+	ASSERT_EQ(ret.device_temperature, -0x4111 /* BEEFh */,
+		  "device_temperature endianness wrong");
 	ASSERT_EQ(ret.dirty_shutdown_count, 0xCAFEBABE, "dirty_shutdown_count endianness wrong");
 	ASSERT_EQ(ret.corrected_volatile_error_count, 0xDEADBEEF, "corrected_volatile_error_count endianness wrong");
 	ASSERT_EQ(ret.corrected_persistent_error_count, 0x12345678, "corrected_persistent_error_count endianness wrong");
@@ -13194,10 +13200,10 @@ static int test_endian_health_info(void)
  *   uint8_t programmable_alerts                                - offset 1
  *   uint8_t life_used_critical_alert_threshold                 - offset 2
  *   uint8_t life_used_programmable_warning_threshold           - offset 3
- *   uint16_t device_over_temperature_critical_alert_threshold  - offset 4
- *   uint16_t device_under_temperature_critical_alert_threshold - offset 6
- *   uint16_t device_over_temperature_programmable_warning_threshold  - offset 8
- *   uint16_t device_under_temperature_programmable_warning_threshold - offset 10
+ *   int16_t device_over_temperature_critical_alert_threshold   - offset 4
+ *   int16_t device_under_temperature_critical_alert_threshold  - offset 6
+ *   int16_t device_over_temperature_programmable_warning_threshold   - offset 8
+ *   int16_t device_under_temperature_programmable_warning_threshold  - offset 10
  *   uint16_t corrected_volatile_mem_error_programmable_warning_threshold   - offset 12
  *   uint16_t corrected_persistent_mem_error_programmable_warning_threshold - offset 14
  */
@@ -13239,13 +13245,13 @@ static int test_endian_get_alert_config(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.valid_alerts, 0xFF, "valid_alerts wrong");
 	ASSERT_EQ(ret.programmable_alerts, 0x0F, "programmable_alerts wrong");
-	ASSERT_EQ(ret.device_over_temperature_critical_alert_threshold, 0xBEEF,
+	ASSERT_EQ(ret.device_over_temperature_critical_alert_threshold, -0x4111 /* BEEFh */,
 		  "device_over_temperature_critical endianness wrong");
-	ASSERT_EQ(ret.device_under_temperature_critical_alert_threshold, 0xCAFE,
+	ASSERT_EQ(ret.device_under_temperature_critical_alert_threshold, -0x3502 /* CAFEh */,
 		  "device_under_temperature_critical endianness wrong");
-	ASSERT_EQ(ret.device_over_temperature_programmable_warning_threshold, 0xDEAD,
+	ASSERT_EQ(ret.device_over_temperature_programmable_warning_threshold, -0x2153 /* DEADh */,
 		  "device_over_temperature_programmable endianness wrong");
-	ASSERT_EQ(ret.device_under_temperature_programmable_warning_threshold, 0xF00D,
+	ASSERT_EQ(ret.device_under_temperature_programmable_warning_threshold, -0x0FF3 /* F00Dh */,
 		  "device_under_temperature_programmable endianness wrong");
 	ASSERT_EQ(ret.corrected_volatile_mem_error_programmable_warning_threshold, 0x1234,
 		  "corrected_volatile_mem_error endianness wrong");
@@ -13269,8 +13275,8 @@ static int test_endian_set_alert_config_request(void)
 	req.valid_alert_actions = 0xFF;
 	req.enable_alert_actions = 0x0F;
 	req.life_used_programmable_warning_threshold = 0x40;
-	req.device_over_temperature_programmable_warning_threshold = 0xBEEF;
-	req.device_under_temperature_programmable_warning_threshold = 0xCAFE;
+	req.device_over_temperature_programmable_warning_threshold = -0x4111; /* BEEFh */
+	req.device_under_temperature_programmable_warning_threshold = -0x3502; /* CAFEh */
 	req.corrected_volatile_mem_error_programmable_warning_threshold = 0xDEAD;
 	req.corrected_persistent_mem_error_programmable_warning_threshold = 0xF00D;
 
@@ -13314,6 +13320,112 @@ static int test_endian_set_alert_config_request(void)
 	/* corrected_persistent: 0xF00D -> 0D F0 */
 	ASSERT_EQ(cmd_payload[10], 0x0D, "corrected_persistent low byte wrong");
 	ASSERT_EQ(cmd_payload[11], 0xF0, "corrected_persistent high byte wrong");
+
+	return 0;
+}
+
+/*
+ * Temperatures are in degrees Celsius, as 2's complement values: CXL r4.0
+ * Table 8-315 (Device Temperature) and Table 8-316 (the over- and
+ * under-temperature thresholds). -5 C is FFFBh on the wire, and must read
+ * as -5, not 65531.
+ */
+static int test_negative_temperature_health_info(void)
+{
+	uint8_t wire_rsp[18] = {0};
+	struct cxlmi_cmd_memdev_get_health_info_rsp ret = {0};
+	int rc;
+
+	/* device_temperature: -5 C, FFFBh in LE */
+	wire_rsp[4] = 0xFB; wire_rsp[5] = 0xFF;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x42, 0x00, CXLMI_RET_SUCCESS,
+				wire_rsp, sizeof(wire_rsp));
+	rc = cxlmi_cmd_memdev_get_health_info(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.device_temperature, -5, "device_temperature not -5");
+	ASSERT_TRUE(ret.device_temperature < 0,
+		    "device_temperature does not compare below 0");
+
+	return 0;
+}
+
+static int test_negative_temperature_get_alert_config(void)
+{
+	uint8_t wire_rsp[16] = {0};
+	struct cxlmi_cmd_memdev_get_alert_config_rsp ret = {0};
+	int rc;
+
+	/* over-temperature critical: 2 C, 0002h in LE */
+	wire_rsp[4] = 0x02; wire_rsp[5] = 0x00;
+	/* under-temperature critical: -40 C, FFD8h in LE */
+	wire_rsp[6] = 0xD8; wire_rsp[7] = 0xFF;
+	/* over-temperature programmable warning: -1 C, FFFFh in LE */
+	wire_rsp[8] = 0xFF; wire_rsp[9] = 0xFF;
+	/* under-temperature programmable warning: -5 C, FFFBh in LE */
+	wire_rsp[10] = 0xFB; wire_rsp[11] = 0xFF;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x42, 0x01, CXLMI_RET_SUCCESS,
+				wire_rsp, sizeof(wire_rsp));
+	rc = cxlmi_cmd_memdev_get_alert_config(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.device_over_temperature_critical_alert_threshold, 2,
+		  "over-temperature critical threshold not 2");
+	ASSERT_EQ(ret.device_under_temperature_critical_alert_threshold, -40,
+		  "under-temperature critical threshold not -40");
+	ASSERT_EQ(ret.device_over_temperature_programmable_warning_threshold, -1,
+		  "over-temperature warning threshold not -1");
+	ASSERT_EQ(ret.device_under_temperature_programmable_warning_threshold, -5,
+		  "under-temperature warning threshold not -5");
+	ASSERT_TRUE(ret.device_under_temperature_critical_alert_threshold <
+		    ret.device_under_temperature_programmable_warning_threshold,
+		    "-40 C does not compare below -5 C");
+
+	return 0;
+}
+
+/*
+ * The thresholds Set Alert Configuration programs (CXL r4.0 Table 8-317)
+ * are those Get Alert Configuration reports in 2's complement (Table 8-316).
+ */
+static int test_negative_temperature_set_alert_config(void)
+{
+	struct cxlmi_cmd_memdev_set_alert_config_req req = {0};
+	uint8_t cmd_payload[256];
+	size_t cmd_payload_size = sizeof(cmd_payload);
+	int rc;
+
+	req.valid_alert_actions = 0x06;
+	req.enable_alert_actions = 0x06;
+	req.device_over_temperature_programmable_warning_threshold = -5;
+	req.device_under_temperature_programmable_warning_threshold = -40;
+	/* The bytes alone do not tell: -5 in a uint16_t is 65531, still FB FF */
+	ASSERT_TRUE(req.device_over_temperature_programmable_warning_threshold < 0,
+		    "over-temperature threshold does not compare below 0");
+	ASSERT_TRUE(req.device_under_temperature_programmable_warning_threshold < 0,
+		    "under-temperature threshold does not compare below 0");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x42, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_alert_config(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, cmd_payload,
+				    &cmd_payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_payload_size, 12, "wrong payload size");
+	/* -5 C -> FB FF */
+	ASSERT_EQ(cmd_payload[4], 0xFB, "over-temperature low byte wrong");
+	ASSERT_EQ(cmd_payload[5], 0xFF, "over-temperature high byte wrong");
+	/* -40 C -> D8 FF */
+	ASSERT_EQ(cmd_payload[6], 0xD8, "under-temperature low byte wrong");
+	ASSERT_EQ(cmd_payload[7], 0xFF, "under-temperature high byte wrong");
 
 	return 0;
 }
@@ -17257,6 +17369,9 @@ int main(void)
 	RUN_TEST(test_endian_health_info);
 	RUN_TEST(test_endian_get_alert_config);
 	RUN_TEST(test_endian_set_alert_config_request);
+	RUN_TEST(test_negative_temperature_health_info);
+	RUN_TEST(test_negative_temperature_get_alert_config);
+	RUN_TEST(test_negative_temperature_set_alert_config);
 	RUN_TEST(test_endian_fmapi_get_dcd_info);
 	RUN_TEST(test_endian_get_poison_list_request);
 	RUN_TEST(test_endian_get_poison_list_response);
