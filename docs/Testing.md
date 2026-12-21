@@ -111,6 +111,60 @@ Tests 61 Fabric Manager API commands including:
 - **GAE Management** (to the FM's PBR switch): identify VCS GAE, get VCS
   PID access vectors, get VendPrefixL0 state
 
+#### G-FAM Scenario (`cxl-test-gfam`)
+
+The G-FAM commands end to end, in the order a fabric uses them, against a
+PBR fabric with a G-FAM Device (GFD) and a host's GAE (CXL r4.0 Sections
+7.7.2, 7.7.14 and 7.7.15). **It changes the fabric: run it only on a test
+fabric.** The FM must already own it: the PBR switch and the GFDs claimed,
+their PIDs routed, and the GFDs, and a spare PID with no GFD, enabled in
+the host's GFD Mapping Vector (5902h).
+
+- **FM side** (`--fm`, the FM's endpoint; the GFD by Fabric Crawl Out to
+  `--gfd`): identify GFD, status, DMPs (their lengths make up the total
+  capacity, and a write-back), DC regions (a block size that is not the
+  DMP's is Invalid Input, and a write-back), add 1 GB tagged T1 and read
+  the extent list, Read CDAT, Get and Set GDT Configuration (Prohibited on
+  the FM Interface), the SAT entry of the host's PID with Notify RPID, list
+  tags, add and remove a reference, release T1, QoS control, status and
+  bandwidth limits (set, read back and restored), and the GAE Management
+  commands for VCS 0, VendPrefixL0 as the host's GAE then reports it.
+- **Host side** (`--gae`, the GAE's endpoint): identify GAE, the GMV and
+  VTV, FAST and IDT, the GAM Buffer and the GAM the SAT update sends to it,
+  the PID Interrupt Vector; then the GFD's Host Interface through the proxy
+  tunnel hop (`cxlmi_endpoint_set_proxy_buffer()`): what it must support
+  (Identify, Identify GFD, status, DC regions, the host's extent list, Read
+  CDAT, all compared with what the FM reads, and Get and Set GDT
+  Configuration of the host's own RPID, another's refused) and, if it has
+  them, the optional reads; then Proxy GFD Management by hand: two threads
+  at once and the GAE's admission errors (Invalid Input, Resources
+  Exhausted), the proxied Identify GFD compared with the FM's, a Set GDT
+  Configuration that the FM disables the GFD under before it is pulled
+  (nothing is written, the thread stays In Progress until cancelled, and
+  the GDT shows it never ran), and a cancelled thread that writes nothing.
+
+`--expect` gives what the fabric was configured with, as `name=value`
+pairs (see `--help`), and each is checked against what the GFD and the
+GAE report. Commands that no path here carries, and the optional ones a
+GFD's Host Interface does not have, are reported as skipped, with why.
+
+The host side needs root: the GAE reads and writes two pages of the
+program's memory by DMA, at bus addresses from `/proc/self/pagemap`, which
+assumes there is no IOMMU (as in a QEMU guest); the program also sets Bus
+Master Enable on the GAE's PCI function (`--gae-pci`, or else QEMU's CXL
+Switch Mailbox CCI if there is just one). `--proxy-delay-ms` is how long the
+GAE takes to proxy a command: the endpoint's timeout is set to twice that,
+so over MCTP it can be at most 3000. A side whose GFD or GAE is not there is
+skipped: the endpoint cannot be opened, nothing at the PID answers Identify
+as a GFD, or Identify GAE is unsupported. If everything is skipped, the
+program exits 2. A GFD that answers Identify but not Identify GFD (one the
+FM has not claimed) fails.
+
+```bash
+sudo ./build/tests/cxl-test-gfam --fm mctp:1,11 --gae mctp:1,8 \
+    --gfd 0x200 --gfd2 0x201 --proxy-delay-ms 3000
+```
+
 ### Transport Options
 
 All test programs support two transport mechanisms:

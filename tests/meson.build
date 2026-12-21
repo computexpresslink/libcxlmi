@@ -162,6 +162,15 @@ executable(
     include_directories: [inc]
 )
 
+# The G-FAM scenario: fabric-changing, for a test fabric only; run by hand,
+# not as a meson test
+executable(
+    'cxl-test-gfam',
+    ['cxl-test-gfam.c'],
+    dependencies: libcxlmi_dep,
+    include_directories: [inc]
+)
+
 # The test runs the build machine's python3, which cannot load a cross-built
 # libcxlmi; it would fail, or silently load an installed native copy.
 if build_python and not meson.is_cross_build()
