@@ -2595,4 +2595,75 @@ struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req {
 	uint16_t idt_dpid[];
 } __attribute__((packed));
 
+
+/*
+ * CXL r4.0 Section 7.7.15.1 Identify VCS GAE (Opcode 5900h), Table 7-184.
+ * The response is that of Identify GAE, Table 7-159:
+ * struct cxlmi_cmd_fmapi_identify_gae_rsp.
+ */
+struct cxlmi_cmd_fmapi_identify_vcs_gae_req {
+	uint8_t vcs_id;
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.15.2 Get VCS PID Access Vectors (Opcode 5901h),
+ * Table 7-185. The response is that of Get PID Access Vectors, Table
+ * 7-165: struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp.
+ */
+struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req {
+	uint8_t vcs_id;
+	uint8_t rsvd[3];
+	uint32_t start_byte;
+	uint32_t num_bytes;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.15.3 Configure VCS PID Access (Opcode 5902h), Table
+ * 7-186. pid_operation is the PID in bits 11:0 and the Operation in bits
+ * 14:12 (enum cxlmi_gae_pid_operation); bit 15 is reserved. The four ACPI
+ * HMAT fields are reserved for operations 1 and 3, and are sent as given.
+ */
+struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint16_t pid_operation;
+	uint64_t latency_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_base_unit;
+	uint16_t bw_entry;
+} __attribute__((packed));
+
+enum cxlmi_gae_pid_operation {
+	CXLMI_GAE_PID_OP_ENABLE_GMV = 0,
+	CXLMI_GAE_PID_OP_DISABLE_GMV = 1,
+	CXLMI_GAE_PID_OP_ENABLE_VTV = 2,
+	CXLMI_GAE_PID_OP_DISABLE_VTV = 3,
+	CXLMI_GAE_PID_OP_UPDATE_LATENCY_BW = 4,
+};
+
+#define CXLMI_GAE_PID_OP_SHIFT	12
+#define CXLMI_GAE_PID_OP_MASK	0x07
+
+/*
+ * CXL r4.0 Section 7.7.15.4 Get VendPrefixL0 State (Opcode 5903h), Tables
+ * 7-187 and 7-188, and Section 7.7.15.5 Set VendPrefixL0 State (Opcode
+ * 5904h), Table 7-189. vendprefixl0 is the CXLMI_VENDPREFIXL0_* enables of
+ * the VCS; bits 7:2 are reserved.
+ */
+struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req {
+	uint8_t vcs_id;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp {
+	uint8_t vendprefixl0;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint8_t vendprefixl0;
+} __attribute__((packed));
+
 #endif

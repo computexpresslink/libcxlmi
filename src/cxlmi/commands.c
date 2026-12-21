@@ -7443,6 +7443,173 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_vcs_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 3);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE_MANAGEMENT,
+			VCS_GAE_IDENTIFY);
+	req_pl = (struct cxlmi_cmd_fmapi_identify_vcs_gae_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+	req_pl->start_vppb = in->start_vppb;
+	req_pl->num_vppbs = in->num_vppbs;
+
+	/* the response of 5800h, Table 7-159 */
+	return identify_gae(ep, ti, req, req_sz, in->num_vppbs, ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+	uint32_t count;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 12);
+	BYTE_VECTOR_RSP_CHECK(ret, vector_data);
+
+	/* a 32-bit Number of Bytes may not fit: ask for no more than does */
+	count = in->num_bytes;
+	cci_rsp_size(sizeof(*ret), sizeof(ret->vector_data[0]), &count);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE_MANAGEMENT,
+			VCS_GAE_GET_PID_ACCESS_VECTORS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+	req_pl->start_byte = cpu_to_le32(in->start_byte);
+	req_pl->num_bytes = cpu_to_le32(count);
+
+	/* the response of 5802h, Table 7-165 */
+	return get_byte_vector(ep, ti, req, req_sz, count,
+			       "VCS PID Access Vectors", ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *in)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+	uint16_t op;
+
+	/* the HMAT fields at 4h, Ch, Eh and 16h */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
+
+	op = (in->pid_operation >> CXLMI_GAE_PID_OP_SHIFT) & CXLMI_GAE_PID_OP_MASK;
+	if (op > CXLMI_GAE_PID_OP_UPDATE_LATENCY_BW) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Configure VCS PID Access: Operation %xh is reserved\n",
+			  op);
+		return -EINVAL;
+	}
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE_MANAGEMENT,
+			VCS_GAE_CONFIGURE_PID_ACCESS);
+	req_pl = (struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+	/* bit 15 is reserved */
+	req_pl->pid_operation = cpu_to_le16(in->pid_operation & 0x7fff);
+	/* reserved for operations 1 and 3: sent as given, as 5706h */
+	req_pl->latency_base_unit = cpu_to_le64(in->latency_base_unit);
+	req_pl->latency_entry = cpu_to_le16(in->latency_entry);
+	req_pl->bw_base_unit = cpu_to_le64(in->bw_base_unit);
+	req_pl->bw_entry = cpu_to_le16(in->bw_entry);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *in,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 1);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE_MANAGEMENT,
+			VCS_GAE_GET_VENDPREFIXL0);
+	req_pl = (struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *)rsp->payload;
+	ret->vendprefixl0 = rsp_pl->vendprefixl0 & CXLMI_VENDPREFIXL0_MASK;
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *in)
+{
+	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 3);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE_MANAGEMENT,
+			VCS_GAE_SET_VENDPREFIXL0);
+	req_pl = (struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *)req->payload;
+	req_pl->vcs_id = in->vcs_id;
+	req_pl->vendprefixl0 = in->vendprefixl0 & CXLMI_VENDPREFIXL0_MASK;
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 		struct cxlmi_tunnel_info *ti,
 		struct cxlmi_cmd_memdev_get_dc_config_req *in,

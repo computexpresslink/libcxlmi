@@ -2712,6 +2712,105 @@ int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
 
+/*
+ * The GAE Management command set (59h), CXL r4.0 Section 7.7.15 and Table
+ * 8-397: the FM's commands to the GAE of a VCS, through a PBR switch's
+ * MCTP-based CCI (MG; 5903h and 5904h O). They are FM-API commands, as the
+ * 58h set.
+ */
+
+/**
+ * cxlmi_cmd_fmapi_identify_vcs_gae() - Identify VCS GAE (5900h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID, Start vPPB Instance (0 for the GAE, 1 and above for the DSP
+ *	vPPBs) and Number of vPPBs, the most entries to return.
+ * @ret: as for cxlmi_cmd_fmapi_identify_gae(), of the GAE of the VCS. It
+ *	must have room for @in->num_vppbs entries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more vPPBs than were requested, or -EPROTO if fewer than
+ * it reports.
+ */
+int cxlmi_cmd_fmapi_identify_vcs_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_vcs_pid_access_vectors() - Get VCS PID Access Vectors
+ *	(5901h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID, Start Byte, the offset into the 400h-byte PID Access Vector,
+ *	and Number of Bytes, the most bytes to return. No more are asked for
+ *	than fit in one CCI message. Reserved bytes are sent as 0.
+ * @ret: as for cxlmi_cmd_fmapi_get_pid_access_vectors(), of the GAE of the
+ *	VCS. It must have room for @in->num_bytes bytes.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the byte range
+ * exceeds the vector or the VCS has no GAE; or a negative errno: -EOVERFLOW
+ * if the switch returns more bytes than were requested, or -EPROTO if fewer
+ * than it reports.
+ */
+int cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_configure_vcs_pid_access() - Configure VCS PID Access
+ *	(5902h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID; the PID (bits 11:0) of a GFD or VendPrefixL0 target and the
+ *	Operation (bits 14:12, enum cxlmi_gae_pid_operation, shifted by
+ *	CXLMI_GAE_PID_OP_SHIFT): enable or disable the PID's access in the
+ *	GMV or the VTV, or update its latency and bandwidth; and the ACPI
+ *	HMAT Latency and Bandwidth Entry Base Units and Entries of the path
+ *	from the host to the target. The HMAT fields are reserved for the
+ *	two disable operations; they are sent as given. Bit 15 and reserved
+ *	bytes are sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * the Operation is a reserved encoding (above 4), and nothing is sent.
+ */
+int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_vendprefixl0_state() - Get VendPrefixL0 State (5903h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID of the VCS to which the GAE or vPPB belongs.
+ * @ret: the CXLMI_VENDPREFIXL0_* enables of the VCS. Reserved bits are
+ *	returned as 0.
+ *
+ * Only a PBR switch that supports VendPrefixL0 implements it.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_get_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *in,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_vendprefixl0_state() - Set VendPrefixL0 State (5904h).
+ * @ep: endpoint, a PBR switch
+ * @ti: tunnel information, or NULL
+ * @in: VCS ID, and the CXLMI_VENDPREFIXL0_* enables to set for it.
+ *	Reserved bits and bytes are sent as 0.
+ *
+ * Only a PBR switch that supports VendPrefixL0 implements it.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *in);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

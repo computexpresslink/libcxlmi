@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **93%** (153 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **96%** (158 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~89% supported)
+## FM-API Commands (~96% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -209,8 +209,8 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | `580Ah`           | Get Proxy Thread Status                  |
 |                                       | `580Bh`           | Cancel Proxy Thread                      |
 | **VCS GAE** |                   |                                            |
-|                                       | `5900h`           | Identify VCS GAE                         |
-|                                       | `5901h`           | Get VCS PID Access Vectors               |
-|                                       | `5902h`           | Configure VCS PID Access                 |
-|                                       | `5903h`           | Get VendPrefixL0 State                   |
-|                                       | `5904h`           | Set VendPrefixL0 State                   |
+|                                       | ✅ `5900h`        | [Identify VCS GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-vcs-gae-5900h) |
+|                                       | ✅ `5901h`        | [Get VCS PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-pid-access-vectors-5901h) |
+|                                       | ✅ `5902h`        | [Configure VCS PID Access](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-vcs-pid-access-5902h) |
+|                                       | ✅ `5903h`        | [Get VendPrefixL0 State](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vendprefixl0-state-5903h) |
+|                                       | ✅ `5904h`        | [Set VendPrefixL0 State](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-vendprefixl0-state-5904h) |

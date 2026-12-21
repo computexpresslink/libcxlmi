@@ -455,6 +455,7 @@ static void test_gfam_list_tags_length(struct env *e)
 static void test_gae_message_types(struct env *e)
 {
 	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 1 };
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req vcs_req = { .num_vppbs = 1 };
 	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_identify_gae_rsp) +
 		    sizeof(struct cxlmi_cmd_fmapi_gae_vppb_info)];
 	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)buf;
@@ -497,7 +498,36 @@ static void test_gae_message_types(struct env *e)
 	      ret->vppb_list[0].num_fast_segments == 0x300,
 	      "ioctl Identify GAE, FM-API on: rc=%d, opcode %04x, %u vPPBs",
 	      rc, fake.top_opcode, ret->num_vppbs);
+
+	/* 5900h, the GAE Management set: FM-API too */
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(ioctl_ep, NULL, &vcs_req, ret);
+	check(rc == 0 && fake.ioctl_hits == hits + 1 &&
+	      fake.top_opcode == 0x5900 && fake.inner_depth == 0 &&
+	      ret->num_vppbs == 1 &&
+	      ret->vppb_list[0].num_fast_segments == 0x300,
+	      "ioctl Identify VCS GAE, FM-API on: rc=%d, opcode %04x, %u vPPBs",
+	      rc, fake.top_opcode, ret->num_vppbs);
 	cxlmi_endpoint_disable_fmapi(ioctl_ep);
+
+	fake_reset();
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(ioctl_ep, NULL, &vcs_req, ret);
+	check(rc == -EOPNOTSUPP && fake.ioctl_hits == hits,
+	      "ioctl Identify VCS GAE, FM-API off: rc=%d, %d ioctls", rc,
+	      fake.ioctl_hits - hits);
+
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(e->ep[T_MCTP], NULL, &vcs_req, ret);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x07 &&
+	      !strcmp(fake.trace, "send(5900) ") && fake.inner_depth == 0,
+	      "mctp direct Identify VCS GAE: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
 
 	/* 5803h: a FAST/IDT command, type 07h too; no PIDs */
 	fake_reset();
@@ -2316,6 +2346,7 @@ static void test_probe_gfd(void)
 		/* a GFD's own commands go out on the CCI socket, as 08h */
 		if (ep && cases[i].type == 0x04) {
 			struct cxlmi_cmd_fmapi_identify_gae_req gae_req = { 0 };
+			struct cxlmi_cmd_fmapi_identify_vcs_gae_req vcs_gae_req = { 0 };
 			struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
 			struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
 
@@ -2335,6 +2366,16 @@ static void test_probe_gfd(void)
 			check(rc == -EOPNOTSUPP && fake.send_types == 0 &&
 			      !fake.trace[0],
 			      "a GFD, FM-API off, Identify GAE: rc=%d, %d sent, trace %s",
+			      rc, fake.send_types, fake.trace);
+
+			/* nor is the GAE Management set */
+			fake_reset();
+			rc = cxlmi_cmd_fmapi_identify_vcs_gae(ep, NULL,
+							      &vcs_gae_req,
+							      &gae);
+			check(rc == -EOPNOTSUPP && fake.send_types == 0 &&
+			      !fake.trace[0],
+			      "a GFD, FM-API off, Identify VCS GAE: rc=%d, %d sent, trace %s",
 			      rc, fake.send_types, fake.trace);
 		}
 		cxlmi_free_ctx(ctx);

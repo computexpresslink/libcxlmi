@@ -78,6 +78,12 @@ command set, as per the latest specification.
    * [Set FAST Segment Entries (5806h)](#set-fast-segment-entries-5806h)
    * [Get IDT DPID Entries (5807h)](#get-idt-dpid-entries-5807h)
    * [Set IDT DPID Entries (5808h)](#set-idt-dpid-entries-5808h)
+* [Global Memory Access Endpoint Management (59h)](#global-memory-access-endpoint-management-59h)
+   * [Identify VCS GAE (5900h)](#identify-vcs-gae-5900h)
+   * [Get VCS PID Access Vectors (5901h)](#get-vcs-pid-access-vectors-5901h)
+   * [Configure VCS PID Access (5902h)](#configure-vcs-pid-access-5902h)
+   * [Get VendPrefixL0 State (5903h)](#get-vendprefixl0-state-5903h)
+   * [Set VendPrefixL0 State (5904h)](#set-vendprefixl0-state-5904h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -2169,4 +2175,147 @@ Command name:
 int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
+   ```
+
+# Global Memory Access Endpoint Management (59h)
+
+## Identify VCS GAE (5900h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_identify_vcs_gae_req {
+	uint8_t vcs_id;
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_gae_vppb_info {
+	uint16_t num_fast_segments;
+	uint8_t rsvd[2];
+};
+
+struct cxlmi_cmd_fmapi_identify_gae_rsp {
+	uint16_t pid_support;
+	uint16_t total_threads;
+	uint16_t available_threads;
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+	struct cxlmi_cmd_fmapi_gae_vppb_info vppb_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_identify_vcs_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
+   ```
+
+## Get VCS PID Access Vectors (5901h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req {
+	uint8_t vcs_id;
+	uint8_t rsvd[3];
+	uint32_t start_byte;
+	uint32_t num_bytes;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
+   ```
+
+## Configure VCS PID Access (5902h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint16_t pid_operation;
+	uint64_t latency_base_unit;
+	uint16_t latency_entry;
+	uint64_t bw_base_unit;
+	uint16_t bw_entry;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *in);
+   ```
+
+## Get VendPrefixL0 State (5903h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req {
+	uint8_t vcs_id;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp {
+	uint8_t vendprefixl0;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *in,
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *ret);
+   ```
+
+## Set VendPrefixL0 State (5904h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req {
+	uint8_t vcs_id;
+	uint8_t rsvd;
+	uint8_t vendprefixl0;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *in);
    ```

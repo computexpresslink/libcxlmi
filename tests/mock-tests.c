@@ -22592,10 +22592,452 @@ static int test_cmd_fmapi_set_idt_dpid_entries_error(void)
 }
 
 /*
+ * The GAE Management command set (59h), CXL r4.0 Section 7.7.15 and Table
+ * 8-397: the FM's commands to the GAE of a VCS.
+ */
+#define GAE_MGMT_SET 0x59
+
+/*
+ * Identify VCS GAE (5900h): the 3-byte request of Table 7-184, VCS ID
+ * first; the response is that of 5800h, Table 7-159, decoded the same way
+ */
+static int test_cmd_fmapi_identify_vcs_gae(void)
+{
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req req = { .vcs_id = 7,
+							    .start_vppb = 1,
+							    .num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(3)], rsp[GAE_ID_SZ(2)], payload[16];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	len = identify_gae_rsp(rsp, 2, 2);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x00, CXLMI_RET_SUCCESS,
+				rsp, len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_MGMT_SET, "command set should be 59h");
+	ASSERT_EQ(cmd, 0x00, "command should be 00h");
+	ASSERT_EQ(payload_size, 3, "request payload is 3 bytes");
+	ASSERT_EQ(payload[0], 7, "VCS ID at 0h");
+	ASSERT_EQ(payload[1], 1, "Start vPPB Instance at 1h");
+	ASSERT_EQ(payload[2], 2, "Number of vPPBs at 2h");
+
+	ASSERT_EQ(ret->pid_support, 0x7fff, "bit 15 not cleared");
+	ASSERT_EQ(ret->total_threads, 0x1234, "Total Number of Supported Threads");
+	ASSERT_EQ(ret->available_threads, 0x0567, "Number of Available Threads");
+	ASSERT_EQ(ret->start_vppb, 1, "Start vPPB Instance");
+	ASSERT_EQ(ret->num_vppbs, 2, "Number of vPPBs");
+	for (i = 0; i < 2; i++) {
+		ASSERT_EQ(ret->vppb_list[i].num_fast_segments, 0x100 * (i + 1),
+			  "Number of FAST Segments");
+		ASSERT_EQ(ret->vppb_list[i].rsvd[0], 0, "reserved byte 2h");
+		ASSERT_EQ(ret->vppb_list[i].rsvd[1], 0, "reserved byte 3h");
+	}
+	for (i = GAE_ID_SZ(2); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the vPPBs returned");
+	return 0;
+}
+
+/* Invalid Input, more vPPBs than asked for, and fewer than reported */
+static int test_cmd_fmapi_identify_vcs_gae_errors(void)
+{
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req req = { .num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(3)], rsp[GAE_ID_SZ(2)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x00, CXLMI_RET_INPUT,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+
+	len = identify_gae_rsp(rsp, 2, 3);
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x00, CXLMI_RET_SUCCESS,
+				rsp, len);
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EOVERFLOW, "more vPPBs than requested");
+	ASSERT_EQ(ret->num_vppbs, 0, "vPPBs reported");
+
+	len = identify_gae_rsp(rsp, 2, 2);
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x00, CXLMI_RET_SUCCESS,
+				rsp, len - 1);
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(test_ep, NULL, &req, ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "vPPBs missing from the response");
+	ASSERT_EQ(ret->num_vppbs, 0, "vPPBs reported");
+	return 0;
+}
+
+/*
+ * Get VCS PID Access Vectors (5901h): the 12-byte request of Table 7-185,
+ * VCS ID, 3 reserved bytes sent as 0, Start Byte at 4h and Number of Bytes
+ * at 8h; the response is that of 5802h
+ */
+static int test_cmd_fmapi_get_vcs_pid_access_vectors(void)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req req;
+	uint8_t ret_buf[GAE_VEC_SZ(8)], rsp[GAE_VEC_SZ(6)], payload[16];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vcs_id = 3;
+	req.start_byte = CXLMI_GAE_VTV_OFFSET;
+	req.num_bytes = 8;
+	len = gae_vec_rsp(rsp, 6, 6);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x01, CXLMI_RET_SUCCESS,
+				rsp, len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(test_ep, NULL, &req,
+							ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_MGMT_SET, "command set should be 59h");
+	ASSERT_EQ(cmd, 0x01, "command should be 01h");
+	ASSERT_EQ(payload_size, 12, "request payload is 12 bytes");
+	ASSERT_EQ(payload[0], 3, "VCS ID at 0h");
+	for (i = 1; i < 4; i++)
+		ASSERT_EQ(payload[i], 0, "reserved request byte");
+	ASSERT_EQ(read_le32(&payload[4]), 0x200, "Start Byte at 4h");
+	ASSERT_EQ(read_le32(&payload[8]), 8, "Number of Bytes at 8h");
+
+	ASSERT_EQ(ret->num_bytes, 6, "Number of Bytes");
+	for (i = 0; i < 6; i++)
+		ASSERT_EQ(ret->vector_data[i], 0xa0 + i, "Vector Data");
+	ASSERT_EQ(ret->vector_data[6], 0x5a, "wrote past the bytes returned");
+	return 0;
+}
+
+/*
+ * Invalid Input, more bytes than asked for, fewer than reported, and a
+ * Number of Bytes no CCI message holds: the request clamped
+ */
+static int test_cmd_fmapi_get_vcs_pid_access_vectors_errors(void)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req req = {
+		.num_bytes = 4,
+	};
+	uint8_t ret_buf[GAE_VEC_SZ(8)], rsp[GAE_VEC_SZ(8)], payload[16];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t payload_size = sizeof(payload), len;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x01, CXLMI_RET_INPUT,
+				NULL, 0);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(test_ep, NULL, &req,
+							ret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret_buf[0], 0x5a, "output written for a failed command");
+
+	len = gae_vec_rsp(rsp, 8, 4);
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x01, CXLMI_RET_SUCCESS,
+				rsp, len);
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(test_ep, NULL, &req,
+							ret);
+	ASSERT_EQ(rc, -EOVERFLOW, "more bytes than requested");
+	ASSERT_EQ(ret->num_bytes, 0, "bytes reported");
+
+	req.num_bytes = 8;
+	len = gae_vec_rsp(rsp, 8, 7);
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x01, CXLMI_RET_SUCCESS,
+				rsp, len);
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(test_ep, NULL, &req,
+							ret);
+	ASSERT_EQ(rc, -EPROTO, "bytes missing from the response");
+	ASSERT_EQ(ret->num_bytes, 0, "bytes reported");
+
+	/* a u32 count past what one message holds is sent clamped */
+	req.num_bytes = 0xffffffff;
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x01, CXLMI_RET_INPUT,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(test_ep, NULL, &req,
+							ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(read_le32(&payload[8]), 0xfffff - 4,
+		  "Number of Bytes not limited to one message");
+	return 0;
+}
+
+/* Send a Configure VCS PID Access of @op for PID @pid; its payload */
+static int configure_vcs_pid_access(uint8_t op, uint16_t pid, uint8_t *payload,
+				    size_t *payload_size)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req req;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vcs_id = 2;
+	req.pid_operation = 0x8000 | (op << CXLMI_GAE_PID_OP_SHIFT) | pid;
+	req.latency_base_unit = 0x0102030405060708ULL;
+	req.latency_entry = 0x1112;
+	req.bw_base_unit = 0x2122232425262728ULL;
+	req.bw_entry = 0x3132;
+
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x02, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_vcs_pid_access(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, payload_size);
+	return rc;
+}
+
+/*
+ * Configure VCS PID Access (5902h): the 18h-byte request of Table 7-186,
+ * PID and Operation in the word at 2h with bit 15 cleared, the HMAT fields
+ * at 4h, Ch, Eh and 16h
+ */
+static int test_cmd_fmapi_configure_vcs_pid_access(void)
+{
+	uint8_t payload[64], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	rc = configure_vcs_pid_access(CXLMI_GAE_PID_OP_UPDATE_LATENCY_BW, 0x0abc,
+				      payload, &payload_size);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, NULL, NULL);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_MGMT_SET, "command set should be 59h");
+	ASSERT_EQ(cmd, 0x02, "command should be 02h");
+	ASSERT_EQ(payload_size, 0x18, "request payload is 18h bytes");
+	ASSERT_EQ(payload[0], 2, "VCS ID at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(read_le16(&payload[2]), 0x4abc,
+		  "PID bits 11:0, Operation 14:12, bit 15 reserved");
+	ASSERT_EQ(read_le64(&payload[4]), 0x0102030405060708ULL,
+		  "Latency Entry Base Unit at 4h");
+	ASSERT_EQ(read_le16(&payload[0x0c]), 0x1112, "Latency Entry at Ch");
+	ASSERT_EQ(read_le64(&payload[0x0e]), 0x2122232425262728ULL,
+		  "BW Entry Base Unit at Eh");
+	ASSERT_EQ(read_le16(&payload[0x16]), 0x3132, "BW Entry at 16h");
+	return 0;
+}
+
+/* The reserved Operation encodings 5-7: -EINVAL, nothing sent */
+static int test_cmd_fmapi_configure_vcs_pid_access_bad_op(void)
+{
+	uint8_t payload[64], op;
+	size_t payload_size = sizeof(payload);
+	unsigned int before, sent;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	for (op = 5; op <= 7; op++) {
+		cxlmi_mock_get_stats(test_ep, &before, NULL);
+		rc = configure_vcs_pid_access(op, 1, payload, &payload_size);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		ASSERT_EQ(rc, -EINVAL, "a reserved Operation");
+		ASSERT_EQ(sent, before, "a reserved Operation sent");
+	}
+	teardown();
+	return 0;
+}
+
+/*
+ * The HMAT fields are reserved for the disable operations, 1 and 3, and
+ * are sent as given (as 5706h); and for an enable, 0 and 2
+ */
+static int test_cmd_fmapi_configure_vcs_pid_access_as_given(void)
+{
+	static const uint8_t ops[] = { 0, 1, 2, 3 };
+	uint8_t payload[64];
+	size_t payload_size, i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	for (i = 0; i < sizeof(ops); i++) {
+		payload_size = sizeof(payload);
+		rc = configure_vcs_pid_access(ops[i], 0x123, payload,
+					      &payload_size);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(read_le16(&payload[2]),
+			  (ops[i] << CXLMI_GAE_PID_OP_SHIFT) | 0x123,
+			  "PID and Operation");
+		ASSERT_EQ(read_le64(&payload[4]), 0x0102030405060708ULL,
+			  "Latency Entry Base Unit sent as given");
+		ASSERT_EQ(read_le16(&payload[0x0c]), 0x1112,
+			  "Latency Entry sent as given");
+		ASSERT_EQ(read_le64(&payload[0x0e]), 0x2122232425262728ULL,
+			  "BW Entry Base Unit sent as given");
+		ASSERT_EQ(read_le16(&payload[0x16]), 0x3132,
+			  "BW Entry sent as given");
+	}
+	teardown();
+	return 0;
+}
+
+static int test_cmd_fmapi_configure_vcs_pid_access_error(void)
+{
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req req = {0};
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x02, CXLMI_RET_INPUT,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_vcs_pid_access(test_ep, NULL, &req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/*
+ * Get VendPrefixL0 State (5903h): the 1-byte request of Table 7-187, the
+ * 1-byte response of Table 7-188 with bits 7:2 cleared
+ */
+static int test_cmd_fmapi_get_vendprefixl0_state(void)
+{
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req req = { .vcs_id = 5 };
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp ret;
+	uint8_t rsp[1] = { 0xfe }, payload[8], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x03, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	ret.vendprefixl0 = 0x5a;
+	rc = cxlmi_cmd_fmapi_get_vendprefixl0_state(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_MGMT_SET, "command set should be 59h");
+	ASSERT_EQ(cmd, 0x03, "command should be 03h");
+	ASSERT_EQ(payload_size, 1, "request payload is 1 byte");
+	ASSERT_EQ(payload[0], 5, "VCS ID at 0h");
+	ASSERT_EQ(ret.vendprefixl0, CXLMI_VENDPREFIXL0_INGRESS_REQ,
+		  "bits 7:2 reserved");
+
+	rsp[0] = 0x01;
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x03, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_get_vendprefixl0_state(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.vendprefixl0, CXLMI_VENDPREFIXL0_EGRESS_REQ, "bit 0");
+
+	/* Unsupported: the switch does not support VendPrefixL0 */
+	ret.vendprefixl0 = 0x5a;
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x03,
+				CXLMI_RET_UNSUPPORTED, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_vendprefixl0_state(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	ASSERT_EQ(ret.vendprefixl0, 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * Set VendPrefixL0 State (5904h): the 3-byte request of Table 7-189,
+ * reserved byte 1h and bits 7:2 of 2h sent as 0
+ */
+static int test_cmd_fmapi_set_vendprefixl0_state(void)
+{
+	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req req;
+	uint8_t payload[8], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vcs_id = 6;
+	req.vendprefixl0 = 0xfd;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x04, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_vendprefixl0_state(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_MGMT_SET, "command set should be 59h");
+	ASSERT_EQ(cmd, 0x04, "command should be 04h");
+	ASSERT_EQ(payload_size, 3, "request payload is 3 bytes");
+	ASSERT_EQ(payload[0], 6, "VCS ID at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(payload[2], CXLMI_VENDPREFIXL0_EGRESS_REQ,
+		  "enables, bits 7:2 reserved");
+
+	cxlmi_mock_set_response(test_ep, GAE_MGMT_SET, 0x04, CXLMI_RET_INPUT,
+				NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_vendprefixl0_state(test_ep, NULL, &req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/*
+ * Configure VCS PID Access (5902h): the PID/Operation word and the four
+ * HMAT fields, at their odd offsets 4h, Ch, Eh and 16h, little-endian byte
+ * by byte
+ */
+static int test_endian_configure_vcs_pid_access(void)
+{
+	static const uint8_t want[0x18] = {
+		0x09, 0x00, 0x21, 0x43,
+		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+		0x0b, 0x0a,
+		0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+		0x1b, 0x1a,
+	};
+	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req req = {
+		.vcs_id = 9,
+		.pid_operation = (CXLMI_GAE_PID_OP_UPDATE_LATENCY_BW <<
+				  CXLMI_GAE_PID_OP_SHIFT) | 0x321,
+		.latency_base_unit = 0x0102030405060708ULL,
+		.latency_entry = 0x0a0b,
+		.bw_base_unit = 0x1112131415161718ULL,
+		.bw_entry = 0x1a1b,
+	};
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload), i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x59, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_configure_vcs_pid_access(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5902h failed");
+	ASSERT_EQ(payload_size, sizeof(want), "request payload is 18h bytes");
+	for (i = 0; i < sizeof(want); i++)
+		ASSERT_EQ(payload[i], want[i], "5902h request byte");
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. The GAE
- * commands (58h) are (Table 8-397): it does not. One row per command set
- * this file covers, and in 58h one for the FAST/IDT commands too.
+ * commands (58h) and the GAE Management commands (59h) are (Table 8-397):
+ * it does not. One row per command set this file covers, and in 58h one
+ * for the FAST/IDT commands too.
  */
 static int test_gfam_fmapi_gate(void)
 {
@@ -22603,6 +23045,7 @@ static int test_gfam_fmapi_gate(void)
 	struct cxlmi_cmd_fmapi_identify_gae_req gae_req = { 0 };
 	struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
 	struct cxlmi_cmd_fmapi_set_fast_idt_config_req fast_idt = { 0 };
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req vcs_gae_req = { 0 };
 	uint8_t rsp[IDENTIFY_GFD_SZ];
 	unsigned int sent, before;
 	int rc;
@@ -22632,6 +23075,12 @@ static int test_gfam_fmapi_gate(void)
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	ASSERT_EQ(rc, -EOPNOTSUPP, "5804h without FM-API");
 	ASSERT_EQ(sent, before, "5804h sent without FM-API");
+
+	/* 59h: Identify VCS GAE */
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(test_ep, NULL, &vcs_gae_req, &gae);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(rc, -EOPNOTSUPP, "5900h without FM-API");
+	ASSERT_EQ(sent, before, "5900h sent without FM-API");
 
 	teardown();
 	return 0;
@@ -23096,6 +23545,16 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_set_fast_segment_entries_error);
 	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries);
 	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries_error);
+	RUN_TEST(test_cmd_fmapi_identify_vcs_gae);
+	RUN_TEST(test_cmd_fmapi_identify_vcs_gae_errors);
+	RUN_TEST(test_cmd_fmapi_get_vcs_pid_access_vectors);
+	RUN_TEST(test_cmd_fmapi_get_vcs_pid_access_vectors_errors);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_bad_op);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_as_given);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_error);
+	RUN_TEST(test_cmd_fmapi_get_vendprefixl0_state);
+	RUN_TEST(test_cmd_fmapi_set_vendprefixl0_state);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);
@@ -23364,6 +23823,7 @@ int main(void)
 	RUN_TEST(test_endian_fmapi_set_ld_allocations_response);
 	RUN_TEST(test_endian_gfd_dc_add);
 	RUN_TEST(test_endian_gdt_config);
+	RUN_TEST(test_endian_configure_vcs_pid_access);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

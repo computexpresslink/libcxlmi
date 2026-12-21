@@ -1263,6 +1263,7 @@ static bool cxlmi_cmd_is_fmapi(int cmdset)
 	case DCD_MANAGEMENT:
 	case PBR_SWITCH:
 	case GAE:
+	case GAE_MANAGEMENT:
 		return true;
 	default:
 		return false;

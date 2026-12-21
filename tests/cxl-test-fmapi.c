@@ -2042,6 +2042,114 @@ out:
 }
 
 /*
+ * The GAE Management commands (59h) are the FM's, to a PBR switch: each
+ * SKIPs on an endpoint that is not one, which answers Unsupported.
+ */
+static void test_identify_vcs_gae(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_identify_vcs_gae_req req = {0};
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + sizeof(rsp->vppb_list[0]));
+	if (!rsp) {
+		TEST_FAIL("identify_vcs_gae", "allocation failed");
+		return;
+	}
+
+	req.vcs_id = 0;
+	req.start_vppb = 0;
+	req.num_vppbs = 1;
+
+	rc = cxlmi_cmd_fmapi_identify_vcs_gae(ep, get_tunnel_info(), &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("identify_vcs_gae", "not a PBR switch");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("identify_vcs_gae", "VCS 0 has no GAE");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("identify_vcs_gae", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("identify_vcs_gae");
+	if (verbose)
+		printf("           enabled PIDs: %u, threads: %u of %u available, vPPBs: %u\n",
+		       rsp->pid_support & CXLMI_GAE_ENABLED_PIDS_MASK,
+		       rsp->available_threads, rsp->total_threads,
+		       rsp->num_vppbs);
+out:
+	free(rsp);
+}
+
+/* The first 40h bytes of VCS 0's GMV */
+static void test_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + 0x40);
+	if (!rsp) {
+		TEST_FAIL("get_vcs_pid_access_vectors", "allocation failed");
+		return;
+	}
+
+	req.vcs_id = 0;
+	req.start_byte = CXLMI_GAE_GMV_OFFSET;
+	req.num_bytes = 0x40;
+
+	rc = cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(ep, get_tunnel_info(),
+							&req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_vcs_pid_access_vectors", "not a PBR switch");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_vcs_pid_access_vectors", "VCS 0 has no GAE");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_vcs_pid_access_vectors", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_vcs_pid_access_vectors");
+	if (verbose)
+		print_pid_vector("GFD Mapping Vector", 0, rsp->num_bytes,
+				 rsp->vector_data);
+out:
+	free(rsp);
+}
+
+static void test_get_vendprefixl0_state(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req req = {0};
+	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp rsp;
+	int rc;
+
+	req.vcs_id = 0;
+	rc = cxlmi_cmd_fmapi_get_vendprefixl0_state(ep, get_tunnel_info(), &req,
+						    &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_vendprefixl0_state",
+			  "no PBR switch with VendPrefixL0");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_vendprefixl0_state", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_vendprefixl0_state");
+	if (verbose)
+		printf("           VendPrefixL0 enables: 0x%x\n", rsp.vendprefixl0);
+}
+
+/*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
  * These tests verify that commands can be properly tunneled:
@@ -2381,6 +2489,11 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_fast_idt_caps(ep);
 	test_get_fast_segment_entries(ep);
 	test_get_idt_dpid_entries(ep);
+
+	/* GAE Management Commands */
+	test_identify_vcs_gae(ep);
+	test_get_vcs_pid_access_vectors(ep);
+	test_get_vendprefixl0_state(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

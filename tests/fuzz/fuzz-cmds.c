@@ -134,7 +134,10 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	/* a PID list of up to FFh, in a fixed 218h-byte result */	\
 	X(0x5803, cxlmi_cmd_fmapi_get_fast_idt_caps,			\
 	  cxlmi_cmd_fmapi_get_fast_idt_caps_req,			\
-	  cxlmi_cmd_fmapi_get_fast_idt_caps_rsp)
+	  cxlmi_cmd_fmapi_get_fast_idt_caps_rsp)			\
+	X(0x5903, cxlmi_cmd_fmapi_get_vendprefixl0_state,		\
+	  cxlmi_cmd_fmapi_get_vendprefixl0_state_req,			\
+	  cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp)
 
 /*
  * Commands with a fixed-size input and no output: only the response
@@ -196,7 +199,12 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x5716, cxlmi_cmd_fmapi_configure_vcs_ldst_access,		\
 	  cxlmi_cmd_fmapi_configure_vcs_ldst_access_req)		\
 	X(0x5804, cxlmi_cmd_fmapi_set_fast_idt_config,			\
-	  cxlmi_cmd_fmapi_set_fast_idt_config_req)
+	  cxlmi_cmd_fmapi_set_fast_idt_config_req)			\
+	/* Operation 5-7 fails with EINVAL, unsent */			\
+	X(0x5902, cxlmi_cmd_fmapi_configure_vcs_pid_access,		\
+	  cxlmi_cmd_fmapi_configure_vcs_pid_access_req)			\
+	X(0x5904, cxlmi_cmd_fmapi_set_vendprefixl0_state,		\
+	  cxlmi_cmd_fmapi_set_vendprefixl0_state_req)
 
 /* Commands with neither input nor output */
 #define FZ_NONE_LIST(X)							\
@@ -958,6 +966,29 @@ VAR_RET(cxlmi_cmd_fmapi_get_pid_access_vectors,
 	LAV_ROOM(in->num_bytes))
 VAR_CALL(cxlmi_cmd_fmapi_get_pid_access_vectors)
 
+/* 5900h: as 5800h */
+VAR_IN(cxlmi_cmd_fmapi_identify_vcs_gae,
+       sizeof(struct cxlmi_cmd_fmapi_identify_vcs_gae_req))
+VAR_FIX(cxlmi_cmd_fmapi_identify_vcs_gae,
+	cxlmi_cmd_fmapi_identify_vcs_gae_req, in->num_vppbs = p[0])
+VAR_RET(cxlmi_cmd_fmapi_identify_vcs_gae,
+	cxlmi_cmd_fmapi_identify_vcs_gae_req,
+	sizeof(struct cxlmi_cmd_fmapi_identify_gae_rsp) +
+	in->num_vppbs * ELEM(cxlmi_cmd_fmapi_identify_gae_rsp, vppb_list))
+VAR_CALL(cxlmi_cmd_fmapi_identify_vcs_gae)
+
+/* 5901h: as 5802h */
+VAR_IN(cxlmi_cmd_fmapi_get_vcs_pid_access_vectors,
+       sizeof(struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req))
+VAR_FIX(cxlmi_cmd_fmapi_get_vcs_pid_access_vectors,
+	cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req,
+	in->num_bytes = LAV_BYTES(p))
+VAR_RET(cxlmi_cmd_fmapi_get_vcs_pid_access_vectors,
+	cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req,
+	sizeof(struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp) +
+	LAV_ROOM(in->num_bytes))
+VAR_CALL(cxlmi_cmd_fmapi_get_vcs_pid_access_vectors)
+
 /* 5805h, 5807h: a count of entries */
 COUNTED(cxlmi_cmd_fmapi_get_fast_segment_entries,
 	cxlmi_cmd_fmapi_get_fast_segment_entries_req,
@@ -1129,6 +1160,8 @@ const struct fz_cmd fz_cmds[] = {
 	  in_cxlmi_cmd_fmapi_set_idt_dpid_entries,
 	  fix_cxlmi_cmd_fmapi_set_idt_dpid_entries, NULL,
 	  call_cxlmi_cmd_fmapi_set_idt_dpid_entries, NULL },
+	VAR(0x5900, cxlmi_cmd_fmapi_identify_vcs_gae),
+	VAR(0x5901, cxlmi_cmd_fmapi_get_vcs_pid_access_vectors),
 	{ 0x0104, "cxlmi_notify_get_enabled", NULL, NULL,
 	  ret_notify_get_enabled, call_notify_get_enabled, NULL },
 	{ 0xc000, "cxlmi_cmd_vendor_specific", in_vendor_specific, NULL,
