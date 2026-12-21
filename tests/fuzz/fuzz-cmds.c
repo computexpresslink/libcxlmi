@@ -135,6 +135,16 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x5803, cxlmi_cmd_fmapi_get_fast_idt_caps,			\
 	  cxlmi_cmd_fmapi_get_fast_idt_caps_req,			\
 	  cxlmi_cmd_fmapi_get_fast_idt_caps_rsp)			\
+	/* sizes under 12 fail with EINVAL, unsent */			\
+	X(0x5809, cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd,			\
+	  cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req,			\
+	  cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp)			\
+	X(0x580a, cxlmi_cmd_fmapi_get_proxy_thread_status,		\
+	  cxlmi_cmd_fmapi_get_proxy_thread_status_req,			\
+	  cxlmi_cmd_fmapi_get_proxy_thread_status_rsp)			\
+	X(0x580b, cxlmi_cmd_fmapi_cancel_proxy_thread,			\
+	  cxlmi_cmd_fmapi_cancel_proxy_thread_req,			\
+	  cxlmi_cmd_fmapi_cancel_proxy_thread_rsp)			\
 	X(0x5903, cxlmi_cmd_fmapi_get_vendprefixl0_state,		\
 	  cxlmi_cmd_fmapi_get_vendprefixl0_state_req,			\
 	  cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp)

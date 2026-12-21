@@ -896,6 +896,9 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_fmapi_set_fast_segment_entries()` - Set FAST segment entries
 - `cxlmi_cmd_fmapi_get_idt_dpid_entries()` - Get IDT DPID entries
 - `cxlmi_cmd_fmapi_set_idt_dpid_entries()` - Set IDT DPID entries
+- `cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd()` - Proxy a GFD management command
+- `cxlmi_cmd_fmapi_get_proxy_thread_status()` - Get proxy thread status
+- `cxlmi_cmd_fmapi_cancel_proxy_thread()` - Cancel proxy thread
 - `cxlmi_cmd_fmapi_identify_vcs_gae()` - Identify VCS GAE
 - `cxlmi_cmd_fmapi_get_vcs_pid_access_vectors()` - Get VCS PID access vectors
 - `cxlmi_cmd_fmapi_configure_vcs_pid_access()` - Configure VCS PID access

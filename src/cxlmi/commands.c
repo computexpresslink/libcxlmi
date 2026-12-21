@@ -7443,6 +7443,145 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+CXLMI_EXPORT int cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *in,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *req_pl;
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	/* the u64 addresses at 2h and Ch */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x16);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 3);
+
+	/* each is a CCI message, as 5701h's Command Size */
+	if (in->request_size < sizeof(struct cxlmi_cci_msg) ||
+	    in->max_response_size < sizeof(struct cxlmi_cci_msg)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Proxy GFD Management Command: %u byte request, %u byte response: a CCI message is at least %zu\n",
+			  in->request_size, in->max_response_size,
+			  sizeof(struct cxlmi_cci_msg));
+		return -EINVAL;
+	}
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_PROXY_GFD_MGMT_CMD);
+	req_pl = (struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *)req->payload;
+	req_pl->pbr_id = cpu_to_le16(in->pbr_id & CXLMI_PBR_PID_MASK);
+	/* the caller's bus addresses, and sizes above 400h, are the GAE's */
+	req_pl->request_addr = cpu_to_le64(in->request_addr);
+	req_pl->request_size = cpu_to_le16(in->request_size);
+	req_pl->response_addr = cpu_to_le64(in->response_addr);
+	req_pl->max_response_size = cpu_to_le16(in->max_response_size);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *)rsp->payload;
+	ret->csn = rsp_pl->csn & CXLMI_GAE_PROXY_CSN_MASK;
+	ret->available_threads = le16_to_cpu(rsp_pl->available_threads);
+
+	return rc;
+}
+
+/* CXL r4.0 Tables 7-180 and 7-182: bit 15 of the Thread Handle is reserved */
+#define CXLMI_GAE_PROXY_THREAD_MASK	0x7fff
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_proxy_thread_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *in,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_GET_PROXY_THREAD_STATUS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *)req->payload;
+	req_pl->thread = cpu_to_le16(in->thread & CXLMI_GAE_PROXY_THREAD_MASK);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *)rsp->payload;
+	ret->in_progress = rsp_pl->in_progress & CXLMI_GAE_PROXY_IN_PROGRESS;
+	ret->rsvd = 0;
+	ret->available_threads = le16_to_cpu(rsp_pl->available_threads);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_cancel_proxy_thread(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *in,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *req_pl;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_CANCEL_PROXY_THREAD);
+	req_pl = (struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *)req->payload;
+	req_pl->thread = cpu_to_le16(in->thread & CXLMI_GAE_PROXY_THREAD_MASK);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp *)rsp->payload;
+	ret->available_threads = le16_to_cpu(rsp_pl->available_threads);
+
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_vcs_gae(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *in,

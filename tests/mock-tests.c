@@ -23033,6 +23033,362 @@ static int test_endian_configure_vcs_pid_access(void)
 }
 
 /*
+ * Proxy GFD Management Command (5809h): the 16h-byte request of Table
+ * 7-178, the PID's reserved bits 15:12 cleared, the addresses and sizes
+ * sent as given; the 3-byte response of Table 7-179, CSN bits 7:3 cleared
+ */
+static int test_cmd_fmapi_proxy_gfd_mgmt_cmd(void)
+{
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.pbr_id = 0xf123,
+		.request_addr = 0x1122334455667788ULL,
+		.request_size = 0x10,
+		.response_addr = 0x99aabbccddeeff00ULL,
+		.max_response_size = 0x400,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp ret;
+	uint8_t rsp[3] = { 0xfd, 0x34, 0x12 }, payload[32], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x09, "command should be 09h");
+	ASSERT_EQ(payload_size, 0x16, "request payload is 16h bytes");
+	ASSERT_EQ(read_le16(&payload[0]), 0x123, "PBR-ID, bits 15:12 reserved");
+	ASSERT_TRUE(read_le64(&payload[2]) == 0x1122334455667788ULL,
+		    "Request Address at 2h");
+	ASSERT_EQ(read_le16(&payload[0x0a]), 0x10, "Request Size at Ah");
+	ASSERT_TRUE(read_le64(&payload[0x0c]) == 0x99aabbccddeeff00ULL,
+		    "Response Address at Ch");
+	ASSERT_EQ(read_le16(&payload[0x14]), 0x400,
+		  "Maximum Response Size at 14h");
+	ASSERT_EQ(ret.csn, 5, "Command Sequence Number, bits 7:3 reserved");
+	ASSERT_EQ(ret.available_threads, 0x1234, "Number of Available Threads");
+	return 0;
+}
+
+/*
+ * Neither message can be shorter than a CCI message header, 12 bytes:
+ * -EINVAL, nothing sent. Sizes above the 1024-byte flow are the GAE's.
+ */
+static int test_cmd_fmapi_proxy_gfd_mgmt_cmd_short_hdr(void)
+{
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.request_size = 12, .max_response_size = 12,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp ret;
+	uint8_t rsp[3] = { 0 };
+	unsigned int before, sent;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_get_stats(test_ep, &before, NULL);
+	req.request_size = 11;
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, -EINVAL, "a request shorter than its header");
+	req.request_size = 12;
+	req.max_response_size = 11;
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, -EINVAL, "no room for a response header");
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(sent, before, "a size under a header sent");
+
+	req.max_response_size = 12;
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "two bare headers");
+
+	req.request_size = 0xffff;
+	req.max_response_size = 0xffff;
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "sizes above 400h are the GAE's");
+	return 0;
+}
+
+/*
+ * The admission errors of 5809h pass through, the output untouched:
+ * Invalid Input (a thread for the PID outstanding) and Resources Exhausted
+ */
+static int test_cmd_fmapi_proxy_gfd_mgmt_cmd_error(void)
+{
+	static const uint16_t rcs[] = { CXLMI_RET_INPUT, CXLMI_RET_RESOURCEEXHAUSTED };
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.request_size = 12, .max_response_size = 12,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp ret;
+	uint8_t rsp[2] = { 0 };
+	size_t i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	for (i = 0; i < 2; i++) {
+		memset(&ret, 0x5a, sizeof(ret));
+		cxlmi_mock_set_response(test_ep, GAE_SET, 0x09, rcs[i], NULL, 0);
+		rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req,
+							&ret);
+		ASSERT_EQ(rc, rcs[i], "the admission error");
+		ASSERT_EQ(ret.csn, 0x5a, "output written for a failed command");
+	}
+
+	/* a reply short of its 3 bytes */
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a short reply");
+	return 0;
+}
+
+/*
+ * Get Proxy Thread Status (580Ah) and Cancel Proxy Thread (580Bh): the
+ * Thread Handle of Tables 7-180 and 7-182, CXLMI_GAE_PROXY_THREAD(), with
+ * bit 15 sent as 0; the responses of Tables 7-181 and 7-183
+ */
+static int test_cmd_fmapi_proxy_thread(void)
+{
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req sreq;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp sret;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req creq;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp cret;
+	uint8_t srsp[4] = { 0xff, 0xff, 0x07, 0x00 }, crsp[2] = { 0x08, 0x00 };
+	uint8_t payload[8], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(CXLMI_GAE_PROXY_THREAD(0xabc, 5), 0x5abc, "PID and CSN");
+	ASSERT_EQ(CXLMI_GAE_PROXY_THREAD(0xfabc, 0xd), 0x5abc,
+		  "PID and CSN, masked");
+
+	sreq.thread = 0x8000 | CXLMI_GAE_PROXY_THREAD(0x123, 7);
+	creq.thread = sreq.thread;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0a, CXLMI_RET_SUCCESS, srsp,
+				sizeof(srsp));
+	memset(&sret, 0x5a, sizeof(sret));
+	rc = cxlmi_cmd_fmapi_get_proxy_thread_status(test_ep, NULL, &sreq,
+						     &sret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "580Ah failed");
+	ASSERT_EQ(cmd_set << 8 | cmd, 0x580a, "opcode 580Ah");
+	ASSERT_EQ(payload_size, 2, "request payload is 2 bytes");
+	ASSERT_EQ(read_le16(payload), 0x7123, "Thread Handle, bit 15 reserved");
+	ASSERT_EQ(sret.in_progress, CXLMI_GAE_PROXY_IN_PROGRESS,
+		  "In Progress, bits 7:1 reserved");
+	ASSERT_EQ(sret.rsvd, 0, "reserved byte 1h");
+	ASSERT_EQ(sret.available_threads, 7, "Number of Available Threads");
+
+	payload_size = sizeof(payload);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0b, CXLMI_RET_SUCCESS, crsp,
+				sizeof(crsp));
+	rc = cxlmi_cmd_fmapi_cancel_proxy_thread(test_ep, NULL, &creq, &cret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "580Bh failed");
+	ASSERT_EQ(cmd_set << 8 | cmd, 0x580b, "opcode 580Bh");
+	ASSERT_EQ(payload_size, 2, "request payload is 2 bytes");
+	ASSERT_EQ(read_le16(payload), 0x7123, "Thread Handle, bit 15 reserved");
+	ASSERT_EQ(cret.available_threads, 8, "Number of Available Threads");
+
+	/* errors pass through */
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0a, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_proxy_thread_status(test_ep, NULL, &sreq,
+						     &sret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "580Ah Invalid Input");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0b, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_cancel_proxy_thread(test_ep, NULL, &creq, &cret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "580Bh Invalid Input");
+
+	/* short replies */
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0a, CXLMI_RET_SUCCESS, srsp,
+				3);
+	rc = cxlmi_cmd_fmapi_get_proxy_thread_status(test_ep, NULL, &sreq,
+						     &sret);
+	ASSERT_EQ(rc, -EPROTO, "580Ah short reply");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x0b, CXLMI_RET_SUCCESS, crsp,
+				1);
+	rc = cxlmi_cmd_fmapi_cancel_proxy_thread(test_ep, NULL, &creq, &cret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "580Bh short reply");
+	return 0;
+}
+
+/*
+ * The GAE of the proxy sequence, played by a mock handler: on 5809h it
+ * reads the CCI request at Request Address, a pointer in this process,
+ * and writes an Identify GFD response at Response Address; 580Ah answers
+ * In Progress once, then done.
+ */
+static struct {
+	uint8_t reply[16];
+	size_t reply_size;
+	unsigned int polls;
+	uint16_t thread;
+	uint16_t inner_opcode;
+	uint8_t inner_tag;
+} gae;
+
+static void gae_handler(struct cxlmi_endpoint *ep,
+			const struct cxlmi_mock_req *req,
+			struct cxlmi_mock_rsp *rsp, void *priv)
+{
+	const uint8_t *pl = req->payload;
+	uint8_t *msg, *out;
+	uint16_t size;
+
+	(void)ep; (void)priv;
+	rsp->action = CXLMI_MOCK_REPLY;
+	rsp->rc = CXLMI_RET_SUCCESS;
+	rsp->payload = gae.reply;
+	switch (req->command_set << 8 | req->command) {
+	case 0x5809:
+		msg = (uint8_t *)(uintptr_t)read_le64(&pl[2]);
+		out = (uint8_t *)(uintptr_t)read_le64(&pl[0x0c]);
+		size = read_le16(&pl[0x14]);
+		gae.inner_tag = msg[1];
+		gae.inner_opcode = read_le16(&msg[4]);
+		gae.thread = CXLMI_GAE_PROXY_THREAD(read_le16(pl), 3);
+		/* a response header and Identify GFD's first 12 bytes */
+		memset(out, 0, size);
+		out[0] = 1;			/* response */
+		out[1] = msg[1];		/* tag */
+		write_le16(&out[4], gae.inner_opcode);
+		out[6] = 0x0c;			/* payload length */
+		write_le16(&out[12], 0x1e98);	/* GFD Vendor ID */
+		gae.reply[0] = 3;		/* CSN */
+		write_le16(&gae.reply[1], 1);
+		gae.reply_size = 3;
+		break;
+	case 0x580a:
+		gae.polls++;
+		gae.reply[0] = gae.polls < 2;	/* In Progress */
+		gae.reply[1] = 0;
+		write_le16(&gae.reply[2], 2);
+		gae.reply_size = 4;
+		break;
+	default:
+		rsp->action = CXLMI_MOCK_PASS;
+		break;
+	}
+	rsp->payload_size = gae.reply_size;
+}
+
+/*
+ * The documented sequence, from a host: build a CCI message for the GFD
+ * (Identify GFD, 4900h) in memory the GAE can reach, send 5809h, wait for
+ * 580Ah to report the thread done, and read the GFD's response from the
+ * response buffer
+ */
+static int test_cmd_fmapi_proxy_sequence(void)
+{
+	static uint8_t buf[2 * CXLMI_GAE_PROXY_MAX_MSG];
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.pbr_id = 0x045,
+		.request_addr = (uintptr_t)buf,
+		.request_size = 12,
+		.response_addr = (uintptr_t)&buf[CXLMI_GAE_PROXY_MAX_MSG],
+		.max_response_size = CXLMI_GAE_PROXY_MAX_MSG,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp started;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req status_req;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp status;
+	const uint8_t *out = &buf[CXLMI_GAE_PROXY_MAX_MSG];
+	int rc, polls = 0;
+
+	memset(&gae, 0, sizeof(gae));
+	memset(buf, 0, sizeof(buf));
+	buf[1] = 0x21;				/* tag */
+	write_le16(&buf[4], 0x4900);		/* Identify GFD */
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_handler(test_ep, gae_handler, NULL), 0,
+		  "handler");
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &started);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5809h failed");
+	ASSERT_EQ(started.csn, 3, "the thread's CSN");
+
+	status_req.thread = CXLMI_GAE_PROXY_THREAD(req.pbr_id, started.csn);
+	do {
+		rc = cxlmi_cmd_fmapi_get_proxy_thread_status(test_ep, NULL,
+							     &status_req,
+							     &status);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "580Ah failed");
+	} while ((status.in_progress & CXLMI_GAE_PROXY_IN_PROGRESS) &&
+		 ++polls < 10);
+	teardown();
+
+	ASSERT_EQ(gae.thread, status_req.thread, "the thread polled");
+	ASSERT_EQ(gae.polls, 2, "polled until done");
+	ASSERT_EQ(gae.inner_opcode, 0x4900, "the GAE read the request");
+	ASSERT_EQ(gae.inner_tag, 0x21, "and its tag");
+	ASSERT_EQ(out[1], 0x21, "the response's tag");
+	ASSERT_EQ(read_le16(&out[4]), 0x4900, "the response's opcode");
+	ASSERT_EQ(read_le16(&out[8]), CXLMI_RET_SUCCESS,
+		  "the GFD's return code");
+	ASSERT_EQ(read_le16(&out[12]), 0x1e98, "GFD Vendor ID");
+	return 0;
+}
+
+/*
+ * Proxy GFD Management Command (5809h): the unaligned u64 addresses at 2h
+ * and Ch and the u16 sizes, little-endian byte by byte; and the unaligned
+ * Number of Available Threads at 1h of the response
+ */
+static int test_endian_proxy_gfd_mgmt_cmd(void)
+{
+	static const uint8_t want[0x16] = {
+		0x45, 0x00,
+		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+		0x34, 0x02,
+		0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11,
+		0x00, 0x04,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.pbr_id = 0x045,
+		.request_addr = 0x0102030405060708ULL,
+		.request_size = 0x0234,
+		.response_addr = 0x1112131415161718ULL,
+		.max_response_size = 0x0400,
+	};
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp ret;
+	uint8_t wire[3] = { 0x02, 0x01, 0x02 }, payload[64];
+	size_t payload_size = sizeof(payload), i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x58, 0x09, CXLMI_RET_SUCCESS, wire,
+				sizeof(wire));
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "5809h failed");
+	ASSERT_EQ(payload_size, sizeof(want), "request payload is 16h bytes");
+	for (i = 0; i < sizeof(want); i++)
+		ASSERT_EQ(payload[i], want[i], "5809h request byte");
+	ASSERT_EQ(ret.csn, 2, "CSN");
+	ASSERT_EQ(ret.available_threads, 0x0201, "Number of Available Threads");
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. The GAE
  * commands (58h) and the GAE Management commands (59h) are (Table 8-397):
@@ -23545,6 +23901,11 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_set_fast_segment_entries_error);
 	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries);
 	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries_error);
+	RUN_TEST(test_cmd_fmapi_proxy_gfd_mgmt_cmd);
+	RUN_TEST(test_cmd_fmapi_proxy_gfd_mgmt_cmd_short_hdr);
+	RUN_TEST(test_cmd_fmapi_proxy_gfd_mgmt_cmd_error);
+	RUN_TEST(test_cmd_fmapi_proxy_thread);
+	RUN_TEST(test_cmd_fmapi_proxy_sequence);
 	RUN_TEST(test_cmd_fmapi_identify_vcs_gae);
 	RUN_TEST(test_cmd_fmapi_identify_vcs_gae_errors);
 	RUN_TEST(test_cmd_fmapi_get_vcs_pid_access_vectors);
@@ -23824,6 +24185,7 @@ int main(void)
 	RUN_TEST(test_endian_gfd_dc_add);
 	RUN_TEST(test_endian_gdt_config);
 	RUN_TEST(test_endian_configure_vcs_pid_access);
+	RUN_TEST(test_endian_proxy_gfd_mgmt_cmd);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

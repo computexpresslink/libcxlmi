@@ -2597,6 +2597,71 @@ struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req {
 
 
 /*
+ * CXL r4.0 Section 7.7.14.10 Proxy GFD Management Command (Opcode 5809h),
+ * Tables 7-178 and 7-179, and the proxy flow of Section 3.1.11.1. pbr_id
+ * is the PID of the target GFD, bits 11:0. The request and the response
+ * are CCI messages (Figure 7-19, header included, little-endian) in host
+ * memory, at bus addresses the GAE can reach; the flow carries at most
+ * CXLMI_GAE_PROXY_MAX_MSG bytes of each, in DWORDs. Table 7-178 describes
+ * Maximum Response Size as the size "at Request Address": the Response
+ * Address is meant. csn is the Command Sequence Number, bits 2:0, which
+ * with the PID names the proxy thread for 580Ah and 580Bh.
+ */
+struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req {
+	uint16_t pbr_id;
+	uint64_t request_addr;
+	uint16_t request_size;
+	uint64_t response_addr;
+	uint16_t max_response_size;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp {
+	uint8_t csn;
+	uint16_t available_threads;
+} __attribute__((packed));
+
+#define CXLMI_GAE_PROXY_CSN_MASK	0x07
+/* CXL r4.0 Section 3.1.11.1: a CCI message of up to 1024 bytes, header included */
+#define CXLMI_GAE_PROXY_MAX_MSG		0x400
+
+/*
+ * The Thread Handle of a proxy thread, CXL r4.0 Tables 7-180 and 7-182:
+ * the target PID in bits 11:0, the Command Sequence Number in bits 14:12
+ */
+#define CXLMI_GAE_PROXY_THREAD(pid, csn) \
+	((uint16_t)(((pid) & 0x0fff) | \
+		    (((csn) & CXLMI_GAE_PROXY_CSN_MASK) << 12)))
+
+/*
+ * CXL r4.0 Section 7.7.14.11 Get Proxy Thread Status (Opcode 580Ah),
+ * Tables 7-180 and 7-181. thread is a CXLMI_GAE_PROXY_THREAD(); in_progress
+ * is bit 0, set while the GAE tracks the thread.
+ */
+struct cxlmi_cmd_fmapi_get_proxy_thread_status_req {
+	uint16_t thread;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp {
+	uint8_t in_progress;
+	uint8_t rsvd;
+	uint16_t available_threads;
+} __attribute__((packed));
+
+#define CXLMI_GAE_PROXY_IN_PROGRESS	(1 << 0)
+
+/*
+ * CXL r4.0 Section 7.7.14.12 Cancel Proxy Thread (Opcode 580Bh), Tables
+ * 7-182 and 7-183
+ */
+struct cxlmi_cmd_fmapi_cancel_proxy_thread_req {
+	uint16_t thread;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp {
+	uint16_t available_threads;
+} __attribute__((packed));
+
+/*
  * CXL r4.0 Section 7.7.15.1 Identify VCS GAE (Opcode 5900h), Table 7-184.
  * The response is that of Identify GAE, Table 7-159:
  * struct cxlmi_cmd_fmapi_identify_gae_rsp.

@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **96%** (158 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **98%** (161 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~96% supported)
+## FM-API Commands (100% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -205,9 +205,9 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5806h`        | [Set FAST Segment Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-fast-segment-entries-5806h) |
 |                                       | ✅ `5807h`        | [Get IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-idt-dpid-entries-5807h) |
 |                                       | ✅ `5808h`        | [Set IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-idt-dpid-entries-5808h) |
-|                                       | `5809h`           | Proxy GFD Management Command             |
-|                                       | `580Ah`           | Get Proxy Thread Status                  |
-|                                       | `580Bh`           | Cancel Proxy Thread                      |
+|                                       | ✅ `5809h`        | [Proxy GFD Management Command](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#proxy-gfd-management-command-5809h) |
+|                                       | ✅ `580Ah`        | [Get Proxy Thread Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-proxy-thread-status-580ah) |
+|                                       | ✅ `580Bh`        | [Cancel Proxy Thread](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#cancel-proxy-thread-580bh) |
 | **VCS GAE** |                   |                                            |
 |                                       | ✅ `5900h`        | [Identify VCS GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-vcs-gae-5900h) |
 |                                       | ✅ `5901h`        | [Get VCS PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-pid-access-vectors-5901h) |

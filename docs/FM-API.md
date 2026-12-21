@@ -78,6 +78,9 @@ command set, as per the latest specification.
    * [Set FAST Segment Entries (5806h)](#set-fast-segment-entries-5806h)
    * [Get IDT DPID Entries (5807h)](#get-idt-dpid-entries-5807h)
    * [Set IDT DPID Entries (5808h)](#set-idt-dpid-entries-5808h)
+   * [Proxy GFD Management Command (5809h)](#proxy-gfd-management-command-5809h)
+   * [Get Proxy Thread Status (580Ah)](#get-proxy-thread-status-580ah)
+   * [Cancel Proxy Thread (580Bh)](#cancel-proxy-thread-580bh)
 * [Global Memory Access Endpoint Management (59h)](#global-memory-access-endpoint-management-59h)
    * [Identify VCS GAE (5900h)](#identify-vcs-gae-5900h)
    * [Get VCS PID Access Vectors (5901h)](#get-vcs-pid-access-vectors-5901h)
@@ -2175,6 +2178,94 @@ Command name:
 int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
+   ```
+
+## Proxy GFD Management Command (5809h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req {
+	uint16_t pbr_id;
+	uint64_t request_addr;
+	uint16_t request_size;
+	uint64_t response_addr;
+	uint16_t max_response_size;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp {
+	uint8_t csn;
+	uint16_t available_threads;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *in,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *ret);
+   ```
+
+## Get Proxy Thread Status (580Ah)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_proxy_thread_status_req {
+	uint16_t thread;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp {
+	uint8_t in_progress;
+	uint8_t rsvd;
+	uint16_t available_threads;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_proxy_thread_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *in,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *ret);
+   ```
+
+## Cancel Proxy Thread (580Bh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_cancel_proxy_thread_req {
+	uint16_t thread;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp {
+	uint16_t available_threads;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_cancel_proxy_thread(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *in,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp *ret);
    ```
 
 # Global Memory Access Endpoint Management (59h)

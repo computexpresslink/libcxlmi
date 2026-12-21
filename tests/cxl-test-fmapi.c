@@ -2042,6 +2042,35 @@ out:
 }
 
 /*
+ * The status of the GAE's proxy thread for PID 0, CSN 0: none is expected
+ * to be in progress
+ */
+static void test_get_proxy_thread_status(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req req = {0};
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp rsp;
+	int rc;
+
+	req.thread = CXLMI_GAE_PROXY_THREAD(0, 0);
+	rc = cxlmi_cmd_fmapi_get_proxy_thread_status(ep, get_tunnel_info(),
+						     &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_proxy_thread_status", "not a GAE");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_proxy_thread_status", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_proxy_thread_status");
+	if (verbose)
+		printf("           in progress: %u, available threads: %u\n",
+		       rsp.in_progress & CXLMI_GAE_PROXY_IN_PROGRESS,
+		       rsp.available_threads);
+}
+
+/*
  * The GAE Management commands (59h) are the FM's, to a PBR switch: each
  * SKIPs on an endpoint that is not one, which answers Unsupported.
  */
@@ -2489,6 +2518,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_fast_idt_caps(ep);
 	test_get_fast_segment_entries(ep);
 	test_get_idt_dpid_entries(ep);
+	test_get_proxy_thread_status(ep);
 
 	/* GAE Management Commands */
 	test_identify_vcs_gae(ep);

@@ -2712,6 +2712,75 @@ int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
 
+/**
+ * cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd() - Proxy GFD Management Command
+ *	(5809h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: PBR-ID, the PID (bits 11:0) of the target GFD; the bus address and
+ *	size of the request, a CCI message (CXL r4.0 Figure 7-19, header
+ *	included, little-endian); and the bus address and size of the room
+ *	for the response, a CCI message too. Both are in host memory that
+ *	the GAE can reach, which the caller owns; the addresses are sent as
+ *	given. Reserved bits are sent as 0.
+ * @ret: the Command Sequence Number of the proxy thread (bits 2:0) and
+ *	the Number of Available Threads. Reserved bits are returned as 0.
+ *
+ * Success starts the proxy thread CXLMI_GAE_PROXY_THREAD(@in->pbr_id,
+ * @ret->csn): it is done when cxlmi_cmd_fmapi_get_proxy_thread_status() no
+ * longer reports it in progress, and the GFD's response is then in the
+ * response buffer, its return code in its header. Only one thread may be
+ * outstanding for a PID. Sizes above CXLMI_GAE_PROXY_MAX_MSG are left to
+ * the GAE.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if a thread for
+ * the PID is outstanding or the GMV does not enable the PID, or Resources
+ * Exhausted if no thread is available; or a negative errno: -EINVAL if
+ * either size is less than a CCI message header (12 bytes), and nothing is
+ * sent.
+ */
+int cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *in,
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_proxy_thread_status() - Get Proxy Thread Status
+ *	(580Ah).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: the Thread Handle, CXLMI_GAE_PROXY_THREAD(). Bit 15 is sent as 0.
+ * @ret: In Progress (CXLMI_GAE_PROXY_IN_PROGRESS), set while the GAE
+ *	tracks the thread, and the Number of Available Threads. Reserved bits
+ *	and bytes are returned as 0.
+ *
+ * A thread not in progress has completed or been cancelled: it does not
+ * tell whether the GFD's command succeeded, which the response in host
+ * memory does.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_get_proxy_thread_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *in,
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_cancel_proxy_thread() - Cancel Proxy Thread (580Bh).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: the Thread Handle, CXLMI_GAE_PROXY_THREAD(). Bit 15 is sent as 0.
+ * @ret: the Number of Available Threads.
+ *
+ * The GAE stops tracking the thread and discards what belongs to it.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_cancel_proxy_thread(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *in,
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp *ret);
+
 /*
  * The GAE Management command set (59h), CXL r4.0 Section 7.7.15 and Table
  * 8-397: the FM's commands to the GAE of a VCS, through a PBR switch's
