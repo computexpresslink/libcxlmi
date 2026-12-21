@@ -58,6 +58,8 @@ command set, as per the latest specification.
    * [GFD Dynamic Capacity Add Reference (4909h)](#gfd-dynamic-capacity-add-reference-4909h)
    * [GFD Dynamic Capacity Remove Reference (490Ah)](#gfd-dynamic-capacity-remove-reference-490ah)
    * [GFD Dynamic Capacity List Tags (490Bh)](#gfd-dynamic-capacity-list-tags-490bh)
+   * [Get GFD SAT Entry (490Ch)](#get-gfd-sat-entry-490ch)
+   * [Set GFD SAT Entry (490Dh)](#set-gfd-sat-entry-490dh)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -1344,4 +1346,60 @@ int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret);
+   ```
+
+## Get GFD SAT Entry (490Ch)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_sat_entry_req {
+	uint8_t rsvd[2];
+	uint16_t sat_entry_count;
+	uint16_t start_rpid_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp {
+	uint8_t rsvd[2];
+	uint16_t entries_returned;
+	uint16_t start_rpid_index;
+	uint32_t grp_acc_vec[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret);
+   ```
+
+## Set GFD SAT Entry (490Dh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_sat_update {
+	uint16_t rpid;
+	uint32_t grp_acc_vec;
+};
+
+struct cxlmi_cmd_memdev_set_gfd_sat_entry_req {
+	uint16_t sat_update_count;
+	struct cxlmi_cmd_memdev_gfd_sat_update updates[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in);
    ```

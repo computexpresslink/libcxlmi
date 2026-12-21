@@ -3338,6 +3338,112 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *req_pl;
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t count;
+	uint16_t i, n;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	/* the list at 6h: Table 8-375 prints 5h, inside the RPID Index */
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->grp_acc_vec[0]) != 4);
+
+	/* a 16-bit count always fits in a response */
+	count = in->sat_entry_count;
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->grp_acc_vec[0]), &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_SAT_ENTRY);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *)req->payload;
+	req_pl->sat_entry_count = cpu_to_le16(in->sat_entry_count);
+	req_pl->start_rpid_index = cpu_to_le16(in->start_rpid_index);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	n = le16_to_cpu(rsp_pl->entries_returned);
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "GFD SAT entries", n, count)) {
+		ret->entries_returned = 0;
+		return -EOVERFLOW;
+	}
+	if (pl_len < sizeof(*rsp_pl) + n * sizeof(rsp_pl->grp_acc_vec[0])) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u GFD SAT entries reported in a %zu byte reply\n",
+			  n, pl_len);
+		ret->entries_returned = 0;
+		return -EPROTO;
+	}
+
+	memset(ret, 0, sizeof(*ret));
+	ret->entries_returned = n;
+	ret->start_rpid_index = le16_to_cpu(rsp_pl->start_rpid_index);
+	/* the GFD's Number of Memory Groups is not known here: as given */
+	for (i = 0; i < n; i++)
+		ret->grp_acc_vec[i] = le32_to_cpu(rsp_pl->grp_acc_vec[i]);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in)
+{
+	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, req_pl_sz;
+	uint16_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(in->updates[0]) != 6);
+	/* a 16-bit count always fits under CCI_MAX_PAYLOAD */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->updates[0]) >
+			   CCI_MAX_PAYLOAD);
+
+	req_pl_sz = sizeof(*req_pl) + in->sat_update_count * sizeof(in->updates[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_SET_SAT_ENTRY);
+	req_pl = (struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *)req->payload;
+	req_pl->sat_update_count = cpu_to_le16(in->sat_update_count);
+	for (i = 0; i < in->sat_update_count; i++) {
+		req_pl->updates[i].rpid = cpu_to_le16(in->updates[i].rpid &
+						      CXLMI_PBR_PID_MASK);
+		/* bits NG-1:0 and Notify RPID; NG is not known here */
+		req_pl->updates[i].grp_acc_vec =
+			cpu_to_le32(in->updates[i].grp_acc_vec);
+	}
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)

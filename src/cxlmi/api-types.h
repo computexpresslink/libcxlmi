@@ -1272,6 +1272,45 @@ struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp {
 
 #define CXLMI_GFD_TAG_FM_HOLDS_REFERENCE	(1 << 0)
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.13 Get GFD SAT Entry (Opcode 490Ch),
+ * Tables 8-374 to 8-376. Each SAT entry is a GrpAccVec, bit k for
+ * Memory Group k, of the Number of Memory Groups (NG) bits of Identify
+ * GFD; it is returned as the GFD gives it. Table 8-375 prints the list
+ * at 5h, inside the Starting RPID Index at 4h-5h: it is at 6h, the only
+ * offset that overlaps nothing.
+ */
+struct cxlmi_cmd_memdev_get_gfd_sat_entry_req {
+	uint8_t rsvd[2];
+	uint16_t sat_entry_count;
+	uint16_t start_rpid_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp {
+	uint8_t rsvd[2];
+	uint16_t entries_returned;
+	uint16_t start_rpid_index;
+	uint32_t grp_acc_vec[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.14 Set GFD SAT Entry (Opcode 490Dh),
+ * Tables 8-377 and 8-378. rpid is bits 11:0. grp_acc_vec is bits NG-1:0,
+ * and bit 31, CXLMI_GFD_SAT_NOTIFY_RPID, has the GFD send the RPID a GFD
+ * Asynchronous Message.
+ */
+struct cxlmi_cmd_memdev_gfd_sat_update {
+	uint16_t rpid;
+	uint32_t grp_acc_vec;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_set_gfd_sat_entry_req {
+	uint16_t sat_update_count;
+	struct cxlmi_cmd_memdev_gfd_sat_update updates[];
+} __attribute__((packed));
+
+#define CXLMI_GFD_SAT_NOTIFY_RPID	(1U << 31)
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

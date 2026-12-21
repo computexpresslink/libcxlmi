@@ -1380,6 +1380,33 @@ static void test_gfd_dc_list_tags(struct cxlmi_endpoint *ep)
 	}
 }
 
+/* the SAT entry of RPID 0 */
+static void test_get_gfd_sat_entry(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t buf[sizeof(struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp) +
+		    sizeof(uint32_t)];
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *rsp = (void *)buf;
+	int rc;
+
+	req.sat_entry_count = 1;
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(ep, get_tunnel_info(), &req,
+						rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_sat_entry", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_sat_entry", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_sat_entry");
+	if (verbose && rsp->entries_returned)
+		printf("           rpid %u: grp_acc_vec 0x%08x\n",
+		       rsp->start_rpid_index, rsp->grp_acc_vec[0]);
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1391,6 +1418,7 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 	test_get_gfd_dc_region_config(ep, &id);
 	test_get_gfd_dc_region_ext_list(ep);
 	test_gfd_dc_list_tags(ep);
+	test_get_gfd_sat_entry(ep);
 	test_get_gfd_dmp_config(ep, &id);
 }
 

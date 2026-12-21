@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **82%** (135 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **83%** (137 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -53,7 +53,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## Memory Device Commands (~84% supported)
+## Memory Device Commands (~87% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -113,8 +113,8 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `4909h`        | [GFD Dynamic Capacity Add Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-add-reference-4909h) |
 |                                       | ✅ `490Ah`        | [GFD Dynamic Capacity Remove Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-remove-reference-490ah) |
 |                                       | ✅ `490Bh`        | [GFD Dynamic Capacity List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-list-tags-490bh) |
-|                                       | `490Ch`           | Get GFD SAT Entry                        |
-|                                       | `490Dh`           | Set GFD SAT Entry                        |
+|                                       | ✅ `490Ch`        | [Get GFD SAT Entry](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-sat-entry-490ch) |
+|                                       | ✅ `490Dh`        | [Set GFD SAT Entry](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-sat-entry-490dh) |
 |                                       | `490Eh`           | Get GFD QoS Control                      |
 |                                       | `490Fh`           | Set GFD QoS Control                      |
 |                                       | `4910h`           | Get GFD QoS Status                       |

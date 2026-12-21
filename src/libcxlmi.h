@@ -1673,6 +1673,47 @@ int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret);
 
+/**
+ * cxlmi_cmd_memdev_get_gfd_sat_entry() - Get GFD SAT Entry (490Ch).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: SAT Entry Count, the most SAT entries to return (1 to 4096), and
+ *	Starting RPID Index, the RPID of the first. Reserved bytes are sent
+ *	as 0.
+ * @ret: Number of SAT Entries Returned, Starting RPID Index, and a
+ *	GrpAccVec for each RPID from it: bit k set if the RPID has access to
+ *	Memory Group k. It is returned as the GFD gives it: the bits past the
+ *	Number of Memory Groups of Identify GFD are reserved. The caller
+ *	allocates it with room for @in->sat_entry_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more entries than asked for, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_memdev_get_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gfd_sat_entry() - Set GFD SAT Entry (490Dh).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: SAT Update Count, and as many updates: each an RPID (bits 11:0)
+ *	and the GrpAccVec to give it, sent as given, with
+ *	CXLMI_GFD_SAT_NOTIFY_RPID to have the GFD notify the RPID. Reserved
+ *	bits are sent as 0.
+ *
+ * Each update is atomic, but not the command: one that fails may have made
+ * some of the updates. Read them back with
+ * cxlmi_cmd_memdev_get_gfd_sat_entry().
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

@@ -818,6 +818,27 @@ COUNTED(cxlmi_cmd_fmapi_get_cid_rerouter_entries,
 	cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp, entry_count,
 	entry_list)
 
+/* 490Ch: room for SAT Entry Count entries */
+COUNTED(cxlmi_cmd_memdev_get_gfd_sat_entry,
+	cxlmi_cmd_memdev_get_gfd_sat_entry_req,
+	cxlmi_cmd_memdev_get_gfd_sat_entry_rsp, sat_entry_count, grp_acc_vec)
+
+/* 490Dh: SAT Update Count (up to 256) updates in, nothing out */
+#define GFD_SAT_UPDATES(p)	(FZ_P16(p, 0) % 257)
+VAR_IN(cxlmi_cmd_memdev_set_gfd_sat_entry,
+       sizeof(struct cxlmi_cmd_memdev_set_gfd_sat_entry_req) +
+       GFD_SAT_UPDATES(p) * ELEM(cxlmi_cmd_memdev_set_gfd_sat_entry_req, updates))
+VAR_FIX(cxlmi_cmd_memdev_set_gfd_sat_entry,
+	cxlmi_cmd_memdev_set_gfd_sat_entry_req,
+	in->sat_update_count = GFD_SAT_UPDATES(p))
+static int call_cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
+				struct cxlmi_tunnel_info *ti, void *in,
+				void *ret, const uint8_t *p)
+{
+	(void)ret; (void)p;
+	return cxlmi_cmd_memdev_set_gfd_sat_entry(ep, ti, in);
+}
+
 /* 5714h, 5715h: room for Number of Bytes bytes */
 #define LAV_BYTES(p)	((p[2] & 1) ? 0x100000u + FZ_P16(p, 0) : \
 			 FZ_P16(p, 0) % 0x1001)
@@ -923,6 +944,11 @@ const struct fz_cmd fz_cmds[] = {
 	VAR(0x4907, cxlmi_cmd_memdev_gfd_dc_add),
 	VAR(0x4908, cxlmi_cmd_memdev_gfd_dc_release),
 	VAR(0x490b, cxlmi_cmd_memdev_gfd_dc_list_tags),
+	VAR(0x490c, cxlmi_cmd_memdev_get_gfd_sat_entry),
+	{ 0x490d, "cxlmi_cmd_memdev_set_gfd_sat_entry",
+	  in_cxlmi_cmd_memdev_set_gfd_sat_entry,
+	  fix_cxlmi_cmd_memdev_set_gfd_sat_entry, NULL,
+	  call_cxlmi_cmd_memdev_set_gfd_sat_entry, NULL },
 	VAR(0x5101, cxlmi_cmd_fmapi_get_phys_port_state),
 	{ 0x5200, "cxlmi_cmd_fmapi_get_vcs_info",
 	  in_cxlmi_cmd_fmapi_get_vcs_info, fix_cxlmi_cmd_fmapi_get_vcs_info,

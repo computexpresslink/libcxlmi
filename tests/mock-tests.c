@@ -20420,6 +20420,290 @@ static int test_cmd_memdev_gfd_dc_list_tags_error(void)
 	return 0;
 }
 
+/* the fixed part of a Get GFD SAT Entry response (Table 8-375) */
+#define GFD_SAT_HDR_SZ 6
+#define GFD_SAT_SZ(n) (GFD_SAT_HDR_SZ + (n) * 4)
+
+/*
+ * A Get GFD SAT Entry response reporting @returned entries, @n of them
+ * there, at @r: entry i is 80000000h | (i + 1) << 8 | (i + 1), with the
+ * reserved bytes set
+ */
+static size_t gfd_sat_rsp(uint8_t *r, int n, uint16_t returned)
+{
+	int i;
+
+	r[0] = 0xff;
+	r[1] = 0xff;
+	write_le16(&r[2], returned);	/* Number of SAT Entries Returned */
+	write_le16(&r[4], 0x0123);	/* Starting RPID Index */
+	for (i = 0; i < n; i++)
+		write_le32(&r[GFD_SAT_SZ(i)],
+			   0x80000000 | (i + 1) << 8 | (i + 1));
+	return GFD_SAT_SZ(n);
+}
+
+/* the decoded response of gfd_sat_rsp() with @n entries */
+static int gfd_sat_check(const struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret,
+			 uint16_t n)
+{
+	uint16_t i;
+
+	ASSERT_EQ(ret->rsvd[0] | ret->rsvd[1], 0, "bytes 0h-1h must be cleared");
+	ASSERT_EQ(ret->entries_returned, n, "Number of SAT Entries Returned");
+	ASSERT_EQ(ret->start_rpid_index, 0x0123, "Starting RPID Index");
+	for (i = 0; i < n; i++)
+		ASSERT_TRUE(ret->grp_acc_vec[i] ==
+			    (0x80000000u | (i + 1) << 8 | (i + 1)),
+			    "GrpAccVec as the GFD gives it, from 6h");
+	return 0;
+}
+
+/*
+ * Get GFD SAT Entry (490Ch): the request of Table 8-374, and the
+ * response of Tables 8-375 and 8-376 decoded, the list read at 6h
+ */
+static int test_cmd_memdev_get_gfd_sat_entry(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req;
+	uint8_t rsp[GFD_SAT_SZ(2)], ret_buf[GFD_SAT_SZ(3)];
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret = (void *)ret_buf;
+	uint8_t payload[16], cmd_set, cmd;
+	size_t payload_size = sizeof(payload), len, i;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.sat_entry_count = 3;
+	req.start_rpid_index = 0x0123;
+	len = gfd_sat_rsp(rsp, 2, 2);
+
+	ASSERT_EQ(sizeof(req), 6, "the request is 6 bytes");
+	ASSERT_EQ(sizeof(*ret), GFD_SAT_HDR_SZ, "the list is at 6h");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x0c, "command should be 0Ch");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0] | payload[1], 0, "bytes 0h-1h must be 0");
+	ASSERT_EQ(read_le16(&payload[2]), 3, "SAT Entry Count");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0123, "Starting RPID Index");
+	if (gfd_sat_check(ret, 2))
+		return 1;
+	for (i = 0; i < 4; i++)
+		ASSERT_EQ(((uint8_t *)&ret->grp_acc_vec[2])[i], 0x5a,
+			  "wrote past the entries returned");
+	return 0;
+}
+
+/*
+ * Table 8-375 prints the list at 5h: an entry read from there would take
+ * the high byte of the Starting RPID Index
+ */
+static int test_cmd_memdev_get_gfd_sat_entry_d2(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t rsp[GFD_SAT_SZ(1)] = {0}, ret_buf[GFD_SAT_SZ(1)];
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req.sat_entry_count = 1;
+	write_le16(&rsp[2], 1);
+	write_le16(&rsp[4], 0xab00);
+	write_le32(&rsp[6], 0x00000007);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret->start_rpid_index, 0xab00, "Starting RPID Index");
+	ASSERT_TRUE(ret->grp_acc_vec[0] == 7, "the entry at 6h, not 5h");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gfd_sat_entry_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t ret_buf[GFD_SAT_SZ(1)];
+	size_t i;
+	int rc;
+
+	req.sat_entry_count = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req,
+						(void *)ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * More entries than asked for, in a reply that holds them: refused, the
+ * count 0 and the entries untouched
+ */
+static int test_cmd_memdev_get_gfd_sat_entry_too_many(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t rsp[GFD_SAT_SZ(3)], ret_buf[GFD_SAT_SZ(3)];
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret = (void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	req.sat_entry_count = 2;
+	len = gfd_sat_rsp(rsp, 3, 3);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested");
+	ASSERT_EQ(ret->entries_returned, 0, "entries reported");
+	for (i = 0; i < 8; i++)
+		ASSERT_EQ(((uint8_t *)ret->grp_acc_vec)[i], 0x5a,
+			  "entries written for a refused reply");
+	return 0;
+}
+
+/* Fewer entries than the reply reports */
+static int test_cmd_memdev_get_gfd_sat_entry_short(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t rsp[GFD_SAT_SZ(2)], ret_buf[GFD_SAT_SZ(4)];
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret = (void *)ret_buf;
+	size_t len;
+	int rc;
+
+	req.sat_entry_count = 4;
+	len = gfd_sat_rsp(rsp, 2, 2);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				len - 1);
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response");
+	ASSERT_EQ(ret->entries_returned, 0, "entries reported");
+	return 0;
+}
+
+/*
+ * A reply longer than the room asked for: refused by the strict mock,
+ * clamped by the other, the entries it reports within the room
+ */
+static int test_cmd_memdev_get_gfd_sat_entry_long(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req req = {0};
+	uint8_t rsp[GFD_SAT_SZ(3)], ret_buf[GFD_SAT_SZ(2)];
+	size_t len;
+	int rc;
+
+	req.sat_entry_count = 2;
+	len = gfd_sat_rsp(rsp, 3, 2);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req,
+						(void *)ret_buf);
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+
+	cxlmi_mock_set_strict(test_ep, false);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req,
+						(void *)ret_buf);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+	return gfd_sat_check((void *)ret_buf, 2);
+}
+
+/* A Set GFD SAT Entry request with room for @n updates */
+#define SET_GFD_SAT_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_sat_entry_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_memdev_gfd_sat_update)]; \
+	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *req =		\
+		(struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *)req##_buf
+
+/*
+ * Set GFD SAT Entry (490Dh): the request of Tables 8-377 and 8-378, the
+ * RPID bits 15:12 sent as 0, the GrpAccVec as given, Notify RPID among
+ * them; the response is a header
+ */
+static int test_cmd_memdev_set_gfd_sat_entry(void)
+{
+	SET_GFD_SAT_REQ(req, 2);
+	uint8_t payload[32], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(sizeof(*req), 2, "the request header is 2 bytes");
+	ASSERT_EQ(sizeof(req->updates[0]), 6, "an update is 6 bytes");
+	req->sat_update_count = 2;
+	req->updates[0].rpid = 0xf123;
+	req->updates[0].grp_acc_vec = CXLMI_GFD_SAT_NOTIFY_RPID | 0x7fff0005;
+	req->updates[1].rpid = 0x0456;
+	req->updates[1].grp_acc_vec = 0x00000003;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0d, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gfd_sat_entry(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x0d, "command should be 0Dh");
+	ASSERT_EQ(payload_size, 2 + 2 * 6, "request payload is 2 + 6 per update");
+	ASSERT_EQ(read_le16(&payload[0]), 2, "SAT Update Count");
+	ASSERT_EQ(read_le16(&payload[2]), 0x0123, "RPID bits 15:12 must be 0");
+	ASSERT_TRUE(read_le32(&payload[4]) == 0xffff0005,
+		    "GrpAccVec and Notify RPID as given");
+	ASSERT_EQ(read_le16(&payload[8]), 0x0456, "second RPID");
+	ASSERT_TRUE(read_le32(&payload[10]) == 3, "second GrpAccVec");
+	return 0;
+}
+
+/* A return code is returned as is */
+static int test_cmd_memdev_set_gfd_sat_entry_error(void)
+{
+	SET_GFD_SAT_REQ(req, 1);
+	int rc;
+
+	req->sat_update_count = 1;
+	req->updates[0].rpid = 1;
+	req->updates[0].grp_acc_vec = 1;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0d, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gfd_sat_entry(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 /*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
@@ -20692,6 +20976,14 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_long);
 	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_huge_count);
 	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_d2);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_too_many);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_short);
+	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_long);
+	RUN_TEST(test_cmd_memdev_set_gfd_sat_entry);
+	RUN_TEST(test_cmd_memdev_set_gfd_sat_entry_error);
 	RUN_TEST(test_gfd_tunnel_routing);
 	RUN_TEST(test_gfam_fmapi_gate);
 
