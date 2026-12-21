@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Overlay for scripts/cross/riscv64-linux-gnu.txt: run the cross-built
+# test binaries under qemu-user on a non-RISC-V host.
+# Debian/Ubuntu: apt-get install qemu-user-static libc6-riscv64-cross
+# Usage: meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt \
+#                         --cross-file scripts/cross/qemu-riscv64.txt
+
+[binaries]
+exe_wrapper = ['qemu-riscv64-static', '-L', '/usr/riscv64-linux-gnu']

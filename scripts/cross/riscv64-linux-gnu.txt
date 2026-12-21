@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Meson cross file: 64-bit RISC-V (riscv64) build.
+# Debian/Ubuntu: apt-get install gcc-riscv64-linux-gnu
+# Usage: meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt
+# Dependencies need riscv64 multiarch packages, or disable them
+# (-Dlibdbus=disabled).
+
+[binaries]
+c = 'riscv64-linux-gnu-gcc'
+ar = 'riscv64-linux-gnu-ar'
+strip = 'riscv64-linux-gnu-strip'
+# Use both spellings so this works on Meson < 1.1.1 and prints no deprecation on >= 1.3.
+pkgconfig = 'pkg-config'
+pkg-config = 'pkg-config'
+
+[properties]
+pkg_config_libdir = '/usr/lib/riscv64-linux-gnu/pkgconfig'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'riscv64'
+cpu = 'riscv64'
+endian = 'little'
