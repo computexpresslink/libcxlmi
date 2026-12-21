@@ -133,3 +133,7 @@ if build_python and not meson.is_cross_build()
         },
     )
 endif
+
+# Fuzz targets for the parsing of responses, and the replay of their
+# seeds and regression inputs as tests.
+subdir('fuzz')

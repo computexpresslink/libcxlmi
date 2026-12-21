@@ -183,6 +183,28 @@ add_project_arguments(
 )
 ################################################################################
 
+# libFuzzer's coverage instrumentation, of the library too: without it,
+# the fuzz targets (tests/fuzz) are blind to what the library does with
+# their input. Its hooks are defined by the sanitizer runtimes, which every
+# executable of the build then links, so one is required. (Meson warns that
+# b_sanitize would be better than -fsanitize=fuzzer-no-link, which it does
+# not take.)
+build_fuzz = false
+if not meson.is_subproject()
+    build_fuzz = get_option('fuzz').require(get_option('tests'),
+        error_message: 'the fuzz targets are tests, built with -Dtests=true',
+    ).require(cc.get_id() == 'clang',
+        error_message: 'the fuzz targets need clang, for libFuzzer',
+    ).require(get_option('b_sanitize') != 'none',
+        error_message: 'the fuzz targets need -Db_sanitize=address (or address,undefined)',
+    ).require(cc.has_argument('-fsanitize=fuzzer-no-link'),
+        error_message: 'clang has no libFuzzer (-fsanitize=fuzzer-no-link)',
+    ).allowed()
+endif
+if build_fuzz
+    add_project_arguments('-fsanitize=fuzzer-no-link', language: 'c')
+endif
+
 subdir('ccan')
 subdir('src')
 # A parent project only wants the library.
