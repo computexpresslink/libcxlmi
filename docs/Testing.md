@@ -1626,11 +1626,20 @@ The Lint workflow also checks the installed headers:
 - every macro, struct, union, enum, enumerator, typedef and function they
   define or declare starts with `cxlmi_`, `CXLMI_`, `DEFINE_CXLMI_` or
   (include guards) `LIBCXLMI_`, and none is a reserved identifier, so they
-  don't collide with an application's own names.
+  don't collide with an application's own names;
+- the library's functions that return `int` return 0, a CXL return code or a
+  negative errno: none in `src/cxlmi/` returns or assigns `-1` (also as a
+  choice of `?:`), which is `-EPERM`, but where it is not an error (a closed
+  file descriptor), sets or reads `errno` to report an error, but the
+  functions that return a pointer, returns or assigns an errno name without
+  its minus (`ENOENT` for `-ENOENT`), or logs `%m`; and no kernel-doc of a
+  function that returns `int` says it returns `-1` or sets `errno`. `meson
+  test` runs it too, as `errno-convention`.
 
 ```bash
 scripts/check-exports.py
 scripts/check-header-names.py
+scripts/check-errno.py
 ```
 
 The library is built with hidden visibility, so it exports only what

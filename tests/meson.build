@@ -20,6 +20,14 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
+# The library's functions that return int return 0, a CXL return code or a
+# negative errno, and leave errno alone: no "return -1" (-EPERM), no errno
+# set or read to report an error, no log of errno (scripts/check-errno.py)
+test('errno-convention',
+    find_program('python3'),
+    args: [files('../scripts/check-errno.py')],
+)
+
 # Only the public API is exported from the shared library, and the static
 # archive defines no global symbol that a program linking it could have
 # too: all start with cxlmi_, or cxlmi__ for what the library's files share

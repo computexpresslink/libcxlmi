@@ -38,6 +38,9 @@ jobs:
       - name: Check the names the installed headers define
         run: scripts/check-header-names.py
 
+      - name: Check that the library returns its errors, not errno
+        run: scripts/check-errno.py
+
   doc-examples:
     name: Doc examples
     runs-on: ubuntu-24.04
