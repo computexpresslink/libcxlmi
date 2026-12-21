@@ -203,7 +203,11 @@ CXLMI_EXPORT int cxlmi_cmd_request_bg_op_abort(struct cxlmi_endpoint *ep,
 /*
  * A response says how many list entries it holds. The response buffer and
  * the caller's are sized for the number that was asked for, so a device
- * that claims more would have the copy run past both.
+ * that claims more would have the copy run past both. Such a response
+ * fails the command with errno EOVERFLOW, which tells it from a malformed
+ * one (EPROTO). The count is checked before the response's length, so a
+ * count past what was asked for is EOVERFLOW whether or not the response
+ * holds that many entries.
  */
 static bool cci_list_fits(struct cxlmi_endpoint *ep, const char *what,
 			  uint32_t returned, uint32_t asked)
@@ -213,6 +217,7 @@ static bool cci_list_fits(struct cxlmi_endpoint *ep, const char *what,
 
 	cxlmi_msg(ep->ctx, LOG_ERR, "%u %s returned, room for %u\n",
 		  returned, what, asked);
+	errno = EOVERFLOW;
 	return false;
 }
 
@@ -1281,12 +1286,19 @@ CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	pl_len = cci_msg_pl_length(rsp);
 	num_bytes = le64_to_cpu(rsp_pl->num_bytes);
 
-	if (pl_len < sizeof(*rsp_pl) ||
-	    num_bytes > pl_len - sizeof(*rsp_pl) || num_bytes > in->num_bytes) {
+	/* more than was asked for, whether the reply carries it or not */
+	if (num_bytes > in->num_bytes) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Read CDAT: %llu bytes reported in a %zu byte reply for %llu asked\n",
-			  (unsigned long long)num_bytes, pl_len,
+			  "Read CDAT: %llu bytes returned, %llu asked\n",
+			  (unsigned long long)num_bytes,
 			  (unsigned long long)in->num_bytes);
+		errno = EOVERFLOW;
+		return -1;
+	}
+	if (pl_len < sizeof(*rsp_pl) || num_bytes > pl_len - sizeof(*rsp_pl)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Read CDAT: %llu bytes reported in a %zu byte reply\n",
+			  (unsigned long long)num_bytes, pl_len);
 		errno = EPROTO;
 		return -1;
 	}
@@ -2948,8 +2960,17 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_get_vcs_info_rsp *)rsp->payload;
 	pl_len = cci_msg_pl_length(rsp);
-	if (pl_len < sizeof(*rsp_pl) || pl_len > rsp_pl_sz ||
-	    rsp_pl->num_vcs > in->num_vcs)
+	if (pl_len < sizeof(*rsp_pl))
+		goto bad_reply;
+	/* more VCSs than asked for, whether the reply carries them or not */
+	if (rsp_pl->num_vcs > in->num_vcs) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Get VCS Info: %u VCSs returned, %u asked\n",
+			  rsp_pl->num_vcs, in->num_vcs);
+		errno = EOVERFLOW;
+		return -1;
+	}
+	if (pl_len > rsp_pl_sz)
 		goto bad_reply;
 
 	/*
@@ -3191,12 +3212,18 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	/* Return Data is read data, and valid only for a read */
 	if (!write) {
 		pl_len = cci_msg_pl_length(rsp);
-		if (pl_len < sizeof(*rsp_pl) ||
-		    return_size > pl_len - sizeof(*rsp_pl) ||
-		    return_size > datalen) {
+		if (return_size > datalen) {
 			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Send LD CXL.io Memory Request: %u bytes returned in a %zu byte reply for %u asked\n",
-				  return_size, pl_len, datalen);
+				  "Send LD CXL.io Memory Request: %u bytes returned, %u asked\n",
+				  return_size, datalen);
+			errno = EOVERFLOW;
+			return -1;
+		}
+		if (pl_len < sizeof(*rsp_pl) ||
+		    return_size > pl_len - sizeof(*rsp_pl)) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Send LD CXL.io Memory Request: %u bytes returned in a %zu byte reply\n",
+				  return_size, pl_len);
 			errno = EPROTO;
 			return -1;
 		}
@@ -4058,6 +4085,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *e
 			  "%u extents returned, %u requested\n",
 			  ret->extents_returned, count);
 		ret->extents_returned = 0;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -4271,6 +4299,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_ERR, "%u tags returned, %u requested\n",
 			  ret->num_tags_returned, count);
 		ret->num_tags_returned = 0;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -4405,11 +4434,18 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 	pl_len = cci_msg_pl_length(rsp);
 	len = pl_len >= sizeof(*rsp_pl) ? le16_to_cpu(rsp_pl->response_length) : 0;
 
-	if (pl_len < sizeof(*rsp_pl) || len > pl_len - sizeof(*rsp_pl) ||
-	    len > ret_msg_size) {
+	/* more than the caller has room for, carried or not */
+	if (len > ret_msg_size) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Fabric Crawl Out: a %u byte response message in a %zu byte reply, room for %zu\n",
-			  len, pl_len, ret_msg_size);
+			  "Fabric Crawl Out: a %u byte response message, room for %zu\n",
+			  len, ret_msg_size);
+		errno = EOVERFLOW;
+		return -1;
+	}
+	if (pl_len < sizeof(*rsp_pl) || len > pl_len - sizeof(*rsp_pl)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Fabric Crawl Out: a %u byte response message in a %zu byte reply\n",
+			  len, pl_len);
 		errno = EPROTO;
 		return -1;
 	}
@@ -4474,7 +4510,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint
 		cxlmi_msg(ep->ctx, LOG_ERR, "%u ports returned, %u requested\n",
 			  num_ports, count);
 		ret->num_ports = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -4562,7 +4598,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_ERR, "%u targets returned, %u requested\n",
 			  num_targets, count);
 		ret->num_targets = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -4804,7 +4840,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep
 			  "%u descriptors returned, %u requested\n",
 			  num_descriptors, count);
 		ret->num_descriptors = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -4884,7 +4920,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_ERR, "%u DRT entries returned, %u requested\n",
 			  num_entries, count);
 		ret->num_entries = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -5015,7 +5051,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_ERR, "%u RGT entries returned, %u requested\n",
 			  num_entries, count);
 		ret->num_entries = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -5234,7 +5270,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint 
 			  "%u LDST segment entries returned, %u requested\n",
 			  seg_count, count);
 		ret->seg_count = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -5346,7 +5382,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint
 			  "%u LDST IDT entries returned, %u requested\n",
 			  idt_entry_count, count);
 		ret->idt_entry_count = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -5457,7 +5493,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint 
 			  "%u Completer ID-Based Re-Router entries returned, %u requested\n",
 			  entry_count, count);
 		ret->entry_count = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 
@@ -5566,7 +5602,7 @@ static int get_ldst_access_vector(struct cxlmi_endpoint *ep,
 			  "%u LDST Access Vector bytes returned, %u requested\n",
 			  num_bytes, count);
 		ret->num_bytes = 0;
-		errno = EPROTO;
+		errno = EOVERFLOW;
 		return -1;
 	}
 

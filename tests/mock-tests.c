@@ -1673,7 +1673,7 @@ static int test_cmd_fmapi_get_vcs_info_bad_length(void)
 	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "extra VCS refused");
+	ASSERT_TRUE(rc == -1 && errno == EOVERFLOW, "extra VCS refused");
 
 	/* Shorter than the 4-byte header */
 	vcs_rsp_start(0);
@@ -2431,6 +2431,31 @@ static int test_cmd_read_cdat_inconsistent(void)
 	return 0;
 }
 
+/*
+ * A Number of Bytes past the Number of Bytes asked for: EOVERFLOW, whether
+ * or not the reply carries them, and nothing is written past the room
+ */
+static int test_cmd_read_cdat_more_than_asked(void)
+{
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
+	READ_CDAT_RET(ret);
+	uint8_t rsp[0x50];
+	int rc, err;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
+				read_cdat_rsp(rsp, 0x200, 0x48, 8));
+	errno = EXDEV;	/* stale: the failure must set its own */
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
+	err = errno;
+	teardown();
+
+	ASSERT_EQ(rc, -1, "more bytes than asked for accepted");
+	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(ret->cdat_data[0x40], 0x5a, "wrote past the data asked for");
+	return 0;
+}
+
 /* More bytes than a response can carry are refused before sending */
 static int test_cmd_read_cdat_too_large(void)
 {
@@ -3041,6 +3066,42 @@ static int test_cmd_fmapi_get_multiheaded_info(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.num_heads, 2, "num_heads mismatch");
+	return 0;
+}
+
+/*
+ * An LD Map Length past the LD Map List Limit, which it "= Min (LD Map List
+ * Limit, ...)" cannot be (Table 7-61): EOVERFLOW, with the fields before
+ * the LD Map as the device returned them and none of the map.
+ */
+static int test_cmd_fmapi_get_multiheaded_info_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {
+		.start_ld_id = 3, .ld_map_list_limit = 1,
+	};
+	uint8_t rsp[8 + 1] = { 8, 2, 0, 0, 3, 5, 0, 0, 1 };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 1 + 4];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
+	size_t i;
+	int rc, err;
+
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	errno = EXDEV;	/* stale: the failure must set its own */
+	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, ret);
+	err = errno;
+	teardown();
+
+	ASSERT_EQ(rc, -1, "5 LD Map entries for a limit of 1 accepted");
+	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(ret->num_lds, 8, "Number of LDs not kept");
+	ASSERT_EQ(ret->num_heads, 2, "Number of Heads not kept");
+	ASSERT_EQ(ret->start_ld_id, 3, "Start LD ID not kept");
+	ASSERT_EQ(ret->ld_map_len, 0, "LD Map entries reported to the caller");
+	for (i = sizeof(*ret); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "LD Map written");
 	return 0;
 }
 
@@ -4241,7 +4302,7 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret = (void *)ret_buf;
-	int rc, i;
+	int rc, i, err;
 
 	/* room for one extent, then a canary where a second would go */
 	memset(&ret->extents[1], 0x5a, sizeof(ret->extents[1]));
@@ -4257,10 +4318,13 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				rsp, DC_EXT_LIST_SZ(4));
+	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, ret);
+	err = errno;
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more extents than requested not rejected");
+	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->extents_returned, 0, "extents reported to the caller");
 	for (i = 0; i < (int)sizeof(ret->extents[1]); i++)
 		ASSERT_EQ(((uint8_t *)&ret->extents[1])[i], 0x5a,
@@ -4313,7 +4377,7 @@ static int test_cmd_fmapi_dc_list_tags_too_many(void)
 	uint8_t ret_buf[DC_TAG_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_dc_list_tags_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret = (void *)ret_buf;
-	int rc, i;
+	int rc, i, err;
 	memset(&ret->tags_list[1], 0x5a, sizeof(ret->tags_list[1]));
 
 	req.tags_count = 1;
@@ -4326,10 +4390,13 @@ static int test_cmd_fmapi_dc_list_tags_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x08, CXLMI_RET_SUCCESS,
 				rsp, DC_TAG_LIST_SZ(4));
+	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_dc_list_tags(test_ep, NULL, &req, ret);
+	err = errno;
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more tags than requested not rejected");
+	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_tags_returned, 0, "tags reported to the caller");
 	for (i = 0; i < (int)sizeof(ret->tags_list[1]); i++)
 		ASSERT_EQ(((uint8_t *)&ret->tags_list[1])[i], 0x5a,
@@ -4719,7 +4786,7 @@ static int test_cmd_fmapi_fabric_crawl_out_too_long(void)
 	ASSERT_EQ(rc_len, -1, "Response Length past the response accepted");
 	ASSERT_EQ(errno_len, EPROTO, "expected EPROTO");
 	ASSERT_EQ(rc_big, -1, "Response Length past the buffer accepted");
-	ASSERT_EQ(errno_big, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno_big, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->response_message[0x20], 0x5a,
 		  "wrote past the caller's buffer");
 	return 0;
@@ -4890,7 +4957,7 @@ static int test_cmd_fmapi_get_pbr_link_partner_info_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more blocks than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
 	for (i = LINK_PARTNER_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5053,7 +5120,7 @@ static int test_cmd_fmapi_get_pid_target_list_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more targets than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_targets, 0, "targets reported to the caller");
 	for (i = PID_TARGET_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5515,7 +5582,7 @@ static int test_cmd_fmapi_get_table_descriptors_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more descriptors than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
 	for (i = TABLE_DESC_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5723,7 +5790,7 @@ static int test_cmd_fmapi_get_drt_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	for (i = DRT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6011,7 +6078,7 @@ static int test_cmd_fmapi_get_rgt_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	for (i = RGT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6407,7 +6474,7 @@ static int test_cmd_fmapi_get_ldst_segment_entries_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->seg_count, 0, "entries reported to the caller");
 	for (i = LDST_SEG_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6631,7 +6698,7 @@ static int test_cmd_fmapi_get_ldst_idt_dpid_entries_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->idt_entry_count, 0, "entries reported to the caller");
 	for (i = LDST_IDT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6862,7 +6929,7 @@ static int test_cmd_fmapi_get_cid_rerouter_entries_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->entry_count, 0, "entries reported to the caller");
 	for (i = CID_REROUTER_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -7074,7 +7141,7 @@ static int test_cmd_fmapi_get_ldst_access_vector_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
 	for (i = LAV_RET_SZ(4); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -7230,7 +7297,7 @@ static int test_cmd_fmapi_get_vcs_ldst_access_vector_too_many(void)
 	teardown();
 
 	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
 	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
 	for (i = LAV_RET_SZ(2); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -8823,6 +8890,37 @@ static int test_edge_fmapi_get_ld_allocations_empty(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.ld_allocation_list_len, 0, "should be 0 allocations");
+	return 0;
+}
+
+/*
+ * An LD Allocation List Length within the limit asked for, in a reply too
+ * short to hold that many blocks, is a malformed reply: EPROTO, not the
+ * EOVERFLOW of a list longer than was asked for.
+ */
+static int test_edge_fmapi_get_ld_allocations_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_ld_allocations_req req = {
+		.ld_allocation_list_limit = 2,
+	};
+	uint8_t rsp[4 + 16] = { 2, 0, 0, 2 };	/* 2 blocks, 1 carried */
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_ld_allocations_rsp) +
+			2 * sizeof(struct cxlmi_cmd_fmapi_ld_allocations_list)];
+	struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *ret = (void *)ret_buf;
+	int rc, err;
+
+	memset(ret_buf, 0, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x54, 0x01, CXLMI_RET_SUCCESS,
+				rsp, sizeof(rsp));
+	errno = EXDEV;	/* stale: the failure must set its own */
+	rc = cxlmi_cmd_fmapi_get_ld_allocations(test_ep, NULL, &req, ret);
+	err = errno;
+	teardown();
+
+	ASSERT_EQ(rc, -1, "a short reply accepted");
+	ASSERT_EQ(err, EPROTO, "expected EPROTO");
+	ASSERT_EQ(ret->ld_allocation_list_len, 0, "blocks reported to the caller");
 	return 0;
 }
 
@@ -10658,8 +10756,10 @@ static int test_payload_send_ld_cxlio_mem_request_read(void)
 }
 
 /*
- * A read reply whose Return Size is more than the reply carries, or more
- * than was asked for, is refused: nothing past the caller's room is written.
+ * A read reply whose Return Size is more than was asked for fails with
+ * EOVERFLOW, and one whose Return Size is within what was asked for but more
+ * than the reply carries with EPROTO: nothing past the caller's room is
+ * written.
  */
 static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
 {
@@ -10669,22 +10769,34 @@ static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
 	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
 	uint8_t reply[8] = {0};
 	uint8_t *canary = ret->return_data + 4;
-	int rc, i;
+	int rc_big, rc_short, err_big, err_short, i;
 
 	memset(canary, 0x5a, 16);
 	/* a read still carries Transaction Length bytes of (unused) data */
 	req->transaction_len = 4;
-	write_le16(reply, 0x0010);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	/* 10h bytes for 4 asked, of which the reply carries 4 */
+	write_le16(reply, 0x0010);
 	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
 				reply, sizeof(reply));
-	errno = 0;
-	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	errno = EXDEV;	/* stale: the failure must set its own */
+	rc_big = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	err_big = errno;
+
+	/* the 4 bytes asked for, in a reply that carries 2 */
+	write_le16(reply, 0x0004);
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply) - 2);
+	errno = EXDEV;
+	rc_short = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	err_short = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "an oversized Return Size must fail");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc_big, -1, "a Return Size past what was asked must fail");
+	ASSERT_EQ(err_big, EOVERFLOW, "more than asked: expected EOVERFLOW");
+	ASSERT_EQ(rc_short, -1, "a Return Size past the reply must fail");
+	ASSERT_EQ(err_short, EPROTO, "short reply: expected EPROTO");
 	for (i = 0; i < 16; i++)
 		ASSERT_EQ(canary[i], 0x5a, "wrote past the asked-for data");
 	return 0;
@@ -16434,10 +16546,15 @@ static int test_endian_fmapi_set_ld_allocations_response(void)
  * A device that says it returned more list entries than were asked for,
  * for each command that copies a list: the response and the caller's buffer
  * only have room for what was asked. Each payload is as long as a response
- * with one entry, and claims 200.
+ * with one entry, and claims 200. The command fails with errno EOVERFLOW,
+ * which tells such a reply from a malformed one (EPROTO): *err is errno
+ * after the call, which LIST_STALE_ERRNO before it shows was set.
  */
+#define LIST_STALE_ERRNO EXDEV
+
 static int list_too_many(uint8_t set, uint8_t cmd, const uint8_t *pl,
-			 size_t size, int (*call)(void *ret), void *ret)
+			 size_t size, int (*call)(void *ret), void *ret,
+			 int *err)
 {
 	int rc;
 
@@ -16445,7 +16562,9 @@ static int list_too_many(uint8_t set, uint8_t cmd, const uint8_t *pl,
 		return -2;
 	cxlmi_mock_set_response(test_ep, set, cmd, CXLMI_RET_SUCCESS,
 				(void *)pl, size);
+	errno = LIST_STALE_ERRNO;
 	rc = call(ret);
+	*err = errno;
 	teardown();
 
 	return rc;
@@ -16589,20 +16708,26 @@ static int test_cmd_list_too_many(void)
 	       CANARY = 64 };
 	uint8_t *ret = malloc(ROOM + CANARY);
 	size_t i, j;
+	int bad = 0;
 
 	ASSERT_EQ(!ret, 0, "no memory");
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		int rc;
+		int rc, err;
 
 		memset(ret, 0, ROOM);
 		memset(ret + ROOM, 0x5a, CANARY);
 		rc = list_too_many(cases[i].set, cases[i].cmd, cases[i].pl,
-				   cases[i].size, cases[i].call, ret);
+				   cases[i].size, cases[i].call, ret, &err);
 		if (rc != -1) {
 			fprintf(stderr, "\n    %s: rc %d for 200 entries where 1 was asked for\n",
 				cases[i].name, rc);
 			free(ret);
 			return -1;
+		}
+		if (err != EOVERFLOW) {
+			fprintf(stderr, "\n    %s: errno %d (%s), expected EOVERFLOW\n",
+				cases[i].name, err, strerror(err));
+			bad = 1;
 		}
 		for (j = 0; j < CANARY; j++) {
 			if (ret[ROOM + j] != 0x5a) {
@@ -16615,7 +16740,7 @@ static int test_cmd_list_too_many(void)
 	}
 	free(ret);
 
-	return 0;
+	return bad ? -1 : 0;
 }
 
 /*
@@ -16709,12 +16834,13 @@ static int test_cmd_list_too_many_more(void)
 		{ "4801h for none", 0x48, 0x01, 0x10, 0x28, 0, 0, 4, call_4801_none },
 	};
 	size_t i, j;
+	int bad = 0;
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		size_t room = cases[i].header + cases[i].room * cases[i].entry;
 		uint32_t claim = cases[i].count_size == 1 ? 200 : 1000;
 		uint8_t *pl = calloc(1, room), *ret = malloc(room + CANARY);
-		int rc;
+		int rc, err;
 
 		if (!pl || !ret) {
 			free(pl);
@@ -16729,13 +16855,18 @@ static int test_cmd_list_too_many_more(void)
 		memset(ret + room, 0x5a, CANARY);
 
 		rc = list_too_many(cases[i].set, cases[i].cmd, pl, room,
-				   cases[i].call, ret);
+				   cases[i].call, ret, &err);
 		free(pl);
 		if (rc != -1) {
 			fprintf(stderr, "\n    %s: rc %d for %u entries where %zu fit\n",
 				cases[i].name, rc, claim, cases[i].room);
 			free(ret);
 			return -1;
+		}
+		if (err != EOVERFLOW) {
+			fprintf(stderr, "\n    %s: errno %d (%s), expected EOVERFLOW\n",
+				cases[i].name, err, strerror(err));
+			bad = 1;
 		}
 		for (j = 0; j < CANARY; j++) {
 			if (ret[room + j] != 0x5a) {
@@ -16757,7 +16888,7 @@ static int test_cmd_list_too_many_more(void)
 		free(ret);
 	}
 
-	return 0;
+	return bad ? -1 : 0;
 }
 
 /* ============================================================
@@ -18414,6 +18545,7 @@ int main(void)
 	RUN_TEST(test_cmd_read_cdat);
 	RUN_TEST(test_cmd_read_cdat_short);
 	RUN_TEST(test_cmd_read_cdat_inconsistent);
+	RUN_TEST(test_cmd_read_cdat_more_than_asked);
 	RUN_TEST(test_cmd_read_cdat_too_large);
 	RUN_TEST(test_cmd_read_cdat_no_header);
 	RUN_TEST(test_cmd_read_cdat_zero);
@@ -18507,6 +18639,7 @@ int main(void)
 
 	TEST_SUITE("FM-API Multi-Headed Commands");
 	RUN_TEST(test_cmd_fmapi_get_multiheaded_info);
+	RUN_TEST(test_cmd_fmapi_get_multiheaded_info_too_many);
 	RUN_TEST(test_cmd_fmapi_get_head_info);
 
 	TEST_SUITE("FM-API DCD Management Commands");
@@ -18679,6 +18812,7 @@ int main(void)
 	RUN_TEST(test_scan_media_results_short_payload);
 	RUN_TEST(test_edge_get_dc_extent_list_empty);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_empty);
+	RUN_TEST(test_edge_fmapi_get_ld_allocations_short);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_multiple);
 	RUN_TEST(test_edge_fmapi_get_phys_port_state_empty);
 	RUN_TEST(test_edge_fmapi_get_qos_allocated_bw_empty);

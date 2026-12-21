@@ -377,12 +377,17 @@ Over MCTP, a command that gets no reply within the endpoint's timeout returns
 request, such as one that came after its command timed out: it is discarded,
 and the command keeps waiting for its own reply. A command whose reply fails
 the library's other checks (it is not a response, a reply it carries through
-a tunnel has another tag, it answers another command, or its length does not
-match the command's or its own payload length field) returns `-1` with
-`errno` set to `EPROTO`. So does a command tunnelled over the Linux mailbox
+a tunnel has another tag, it answers another command, its length does not
+match the command's or its own payload length field, or it does not hold the
+list entries or bytes it says it holds) returns `-1` with `errno` set to
+`EPROTO`. So does a command tunnelled over the Linux mailbox
 ioctl whose reply fails those checks, and a tunnelled command, over either
 transport, whose reply fails the check of a hop's Response Length against
-the reply it carries. A command that is
+the reply it carries. A command whose reply says it holds more list entries,
+or bytes, than were asked for or than the result has room for returns `-1`
+with `errno` set to `EOVERFLOW`, whether or not the reply carries that many:
+it is not taken for a malformed one, but there is no room for what it lists,
+and the same request is answered the same way again. A command that is
 refused before anything is sent
 returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
 is not a path the library can send (for example a hop's ID too large for its
