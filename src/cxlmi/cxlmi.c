@@ -1227,6 +1227,11 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
 		.smctp_tag = MCTP_TAG_OWNER,
 	};
 
+	if (!ctx) {
+		errno = EINVAL;
+		return NULL;
+	}
+
 	/* ensure no duplicates */
 	if (mctp_endpoint_is_open(ctx, netid, eid)) {
 		cxlmi_msg(ctx, LOG_ERR, "mctp endpoint %d:%d already opened\n",
@@ -1556,6 +1561,11 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 	DBusError berr;
 	int errno_save, nopen = 0, rc = -1;
 
+	if (!ctx) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	dbus_error_init(&berr);
 
 	bus = dbus_bus_get(DBUS_BUS_SYSTEM, &berr);
@@ -1619,7 +1629,7 @@ out:
 CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 {
 	/* there is no mctpd to ask */
-	errno = EOPNOTSUPP;
+	errno = ctx ? EOPNOTSUPP : EINVAL;
 	return -1;
 }
 
@@ -1643,6 +1653,11 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx,
 	struct cxlmi_endpoint *ep;
 	int errno_save;
 	char filename[PATH_MAX];
+
+	if (!ctx || !devname) {
+		errno = EINVAL;
+		return NULL;
+	}
 
 	/* ensure no duplicates */
 	if (ioctl_endpoint_is_open(ctx, devname)) {
@@ -1686,6 +1701,11 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 	DIR *dir;
 	struct dirent *entry;
 	int nopen = 0;
+
+	if (!ctx) {
+		errno = EINVAL;
+		return -1;
+	}
 
 	dir = opendir(cxl_dev_path);
 	if (!dir) {

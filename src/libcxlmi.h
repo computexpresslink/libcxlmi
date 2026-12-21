@@ -53,8 +53,8 @@ void cxlmi_free_ctx(struct cxlmi_ctx *ctx);
  * Transport-specific endpoint initialization for connected endpoints.
  *
  * Return: New endpoint object for @netid & @eid, or NULL with errno set:
- * EEXIST if @ctx has that endpoint open, that of socket(2), such as
- * EAFNOSUPPORT for a kernel without AF_MCTP, or ENOMEM.
+ * EINVAL for no @ctx, EEXIST if @ctx has that endpoint open, that of
+ * socket(2), such as EAFNOSUPPORT for a kernel without AF_MCTP, or ENOMEM.
  *
  * See &cxlmi_close
  */
@@ -79,7 +79,7 @@ struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
  * that have appeared since: endpoints that are already open are left alone.
  *
  * Return: The number of MCTP endpoints opened by this scan, or -1
- * upon failure.
+ * upon failure: with errno EINVAL for no @ctx.
  *
  * See &cxlmi_open_mctp
  */
@@ -92,8 +92,9 @@ int cxlmi_scan_mctp(struct cxlmi_ctx *ctx);
  *
  * Mailbox-specific (ioctl) endpoint initialization.
  *
- * Return: New endpoint object for @devname, or NULL with errno set: EEXIST
- * if @ctx has @devname open, that of open(2), or ENOMEM.
+ * Return: New endpoint object for @devname, or NULL with errno set: EINVAL
+ * for no @ctx or @devname, EEXIST if @ctx has @devname open, that of
+ * open(2), or ENOMEM.
  *
  * See &cxlmi_close
  */
@@ -111,7 +112,8 @@ struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx, const char *devname);
  * that have appeared since: devices that are already open are left alone.
  *
  * Return: The number of ioctl endpoints opened by this scan, 0 if there
- * is no /dev/cxl/, or -1 with errno set by opendir(3) if it cannot be read.
+ * is no /dev/cxl/, or -1 with errno set: EINVAL for no @ctx, or that of
+ * opendir(3) if /dev/cxl/ cannot be read.
  * A device that cannot be opened is skipped, and not counted.
  *
  * See &cxlmi_open

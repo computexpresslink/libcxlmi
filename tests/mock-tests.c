@@ -3109,6 +3109,34 @@ static int test_scan_mctp_without_dbus(void)
 	return 0;
 }
 
+/* No context, or no device name: NULL, or -1, with errno EINVAL */
+static int test_open_scan_no_context(void)
+{
+	struct cxlmi_ctx *ctx;
+
+	errno = 0;
+	ASSERT_TRUE(cxlmi_open(NULL, "mem0") == NULL, "open, no context");
+	ASSERT_EQ(errno, EINVAL, "open, no context: errno");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_open_mctp(NULL, 1, 8) == NULL, "open_mctp, no context");
+	ASSERT_EQ(errno, EINVAL, "open_mctp, no context: errno");
+	errno = 0;
+	ASSERT_EQ(cxlmi_scan(NULL), -1, "scan, no context");
+	ASSERT_EQ(errno, EINVAL, "scan, no context: errno");
+	errno = 0;
+	ASSERT_EQ(cxlmi_scan_mctp(NULL), -1, "scan_mctp, no context");
+	ASSERT_EQ(errno, EINVAL, "scan_mctp, no context: errno");
+
+	ctx = cxlmi_new_ctx(stderr, LOG_ERR);
+	ASSERT_TRUE(ctx != NULL, "failed to create context");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_open(ctx, NULL) == NULL, "open, no device name");
+	ASSERT_EQ(errno, EINVAL, "open, no device name: errno");
+	ASSERT_TRUE(cxlmi_first_endpoint(ctx) == NULL, "opened an endpoint");
+	cxlmi_free_ctx(ctx);
+	return 0;
+}
+
 /* A mock endpoint is not held to the MCTP transport's timeout limit */
 static int test_mock_timeout(void)
 {
@@ -17671,6 +17699,7 @@ int main(void)
 	RUN_TEST(test_endpoint_getters_no_endpoint);
 	RUN_TEST(test_transport_values);
 	RUN_TEST(test_scan_mctp_without_dbus);
+	RUN_TEST(test_open_scan_no_context);
 	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
 
