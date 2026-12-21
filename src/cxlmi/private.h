@@ -442,7 +442,7 @@ struct cxlmi_endpoint {
 #endif
 
 void __attribute__((format(printf, 4, 5)))
-__cxlmi_msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, ...);
+cxlmi__msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, ...);
 
 /* Messages above this level are compiled out */
 #define MAX_LOGLEVEL LOG_DEBUG
@@ -450,7 +450,7 @@ __cxlmi_msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, 
 #define cxlmi_msg(c, lvl, format, ...)					\
 	do {								\
 		if ((lvl) <= MAX_LOGLEVEL)				\
-			__cxlmi_msg(c, lvl, __cxlmi_log_func,		\
+			cxlmi__msg(c, lvl, __cxlmi_log_func,		\
 				   format, ##__VA_ARGS__);		\
 	} while (0)
 
@@ -477,6 +477,28 @@ static inline void cci_msg_set_pl_length(struct cxlmi_cci_msg *msg,
 	msg->pl_length[1] = (pl_length >> 8) & 0xff;
 	msg->pl_length[2] = (pl_length >> 16) & CXLMI_CCI_PL_LENGTH_HI_MASK;
 }
+
+/*
+ * The functions below are shared by the library's files, so cannot be
+ * static. Hidden visibility keeps them out of what the shared library
+ * exports, but in the static archive they are global, and part of each
+ * program that links it: give them the library's prefix, cxlmi__ for what
+ * is not its API, so that they cannot collide with a name of the program,
+ * or of another library it links. ccan's get it in config.h (meson.build).
+ * The archive-symbols test checks the archive defines no other global.
+ * These are object-like macros: an identifier of the same name anywhere
+ * in a file that includes this header, a struct member or a local too,
+ * is renamed with them, so do not use these names for anything else.
+ */
+#define arm_cci_request		cxlmi__arm_cci_request
+#define send_cmd_cci		cxlmi__send_cmd_cci
+#define sanity_check_mctp_rsp	cxlmi__sanity_check_mctp_rsp
+#define notify_close		cxlmi__notify_close
+#define notify_mock_inject	cxlmi__notify_mock_inject
+#define send_mock_cmd		cxlmi__send_mock_cmd
+#define mock_get_mctp_addr	cxlmi__mock_get_mctp_addr
+#define mock_record_ack		cxlmi__mock_record_ack
+#define mock_close		cxlmi__mock_close
 
 /* for commands.c */
 struct cxlmi_tunnel_info;

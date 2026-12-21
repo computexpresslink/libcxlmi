@@ -20,19 +20,40 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
-# Only the public API is exported from the shared library. Not checked on
-# a build instrumented for coverage or a sanitizer: their runtimes add
-# symbols of their own to it (libgcov's __gcov_*, AddressSanitizer's
-# __start_asan_globals), which an installed build does not have.
-if get_option('default_library') != 'static' and \
-   not get_option('b_coverage') and get_option('b_sanitize') == 'none'
+# Only the public API is exported from the shared library, and the static
+# archive defines no global symbol that a program linking it could have
+# too: all start with cxlmi_, or cxlmi__ for what the library's files share
+# (see private.h). Not checked on a build instrumented for coverage or a
+# sanitizer: their runtimes add symbols of their own to it (libgcov's
+# __gcov_*, AddressSanitizer's __start_asan_globals), which an installed
+# build does not have.
+if not get_option('b_coverage') and get_option('b_sanitize') == 'none'
     nm = find_program('nm', required: false)
     if nm.found()
-        test('exported-symbols',
-            find_program('python3'),
-            args: [files('../scripts/check-symbols.py'), cxlmi, nm.full_path()],
-            depends: cxlmi,
-        )
+        if get_option('default_library') != 'static'
+            shared_cxlmi = cxlmi
+            if get_option('default_library') == 'both'
+                shared_cxlmi = cxlmi.get_shared_lib()
+            endif
+            test('exported-symbols',
+                find_program('python3'),
+                args: [files('../scripts/check-symbols.py'), shared_cxlmi,
+                       nm.full_path()],
+                depends: shared_cxlmi,
+            )
+        endif
+        if get_option('default_library') != 'shared'
+            static_cxlmi = cxlmi
+            if get_option('default_library') == 'both'
+                static_cxlmi = cxlmi.get_static_lib()
+            endif
+            test('archive-symbols',
+                find_program('python3'),
+                args: [files('../scripts/check-symbols.py'), static_cxlmi,
+                       nm.full_path()],
+                depends: static_cxlmi,
+            )
+        endif
     endif
 endif
 

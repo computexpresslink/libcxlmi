@@ -1600,10 +1600,23 @@ scripts/check-header-names.py
 The library is built with hidden visibility, so it exports only what
 `CXLMI_EXPORT` marks. The `exported-symbols` test, part of `meson test` on a
 shared build that is not instrumented for coverage or a sanitizer, fails if
-the library exports any symbol that does not start with `cxlmi_`:
+the library exports any symbol that does not start with `cxlmi_`, or that
+starts with `cxlmi__`.
+
+Hidden visibility does nothing for the static archive: what the library's
+files share, and ccan's functions, are global in it, and a program that
+links it gets them. They are named with the prefix `cxlmi__`
+(`src/cxlmi/private.h`, and `config.h` for ccan's), so that they do not
+collide with the program's own names. The `archive-symbols` test, part of
+`meson test` on a static build (`-Ddefault_library=static` or `both`) that
+is not instrumented, fails if the archive defines a global symbol that does
+not start with `cxlmi_`. The Fuzz workflow runs the same check on its
+static build.
 
 ```bash
-meson test -C build exported-symbols
+meson test -C build exported-symbols    # a shared build
+meson test -C build archive-symbols     # a static build
+scripts/check-symbols.py build/src/libcxlmi.a
 ```
 
 ## Doc Checks

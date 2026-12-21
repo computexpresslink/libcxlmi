@@ -163,6 +163,22 @@ add_project_arguments(
 )
 inc = include_directories(['ccan', 'src', '.'])
 
+# ccan's functions are built into the library, and are global in its static
+# archive: give them the library's internal prefix, as private.h does the
+# library's own, so that they cannot collide with a program's that links
+# it, or with another copy of ccan's. config.h comes first in every file,
+# ccan's too. The str_ ones are only built in a debug build.
+foreach f : [
+    'list_check', 'list_check_node',
+    'strcount',
+    'str_isalnum', 'str_isalpha', 'str_isascii', 'str_isblank',
+    'str_iscntrl', 'str_isdigit', 'str_isgraph', 'str_islower',
+    'str_isprint', 'str_ispunct', 'str_isspace', 'str_isupper',
+    'str_isxdigit', 'str_strstr', 'str_strchr', 'str_strrchr',
+]
+    conf.set(f, 'cxlmi__' + f)
+endforeach
+
 ################################################################################
 config_h = configure_file(
     output: 'config.h',

@@ -84,7 +84,7 @@ cxlmi_vmsg(struct cxlmi_ctx *c, int lvl,
  * caller: a failing write to the log must not change it.
  */
 void __attribute__((format(printf, 4, 5)))
-__cxlmi_msg(struct cxlmi_ctx *c, int lvl,
+cxlmi__msg(struct cxlmi_ctx *c, int lvl,
 	   const char *func, const char *format, ...)
 {
 	int errno_save = errno;

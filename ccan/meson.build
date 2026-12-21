@@ -19,4 +19,5 @@ libccan = static_library(
     sources,
     install: false,
     include_directories: [inc],
+    gnu_symbol_visibility: 'hidden',
 )
