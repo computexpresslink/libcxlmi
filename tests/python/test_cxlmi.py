@@ -6,6 +6,7 @@ Comprehensive test suite for libcxlmi Python bindings
 
 import unittest
 import sys
+import errno
 import cxlmi
 import ctypes
 
@@ -681,7 +682,7 @@ class TestSecurityReceive(unittest.TestCase):
         self.assertEqual(size.value, 0)
 
 class TestFmapiToggle(unittest.TestCase):
-    """Enabling and disabling FM-API return 0, or -1 on failure"""
+    """Enabling and disabling FM-API return 0, or a negative errno"""
 
     def setUp(self):
         self.lib = cxlmi._libraries['libcxlmi.so']
@@ -706,10 +707,10 @@ class TestFmapiToggle(unittest.TestCase):
         self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(self.ep), 0)
 
     def test_no_endpoint(self):
-        """-1 for no endpoint"""
-        self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(None), -1)
-        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(None), -1)
-        self.assertEqual(cxlmi.cxlmi_endpoint_probe(None), -1)
+        """-EINVAL for no endpoint"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(None), -errno.EINVAL)
+        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(None), -errno.EINVAL)
+        self.assertEqual(cxlmi.cxlmi_endpoint_probe(None), -errno.EINVAL)
 
     def test_probe(self):
         """a return code from Identify is returned; a Type 3 Device enables FM-API"""
@@ -776,8 +777,8 @@ class TestEndpointGetters(unittest.TestCase):
         self.assertEqual(self.desc(self.ep), "mock: net 3 eid 66")
 
     def test_no_endpoint(self):
-        """-1, or NULL, for no endpoint"""
-        self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(None), -1)
+        """-EINVAL, or NULL, for no endpoint"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(None), -errno.EINVAL)
         self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(None))
         self.assertIsNone(self.desc(None))
         cxlmi.cxlmi_endpoint_set_userdata(None, None)

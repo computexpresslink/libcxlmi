@@ -863,7 +863,7 @@ static void test_cxlio_mem_request_length(struct env *e)
  * The MCTP timeout: by default above the component's 2 s (CXL r4.0 Section
  * 9.20.2: requesters must also allow for the round trip), and up to the 6 s
  * for which the kernel keeps a request's tag; a value it refuses is an
- * error, -1 with EINVAL, and leaves the timeout as it was. The ioctl
+ * error, -EINVAL, and leaves the timeout as it was. The ioctl
  * transport does not use it, so takes any.
  */
 static void test_timeout_limits(struct env *e)
@@ -875,25 +875,19 @@ static void test_timeout_limits(struct env *e)
 	check(timeout > 2000 && timeout <= 6000,
 	      "mctp default timeout %u ms", timeout);
 
-	errno = 0;
 	rc = cxlmi_endpoint_set_timeout(ep, 2500);
 	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 2500,
-	      "mctp timeout 2500 ms: rc=%d errno=%d", rc, errno);
-	errno = 0;
+	      "mctp timeout 2500 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 6000);
 	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 6000,
-	      "mctp timeout 6000 ms: rc=%d errno=%d", rc, errno);
-	errno = 0;
+	      "mctp timeout 6000 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 6001);
-	check(rc == -1 && errno == EINVAL &&
-	      cxlmi_endpoint_get_timeout(ep) == 6000,
-	      "mctp timeout 6001 ms: rc=%d errno=%d, now %u", rc, errno,
+	check(rc == -EINVAL && cxlmi_endpoint_get_timeout(ep) == 6000,
+	      "mctp timeout 6001 ms: rc=%d, now %u", rc,
 	      cxlmi_endpoint_get_timeout(ep));
-	errno = 0;
 	rc = cxlmi_endpoint_set_timeout(ep, 0x80000000u);
-	check(rc == -1 && errno == EINVAL &&
-	      cxlmi_endpoint_get_timeout(ep) == 6000,
-	      "mctp timeout 2^31 ms: rc=%d errno=%d", rc, errno);
+	check(rc == -EINVAL && cxlmi_endpoint_get_timeout(ep) == 6000,
+	      "mctp timeout 2^31 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 0);
 	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 0,
 	      "mctp timeout 0 (none): rc=%d", rc);
@@ -1372,7 +1366,7 @@ static FILE *full_log(void)
 
 /*
  * cxlmi_endpoint_enable_fmapi() and cxlmi_endpoint_disable_fmapi() return
- * 0, or -1 with errno: EINVAL for no endpoint, and the errno of socket()
+ * 0, or a negative errno: -EINVAL for no endpoint, and that of socket()
  * when the FM-API socket of an MCTP endpoint cannot be opened, which the
  * library's own logging, here at LOG_DEBUG to a full log, must not lose.
  * Enabling FM-API that is on, or disabling it when off, does nothing and
@@ -1383,7 +1377,7 @@ static void test_fmapi_toggle(struct env *e)
 	FILE *log = full_log();
 	struct cxlmi_ctx *ctx = cxlmi_new_ctx(log, LOG_DEBUG);
 	struct cxlmi_endpoint *ep;
-	int rc, err, hits;
+	int rc, hits;
 	bool was;
 
 	if (!ctx) {
@@ -1402,12 +1396,10 @@ static void test_fmapi_toggle(struct env *e)
 
 	fake_reset();
 	fake.socket_errno = EMFILE;
-	errno = SENTINEL;
 	rc = cxlmi_endpoint_enable_fmapi(ep);
-	err = errno;
-	check(rc == -1 && err == EMFILE && !cxlmi_endpoint_has_fmapi(ep),
-	      "enable FM-API, socket() fails with EMFILE: rc=%d errno=%d, FM-API %s",
-	      rc, err, cxlmi_endpoint_has_fmapi(ep) ? "on" : "off");
+	check(rc == -EMFILE && !cxlmi_endpoint_has_fmapi(ep),
+	      "enable FM-API, socket() fails with EMFILE: rc=%d, FM-API %s",
+	      rc, cxlmi_endpoint_has_fmapi(ep) ? "on" : "off");
 
 	fake_reset();
 	rc = cxlmi_endpoint_enable_fmapi(ep);
@@ -1437,16 +1429,10 @@ static void test_fmapi_toggle(struct env *e)
 	if (!was)
 		cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
 
-	errno = SENTINEL;
 	rc = cxlmi_endpoint_enable_fmapi(NULL);
-	err = errno;
-	check(rc == -1 && err == EINVAL,
-	      "enable FM-API, no endpoint: rc=%d errno=%d", rc, err);
-	errno = SENTINEL;
+	check(rc == -EINVAL, "enable FM-API, no endpoint: rc=%d", rc);
 	rc = cxlmi_endpoint_disable_fmapi(NULL);
-	err = errno;
-	check(rc == -1 && err == EINVAL,
-	      "disable FM-API, no endpoint: rc=%d errno=%d", rc, err);
+	check(rc == -EINVAL, "disable FM-API, no endpoint: rc=%d", rc);
 
 	cxlmi_free_ctx(ctx);
 	fclose(log);
@@ -1667,18 +1653,14 @@ static void test_scan(void)
 	      "scan after a manual open logged: %s", buf);
 	cxlmi_free_ctx(ctx);
 
-	/* a /dev/cxl that cannot be read: -1, with the errno of opendir() */
+	/* a /dev/cxl that cannot be read: the negative errno of opendir() */
 	snprintf(path, sizeof(path), "%s/%s", dir, files[0]);
 	fake.cxl_dir = path;
 	ctx = cxlmi_new_ctx(log, LOG_CRIT);
 	if (ctx) {
-		int err;
-
-		errno = SENTINEL;
 		rc = cxlmi_scan(ctx);
-		err = errno;
-		check(rc == -1 && err == ENOTDIR && !nr_endpoints(ctx),
-		      "scan, /dev/cxl not a directory: rc=%d errno=%d", rc, err);
+		check(rc == -ENOTDIR && !nr_endpoints(ctx),
+		      "scan, /dev/cxl not a directory: rc=%d", rc);
 		cxlmi_free_ctx(ctx);
 	}
 
@@ -1713,17 +1695,6 @@ static const uint8_t *identify_pl(uint8_t type)
 	return pl;
 }
 
-/* cxlmi_endpoint_probe(), with errno preset to SENTINEL */
-static int probe(struct cxlmi_endpoint *ep, int *err)
-{
-	int rc;
-
-	errno = SENTINEL;
-	rc = cxlmi_endpoint_probe(ep);
-	*err = errno;
-	return rc;
-}
-
 static const char *onoff(struct cxlmi_endpoint *ep)
 {
 	return cxlmi_endpoint_has_fmapi(ep) ? "on" : "off";
@@ -1733,7 +1704,7 @@ static const char *onoff(struct cxlmi_endpoint *ep)
  * A probe that fails when an MCTP endpoint is opened does not fail the
  * open, and leaves FM-API off: FM-API commands, and tunnelled ones, are
  * refused. cxlmi_endpoint_probe() probes again: it returns the return code
- * Identify was answered with, or -1 with errno, and retries nothing; once
+ * Identify was answered with, or a negative errno, and retries nothing; once
  * Identify succeeds with a Switch or a Type 3 Device, FM-API is on, with
  * one FM-API socket however often it is probed.
  */
@@ -1789,21 +1760,21 @@ static void test_probe_open_failed(void)
 		fake_reset();
 		fake.inner_rc = codes[i];
 		hits = fake.socket_hits;
-		rc = probe(ep, &err);
+		rc = cxlmi_endpoint_probe(ep);
 		check(rc == codes[i] && !cxlmi_endpoint_has_fmapi(ep) &&
 		      fake.inner_opcode == 0x0001 && fake.socket_hits == hits,
-		      "probe, Identify answered with %04x: rc=%d errno=%d, FM-API %s, %d sockets opened",
-		      codes[i], rc, err, onoff(ep), fake.socket_hits - hits);
+		      "probe, Identify answered with %04x: rc=%d, FM-API %s, %d sockets opened",
+		      codes[i], rc, onoff(ep), fake.socket_hits - hits);
 	}
 
 	fake_reset();
 	fake.inner_pl = identify_pl(0x00);
 	hits = fake.socket_hits;
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep) &&
 	      fake.socket_hits == hits + 1,
-	      "probe, a Switch: rc=%d errno=%d, FM-API %s, %d sockets opened",
-	      rc, err, onoff(ep), fake.socket_hits - hits);
+	      "probe, a Switch: rc=%d, FM-API %s, %d sockets opened",
+	      rc, onoff(ep), fake.socket_hits - hits);
 
 	fake_reset();
 	rc = identify(ep, &ti, &id, &err);
@@ -1814,19 +1785,19 @@ static void test_probe_open_failed(void)
 	fake_reset();
 	fake.inner_pl = identify_pl(0x00);
 	hits = fake.socket_hits;
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep) &&
 	      fake.socket_hits == hits,
-	      "probe again: rc=%d errno=%d, FM-API %s, %d sockets opened",
-	      rc, err, onoff(ep), fake.socket_hits - hits);
+	      "probe again: rc=%d, FM-API %s, %d sockets opened",
+	      rc, onoff(ep), fake.socket_hits - hits);
 
 	/* a failed probe leaves FM-API on */
 	fake_reset();
 	fake.inner_rc = CXLMI_RET_RETRY;
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == CXLMI_RET_RETRY && cxlmi_endpoint_has_fmapi(ep),
-	      "probe fails with FM-API on: rc=%d errno=%d, FM-API %s",
-	      rc, err, onoff(ep));
+	      "probe fails with FM-API on: rc=%d, FM-API %s",
+	      rc, onoff(ep));
 
 	/*
 	 * Identify answers, but the FM-API socket cannot be opened (the
@@ -1866,10 +1837,10 @@ out:
 
 /*
  * With probing disabled, cxlmi_endpoint_probe() probes all the same. A
- * timeout is -1 with ETIMEDOUT, and the late reply does not spoil the
- * next probe. A GFD or a reserved Component Type does not enable FM-API,
- * nor does it disable what the application enabled; a Type 3 Device
- * enables FM-API that was disabled. The errno of socket() is returned. On
+ * timeout is -ETIMEDOUT, and the late reply does not spoil the next
+ * probe. A GFD or a reserved Component Type does not enable FM-API, nor
+ * does it disable what the application enabled; a Type 3 Device enables
+ * FM-API that was disabled. The errno of socket() is returned. On
  * an ioctl endpoint, nothing is sent, and FM-API is enabled.
  */
 static void test_probe(struct env *e)
@@ -1877,7 +1848,7 @@ static void test_probe(struct env *e)
 	static const uint8_t no_fmapi[] = { 0x04, 0x12, 0xff };
 	struct cxlmi_ctx *ctx = cxlmi_new_ctx(e->log, LOG_ERR);
 	struct cxlmi_endpoint *ep, *io = e->ep[T_IOCTL];
-	int rc, err, hits;
+	int rc, hits;
 	bool was;
 	size_t i;
 
@@ -1900,69 +1871,69 @@ static void test_probe(struct env *e)
 	check(cxlmi_endpoint_set_timeout(ep, 50) == 0, "cannot set the timeout");
 	fake_reset();
 	fake.hold_reply = 1;
-	rc = probe(ep, &err);
-	check(rc == -1 && err == ETIMEDOUT && !cxlmi_endpoint_has_fmapi(ep),
-	      "probe, no reply: rc=%d errno=%d, FM-API %s", rc, err, onoff(ep));
+	rc = cxlmi_endpoint_probe(ep);
+	check(rc == -ETIMEDOUT && !cxlmi_endpoint_has_fmapi(ep),
+	      "probe, no reply: rc=%d, FM-API %s", rc, onoff(ep));
 
 	for (i = 0; i < sizeof(no_fmapi); i++) {
 		fake_reset();
 		fake.inner_pl = identify_pl(no_fmapi[i]);
 		hits = fake.socket_hits;
-		rc = probe(ep, &err);
+		rc = cxlmi_endpoint_probe(ep);
 		check(rc == 0 && fake.inner_opcode == 0x0001 &&
 		      !cxlmi_endpoint_has_fmapi(ep) && fake.socket_hits == hits,
-		      "probe, Component Type %02xh: rc=%d errno=%d, FM-API %s, %d sockets opened",
-		      no_fmapi[i], rc, err, onoff(ep), fake.socket_hits - hits);
+		      "probe, Component Type %02xh: rc=%d, FM-API %s, %d sockets opened",
+		      no_fmapi[i], rc, onoff(ep), fake.socket_hits - hits);
 	}
 
 	fake_reset();
 	fake.socket_errno = EMFILE;
 	fake.inner_pl = identify_pl(0x03);
-	rc = probe(ep, &err);
-	check(rc == -1 && err == EMFILE && !cxlmi_endpoint_has_fmapi(ep),
-	      "probe, a Type 3 Device, socket() fails: rc=%d errno=%d, FM-API %s",
-	      rc, err, onoff(ep));
+	rc = cxlmi_endpoint_probe(ep);
+	check(rc == -EMFILE && !cxlmi_endpoint_has_fmapi(ep),
+	      "probe, a Type 3 Device, socket() fails: rc=%d, FM-API %s",
+	      rc, onoff(ep));
 
 	fake_reset();
 	fake.inner_pl = identify_pl(0x03);
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
-	      "probe, a Type 3 Device: rc=%d errno=%d, FM-API %s",
-	      rc, err, onoff(ep));
+	      "probe, a Type 3 Device: rc=%d, FM-API %s",
+	      rc, onoff(ep));
 
 	/* what the application enabled, a GFD does not disable */
 	fake_reset();
 	fake.inner_pl = identify_pl(0x04);
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
-	      "probe, a GFD, FM-API on: rc=%d errno=%d, FM-API %s",
-	      rc, err, onoff(ep));
+	      "probe, a GFD, FM-API on: rc=%d, FM-API %s",
+	      rc, onoff(ep));
 
 	/* what the application disabled, the probe enables */
 	cxlmi_endpoint_disable_fmapi(ep);
 	fake_reset();
 	fake.inner_pl = identify_pl(0x03);
-	rc = probe(ep, &err);
+	rc = cxlmi_endpoint_probe(ep);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
-	      "probe, a Type 3 Device, FM-API disabled: rc=%d errno=%d, FM-API %s",
-	      rc, err, onoff(ep));
+	      "probe, a Type 3 Device, FM-API disabled: rc=%d, FM-API %s",
+	      rc, onoff(ep));
 
 	/* ioctl: nothing is sent, as when it is opened; FM-API is enabled */
 	was = cxlmi_endpoint_has_fmapi(io);
 	cxlmi_endpoint_disable_fmapi(io);
 	fake_reset();
 	hits = fake.ioctl_hits;
-	rc = probe(io, &err);
+	rc = cxlmi_endpoint_probe(io);
 	check(rc == 0 && cxlmi_endpoint_has_fmapi(io) &&
 	      fake.ioctl_hits == hits,
-	      "ioctl, probe: rc=%d errno=%d, FM-API %s, %d sent",
-	      rc, err, onoff(io), fake.ioctl_hits - hits);
+	      "ioctl, probe: rc=%d, FM-API %s, %d sent",
+	      rc, onoff(io), fake.ioctl_hits - hits);
 	if (!was)
 		cxlmi_endpoint_disable_fmapi(io);
 
-	rc = probe(NULL, &err);
-	check(rc == -1 && err == EINVAL, "probe, no endpoint: rc=%d errno=%d",
-	      rc, err);
+	rc = cxlmi_endpoint_probe(NULL);
+	check(rc == -EINVAL, "probe, no endpoint: rc=%d",
+	      rc);
 
 	cxlmi_free_ctx(ctx);
 }

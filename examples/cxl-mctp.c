@@ -1047,7 +1047,8 @@ int main(int argc, char **argv)
 		printf("scanning dbus...\n");
 
 		if (num_ep < 0) {
-			fprintf(stderr, "dbus scan error\n");
+			fprintf(stderr, "dbus scan error: %s\n",
+				strerror(-num_ep));
 			goto exit_free_ctx;
 		} else if (num_ep == 0) {
 			printf("no endpoints found\n");

@@ -69,7 +69,7 @@ struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
  * D-Bus, to find MCTP endpoints that report support for CXL over MCTP.
  *
  * This requires libcxlmi to be compiled with D-Bus support; if not, this
- * will return -1 with errno set to EOPNOTSUPP.
+ * returns -EOPNOTSUPP.
  *
  * Both the OpenBMC D-Bus names (mctpd up to v1.1) and the Code Construct
  * ones (mctpd v2.0 and later) are tried, starting with the one selected by
@@ -78,8 +78,14 @@ struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
  * This may be called again on the same context, eg. to pick up endpoints
  * that have appeared since: endpoints that are already open are left alone.
  *
- * Return: The number of MCTP endpoints opened by this scan, or -1
- * upon failure: with errno EINVAL for no @ctx.
+ * Return: The number of MCTP endpoints opened by this scan, or a negative
+ * errno: -EINVAL for no @ctx, -EOPNOTSUPP without D-Bus support,
+ * -ECONNREFUSED if there is no system bus or no mctpd on it, -ETIMEDOUT if
+ * mctpd does not answer in time, -EACCES if the bus does not let the
+ * caller ask, -EIO for another D-Bus error, -ENOMEM, -EPROTO for a reply
+ * that is not what mctpd sends, -ENOENT for a CXL endpoint without an EID
+ * or NetworkId, or that of cxlmi_open_mctp() for one that cannot be
+ * opened. The scan stops at the first such endpoint.
  *
  * See &cxlmi_open_mctp
  */
@@ -112,7 +118,7 @@ struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx, const char *devname);
  * that have appeared since: devices that are already open are left alone.
  *
  * Return: The number of ioctl endpoints opened by this scan, 0 if there
- * is no /dev/cxl/, or -1 with errno set: EINVAL for no @ctx, or that of
+ * is no /dev/cxl/, or a negative errno: -EINVAL for no @ctx, or that of
  * opendir(3) if /dev/cxl/ cannot be read.
  * A device that cannot be opened is skipped, and not counted.
  *
@@ -167,10 +173,10 @@ void cxlmi_set_probe_enabled(struct cxlmi_ctx *ctx, bool enabled);
  * whether and when to probe again is up to the application.
  *
  * Return: 0 on success, the return code Identify was answered with if not
- * Success, such as CXLMI_RET_RETRY or CXLMI_RET_INTERNAL, or -1 with errno
- * set: EINVAL for no @ep, ETIMEDOUT if no reply came within the endpoint's
- * timeout, that of a failed send or a malformed reply, such as EPROTO, or
- * that of socket(2) if the FM-API socket cannot be opened.
+ * Success, such as CXLMI_RET_RETRY or CXLMI_RET_INTERNAL, or a negative
+ * errno: -EINVAL for no @ep, -ETIMEDOUT if no reply came within the
+ * endpoint's timeout, that of a failed send or a malformed reply, such as
+ * -EPROTO, or that of socket(2) if the FM-API socket cannot be opened.
  */
 int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep);
 
@@ -180,6 +186,8 @@ int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep);
  * @ep: endpoint object
  *
  * Returns the current timeout value, in milliseconds, for this endpoint.
+ * For no @ep, it returns 0 with errno set to EINVAL: an unsigned value
+ * cannot be a negative errno.
  */
 unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep);
 
@@ -195,8 +203,8 @@ unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep);
  * MCTP, 0 waits for ever for a reply that was lost, where 6000 ms waits as
  * long as one can still come.
  *
- * Return: 0, or -1 with errno set to EINVAL if @ep is NULL or, over MCTP,
- * @timeout_ms is above the maximum; the timeout is then left as it was.
+ * Return: 0, or -EINVAL if @ep is NULL or, over MCTP, @timeout_ms is above
+ * the maximum; the timeout is then left as it was.
  *
  * Over MCTP, a command waits at most this long from when it is sent. A reply
  * that comes after its command timed out is skipped by a later command, as
@@ -216,8 +224,8 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
  * endpoint opened on MCTP_NET_ANY (0) reports 0, where a message from it
  * comes from the network the kernel chose: 0 then matches any network.
  *
- * Return: 0 for an endpoint reached over MCTP, or -1 with errno set to
- * EINVAL for one that is not, such as one opened with cxlmi_open().
+ * Return: 0 for an endpoint reached over MCTP, or -EINVAL for one that is
+ * not, such as one opened with cxlmi_open().
  */
 int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 				 unsigned int *net, uint8_t *eid);
@@ -244,8 +252,7 @@ enum cxlmi_transport {
  * A mock endpoint is %CXLMI_TRANSPORT_MOCK, also once
  * cxlmi_mock_set_mctp_addr() has given it an MCTP address.
  *
- * Return: the &enum cxlmi_transport of @ep, or -1 with errno set to EINVAL
- * for no @ep.
+ * Return: the &enum cxlmi_transport of @ep, or -EINVAL for no @ep.
  */
 int cxlmi_endpoint_get_transport(const struct cxlmi_endpoint *ep);
 
@@ -329,10 +336,10 @@ bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep);
  * FM-API commands are sent on.
  * On an endpoint with FM-API already enabled, it does nothing.
  *
- * Return: 0 on success, also if FM-API was already enabled, or -1 with
- * errno set: EINVAL for no @ep, or that of socket(2) if the FM-API socket
- * of an MCTP endpoint cannot be opened, such as EAFNOSUPPORT for a kernel
- * without AF_MCTP or EMFILE.
+ * Return: 0 on success, also if FM-API was already enabled, or a negative
+ * errno: -EINVAL for no @ep, or that of socket(2) if the FM-API socket of
+ * an MCTP endpoint cannot be opened, such as -EAFNOSUPPORT for a kernel
+ * without AF_MCTP or -EMFILE.
  **/
 int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep);
 
@@ -343,8 +350,8 @@ int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep);
  * On an MCTP endpoint this closes the FM-API socket. On an endpoint with
  * FM-API already disabled, it does nothing.
  *
- * Return: 0 on success, also if FM-API was already disabled, or -1 with
- * errno set to EINVAL for no @ep.
+ * Return: 0 on success, also if FM-API was already disabled, or -EINVAL
+ * for no @ep.
  **/
 int cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep);
 

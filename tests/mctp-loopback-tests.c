@@ -959,19 +959,16 @@ static void test_probe(void)
 	}
 	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
 
-	errno = 0;
 	rc = cxlmi_endpoint_probe(ep);
-	CHECK(rc == -1 && errno == ETIMEDOUT && !cxlmi_endpoint_has_fmapi(ep),
-	      "probe, no reply: %d, errno %d, FM-API %d", rc, errno,
+	CHECK(rc == -ETIMEDOUT && !cxlmi_endpoint_has_fmapi(ep),
+	      "probe, no reply: %d, FM-API %d", rc,
 	      cxlmi_endpoint_has_fmapi(ep));
 	responder_stop(pid);
 
 	pid = start(&live);
-	errno = 0;
 	rc = cxlmi_endpoint_probe(ep);
 	CHECK(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
-	      "probe: %d, errno %d, FM-API %d", rc, errno,
-	      cxlmi_endpoint_has_fmapi(ep));
+	      "probe: %d, FM-API %d", rc, cxlmi_endpoint_has_fmapi(ep));
 	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
 	CHECK(rc == 0, "identify switch device after the probe: %d", rc);
 	responder_stop(pid);

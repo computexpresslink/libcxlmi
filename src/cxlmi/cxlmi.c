@@ -160,15 +160,12 @@ static struct cxlmi_endpoint *init_endpoint(struct cxlmi_ctx *ctx)
 CXLMI_EXPORT int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 					    unsigned int timeout_ms)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 
 	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
 	    timeout_ms > MCTP_MAX_TIMEOUT) {
-		errno = EINVAL;
-		return -1;
+		return -EINVAL;
 	}
 	ep->timeout_ms = timeout_ms;
 	return 0;
@@ -179,16 +176,12 @@ CXLMI_EXPORT int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mctp *mctp;
 
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 	if (cxlmi_is_mock_endpoint(ep))
-		return cxlmi_errno_compat(mock_get_mctp_addr(ep, net, eid));
-	if (!ep->transport_data) {
-		errno = EINVAL;
-		return -1;
-	}
+		return mock_get_mctp_addr(ep, net, eid);
+	if (!ep->transport_data)
+		return -EINVAL;
 
 	mctp = ep->transport_data;
 	if (net)
@@ -200,10 +193,8 @@ CXLMI_EXPORT int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_endpoint_get_transport(const struct cxlmi_endpoint *ep)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 
 	return ep->transport;
 }
@@ -300,10 +291,10 @@ CXLMI_EXPORT bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep)
 
 CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	int rc;
+
+	if (!ep)
+		return -EINVAL;
 
 	if (cxlmi_endpoint_has_fmapi(ep)) /* nop */
 		return 0;
@@ -322,8 +313,12 @@ CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 		/* owned by the endpoint once stored: disable or close frees it */
 		int sd = socket(AF_MCTP, SOCK_DGRAM, 0);
 
-		if (sd < 0)
-			goto err;
+		if (sd < 0) {
+			rc = -errno;
+			cxlmi_msg(ep->ctx, LOG_INFO, "FM-API unsupported: %s\n",
+				  strerror(-rc));
+			return rc;
+		}
 
 		mctp->fmapi_sd = sd;
 		mctp->fmapi_addr = fmapi_addr;
@@ -331,18 +326,12 @@ CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 
 	ep->has_fmapi = true;
 	return 0;
-err:
-	/* cxlmi_msg() keeps errno, that of socket() */
-	cxlmi_msg(ep->ctx, LOG_INFO, "FM-API unsupported: %m\n");
-	return -1;
 }
 
 CXLMI_EXPORT int cxlmi_endpoint_disable_fmapi(struct cxlmi_endpoint *ep)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 
 	if (!cxlmi_endpoint_has_fmapi(ep)) /* nop */
 		return 0;
@@ -1352,7 +1341,7 @@ static int endpoint_probe_identify(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_identify_rsp id;
 	int rc;
 
-	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	rc = cxlmi_compat_to_errno(cxlmi_cmd_identify(ep, NULL, &id));
 	if (identified)
 		*identified = !rc;
 	if (rc)
@@ -1390,10 +1379,8 @@ static int endpoint_probe_identify(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 
 	/*
 	 * Nothing is sent on a mailbox, as when it is opened: Identify is
@@ -1447,7 +1434,8 @@ static void endpoint_probe(struct cxlmi_endpoint *ep)
 			  cxlmi_cmd_retcode_tostr(rc));
 	else if (rc < 0 && !identified)
 		cxlmi_msg(ep->ctx, LOG_INFO,
-			  "probe failed: %m; FM-API off until cxlmi_endpoint_probe()\n");
+			  "probe failed: %s; FM-API off until cxlmi_endpoint_probe()\n",
+			  strerror(-rc));
 }
 
 static bool mctp_endpoint_is_open(struct cxlmi_ctx *ctx, unsigned int netid,
@@ -1830,10 +1818,8 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 	DBusError berr;
 	int nopen = 0, rc;
 
-	if (!ctx) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ctx)
+		return -EINVAL;
 
 	dbus_error_init(&berr);
 
@@ -1889,7 +1875,7 @@ out:
 		dbus_connection_unref(bus);
 	dbus_error_free(&berr);
 
-	return cxlmi_errno_compat(rc < 0 ? rc : nopen);
+	return rc < 0 ? rc : nopen;
 }
 
 #else /* CONFIG_DBUS */
@@ -1897,8 +1883,7 @@ out:
 CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 {
 	/* there is no mctpd to ask */
-	errno = ctx ? EOPNOTSUPP : EINVAL;
-	return -1;
+	return ctx ? -EOPNOTSUPP : -EINVAL;
 }
 
 #endif /* CONFIG_DBUS */
@@ -1972,22 +1957,21 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 	const char *cxl_dev_path = "/dev/cxl";
 	DIR *dir;
 	struct dirent *entry;
-	int nopen = 0;
+	int nopen = 0, rc;
 
-	if (!ctx) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ctx)
+		return -EINVAL;
 
 	dir = opendir(cxl_dev_path);
 	if (!dir) {
-		if (errno == ENOENT) {
+		rc = -errno;
+		if (rc == -ENOENT) {
 			cxlmi_msg(ctx, LOG_DEBUG, "%s directory not found\n", cxl_dev_path);
 			return 0; /* No CXL devices available */
 		}
 		cxlmi_msg(ctx, LOG_ERR, "Failed to open %s directory: %s\n",
-			  cxl_dev_path, strerror(errno));
-		return -1;
+			  cxl_dev_path, strerror(-rc));
+		return rc;
 	}
 
 	while ((entry = readdir(dir)) != NULL) {
@@ -2003,8 +1987,9 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 		snprintf(fullpath, sizeof(fullpath), "%s/%s", cxl_dev_path, entry->d_name);
 
 		if (stat(fullpath, &statbuf) != 0) {
+			rc = -errno;
 			cxlmi_msg(ctx, LOG_DEBUG, "Failed to stat %s: %s\n",
-				  fullpath, strerror(errno));
+				  fullpath, strerror(-rc));
 			continue;
 		}
 

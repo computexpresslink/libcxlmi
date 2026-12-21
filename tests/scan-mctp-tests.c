@@ -46,6 +46,9 @@
 
 #define SKIP		77
 
+/* when set, an AF_MCTP socket() fails with this errno */
+static int socket_errno;
+
 /*
  * The library is not asked to talk to the endpoints it finds, only to
  * open them, so any datagram socket will do in place of an AF_MCTP one.
@@ -54,6 +57,10 @@
 int socket(int domain, int type, int protocol)
 {
 	if (domain == AF_MCTP) {
+		if (socket_errno) {
+			errno = socket_errno;
+			return -1;
+		}
 		domain = AF_UNIX;
 		protocol = 0;
 	}
@@ -74,6 +81,9 @@ struct fake_mctpd {
 	int eid_type;		/* D-Bus type of EID */
 	bool no_props;		/* endpoints have an empty property dict */
 	bool bare_object;	/* add an object with no interfaces */
+	bool no_eid;		/* endpoints have no EID property */
+	const char *error;	/* answer with this D-Bus error instead */
+	bool not_objects;	/* answer with a string instead */
 	int nr;
 	struct fake_endpoint ep[4];
 };
@@ -122,7 +132,9 @@ static void append_endpoint_props(DBusMessageIter *props,
 	char sig[2] = { 0 };
 
 	sig[0] = f->eid_type;
-	if (f->eid_type == DBUS_TYPE_BYTE)
+	if (f->no_eid)
+		;
+	else if (f->eid_type == DBUS_TYPE_BYTE)
 		append_variant(props, "EID", sig, DBUS_TYPE_BYTE, &ep->eid);
 	else
 		append_variant(props, "EID", sig, f->eid_type, &eid_u);
@@ -197,8 +209,19 @@ static DBusHandlerResult fake_mctpd_filter(DBusConnection *conn,
 	    !dbus_message_has_path(msg, f->path))
 		return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 
+	if (f->error) {
+		reply = dbus_message_new_error(msg, f->error, "fake mctpd");
+		goto send;
+	}
+
 	reply = dbus_message_new_method_return(msg);
 	dbus_message_iter_init_append(reply, &args);
+	if (f->not_objects) {
+		const char *str = "not objects";
+
+		dbus_message_iter_append_basic(&args, DBUS_TYPE_STRING, &str);
+		goto send;
+	}
 	dbus_message_iter_open_container(&args, DBUS_TYPE_ARRAY,
 					 "{oa{sa{sv}}}", &objs);
 	if (f->bare_object) {
@@ -212,6 +235,7 @@ static DBusHandlerResult fake_mctpd_filter(DBusConnection *conn,
 	}
 	dbus_message_iter_close_container(&args, &objs);
 
+send:
 	dbus_connection_send(conn, reply, NULL);
 	dbus_message_unref(reply);
 
@@ -554,13 +578,44 @@ int main(void)
 
 	test_scan("EID of the wrong type",
 		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_UINT32,
-			.nr = 1, .ep = { ep_cci_8 }), -1);
+			.nr = 1, .ep = { ep_cci_8 }), -EPROTO);
 
 	test_scan("NetworkId of the wrong type",
 		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_BYTE, DBUS_TYPE_BYTE,
-			.nr = 1, .ep = { ep_cci_8 }), -1);
+			.nr = 1, .ep = { ep_cci_8 }), -EPROTO);
 
-	test_scan("no mctpd", MCTPD(NULL, NULL, 0, 0, .nr = 0), -1);
+	test_scan("no mctpd", MCTPD(NULL, NULL, 0, 0, .nr = 0), -ECONNREFUSED);
+
+	test_scan("CXL endpoint without an EID",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.no_eid = true, .nr = 1, .ep = { ep_cci_8 }), -ENOENT);
+
+	test_scan("mctpd does not answer in time",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.error = DBUS_ERROR_NO_REPLY, THREE), -ETIMEDOUT);
+
+	test_scan("mctpd times out",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.error = DBUS_ERROR_TIMEOUT, THREE), -ETIMEDOUT);
+
+	test_scan("the bus denies the call",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.error = DBUS_ERROR_ACCESS_DENIED, THREE), -EACCES);
+
+	test_scan("another D-Bus error",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.error = DBUS_ERROR_FAILED, THREE), -EIO);
+
+	test_scan("a reply that is not objects",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			.not_objects = true, THREE), -EPROTO);
+
+	/* the first CXL endpoint cannot be opened: its socket()'s errno */
+	socket_errno = EMFILE;
+	test_scan("a CXL endpoint that cannot be opened",
+		  MCTPD(NAME_CC, PATH_CC, DBUS_TYPE_UINT32, DBUS_TYPE_BYTE,
+			THREE), -EMFILE);
+	socket_errno = 0;
 
 	test_rescan();
 	test_fmapi_type(true);

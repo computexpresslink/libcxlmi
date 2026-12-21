@@ -485,8 +485,7 @@ static void test_ioctl(void)
 	check(fake.ioctl_hits == hits, "nothing sent: %d ioctls",
 	      fake.ioctl_hits - hits);
 	check(!fake.trace[0], "no socket: %s", fake.trace);
-	errno = 0;
-	check(cxlmi_endpoint_get_mctp_addr(ep, NULL, NULL) == -1,
+	check(cxlmi_endpoint_get_mctp_addr(ep, NULL, NULL) == -EINVAL,
 	      "told apart from an MCTP endpoint");
 	cxlmi_free_ctx(ctx);
 }

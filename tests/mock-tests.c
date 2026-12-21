@@ -3362,10 +3362,8 @@ static int test_mock_mctp_addr(void)
 	uint8_t eid = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, &net, &eid), -1,
+	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, &net, &eid), -EINVAL,
 		  "an address before one was given");
-	ASSERT_EQ(errno, EINVAL, "errno");
 	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 3, 0x42), 0, "set failed");
 	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, &net, &eid), 0, "get failed");
 	ASSERT_EQ(net, 3, "network");
@@ -3373,7 +3371,8 @@ static int test_mock_mctp_addr(void)
 	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, NULL, NULL), 0,
 		  "get with nowhere to put it");
 	teardown();
-	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(NULL, &net, &eid), -1, "no endpoint");
+	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(NULL, &net, &eid), -EINVAL,
+		  "no endpoint");
 	return 0;
 }
 
@@ -3414,12 +3413,10 @@ static int test_mock_endpoint_getters(void)
 	return 0;
 }
 
-/* No endpoint: -1, or NULL, with errno EINVAL */
+/* No endpoint: -EINVAL, or NULL with errno EINVAL */
 static int test_endpoint_getters_no_endpoint(void)
 {
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_get_transport(NULL), -1, "transport");
-	ASSERT_EQ(errno, EINVAL, "transport errno");
+	ASSERT_EQ(cxlmi_endpoint_get_transport(NULL), -EINVAL, "transport");
 	errno = 0;
 	ASSERT_TRUE(cxlmi_endpoint_get_devname(NULL) == NULL, "devname");
 	ASSERT_EQ(errno, EINVAL, "devname errno");
@@ -3439,8 +3436,8 @@ static int test_transport_values(void)
 }
 
 /*
- * Built without D-Bus, cxlmi_scan_mctp() cannot ask mctpd: -1, with errno
- * EOPNOTSUPP, having opened nothing. With D-Bus, scan-mctp-tests runs it.
+ * Built without D-Bus, cxlmi_scan_mctp() cannot ask mctpd: -EOPNOTSUPP,
+ * having opened nothing. With D-Bus, scan-mctp-tests runs it.
  */
 static int test_scan_mctp_without_dbus(void)
 {
@@ -3451,17 +3448,15 @@ static int test_scan_mctp_without_dbus(void)
 	int rc;
 
 	ASSERT_TRUE(ctx != NULL, "failed to create context");
-	errno = 0;
 	rc = cxlmi_scan_mctp(ctx);
-	ASSERT_EQ(rc, -1, "scan without D-Bus");
-	ASSERT_EQ(errno, EOPNOTSUPP, "errno");
+	ASSERT_EQ(rc, -EOPNOTSUPP, "scan without D-Bus");
 	ASSERT_TRUE(cxlmi_first_endpoint(ctx) == NULL, "opened an endpoint");
 	cxlmi_free_ctx(ctx);
 #endif
 	return 0;
 }
 
-/* No context, or no device name: NULL, or -1, with errno EINVAL */
+/* No context, or no device name: NULL with errno EINVAL, or -EINVAL */
 static int test_open_scan_no_context(void)
 {
 	struct cxlmi_ctx *ctx;
@@ -3472,12 +3467,8 @@ static int test_open_scan_no_context(void)
 	errno = 0;
 	ASSERT_TRUE(cxlmi_open_mctp(NULL, 1, 8) == NULL, "open_mctp, no context");
 	ASSERT_EQ(errno, EINVAL, "open_mctp, no context: errno");
-	errno = 0;
-	ASSERT_EQ(cxlmi_scan(NULL), -1, "scan, no context");
-	ASSERT_EQ(errno, EINVAL, "scan, no context: errno");
-	errno = 0;
-	ASSERT_EQ(cxlmi_scan_mctp(NULL), -1, "scan_mctp, no context");
-	ASSERT_EQ(errno, EINVAL, "scan_mctp, no context: errno");
+	ASSERT_EQ(cxlmi_scan(NULL), -EINVAL, "scan, no context");
+	ASSERT_EQ(cxlmi_scan_mctp(NULL), -EINVAL, "scan_mctp, no context");
 
 	ctx = cxlmi_new_ctx(stderr, LOG_ERR);
 	ASSERT_TRUE(ctx != NULL, "failed to create context");
@@ -3528,9 +3519,7 @@ static int test_mock_timeout(void)
 		  "setting the default back");
 	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 10000), 0, "10000 ms");
 	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep), 10000, "timeout");
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_set_timeout(NULL, 1000), -1, "no endpoint");
-	ASSERT_EQ(errno, EINVAL, "errno");
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(NULL, 1000), -EINVAL, "no endpoint");
 	teardown();
 	return 0;
 }
@@ -3721,7 +3710,7 @@ static int test_tunnel_macros(void)
 
 /*
  * Enabling and disabling FM-API return 0, also when it already is as
- * asked, and -1 with errno EINVAL for no endpoint.
+ * asked, and -EINVAL for no endpoint.
  */
 static int test_mock_fmapi_toggle_return(void)
 {
@@ -3734,12 +3723,10 @@ static int test_mock_fmapi_toggle_return(void)
 	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable");
 	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API still off");
 
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(NULL), -1, "enable, no endpoint");
-	ASSERT_EQ(errno, EINVAL, "enable, no endpoint: errno");
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(NULL), -1, "disable, no endpoint");
-	ASSERT_EQ(errno, EINVAL, "disable, no endpoint: errno");
+	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(NULL), -EINVAL,
+		  "enable, no endpoint");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(NULL), -EINVAL,
+		  "disable, no endpoint");
 
 	teardown();
 	return 0;
@@ -3748,7 +3735,7 @@ static int test_mock_fmapi_toggle_return(void)
 /*
  * cxlmi_endpoint_probe() sends Identify through the mock: a return code it
  * is answered with is returned, and leaves FM-API as it was; a Type 3
- * Device enables FM-API, a GFD does not. NULL is EINVAL.
+ * Device enables FM-API, a GFD does not. NULL is -EINVAL.
  */
 static int test_mock_probe(void)
 {
@@ -3778,9 +3765,7 @@ static int test_mock_probe(void)
 	ASSERT_EQ(cxlmi_endpoint_probe(test_ep), 0, "probe, a Type 3 Device");
 	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API off");
 
-	errno = 0;
-	ASSERT_EQ(cxlmi_endpoint_probe(NULL), -1, "probe, no endpoint");
-	ASSERT_EQ(errno, EINVAL, "probe, no endpoint: errno");
+	ASSERT_EQ(cxlmi_endpoint_probe(NULL), -EINVAL, "probe, no endpoint");
 
 	teardown();
 	return 0;

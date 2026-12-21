@@ -115,7 +115,7 @@ Component discovery
 
    ```C
    rc = cxlmi_endpoint_probe(ep);
-   if (rc == CXLMI_RET_RETRY || (rc < 0 && errno == ETIMEDOUT))
+   if (rc == CXLMI_RET_RETRY || rc == -ETIMEDOUT)
 	   fprintf(stderr, "not ready, or no answer: probe again later\n");
    ```
 
@@ -148,7 +148,7 @@ within any maximum set by the transport. Over MCTP the default is 3 seconds:
 a component has 2 seconds to start its reply (CXL r4.0 Section 9.20.2), plus
 time for the round trip. The maximum is 6 seconds, as long as the kernel keeps
 a request's tag; past it the reply can no longer be delivered. A value above
-the maximum returns `-1` with `errno` set to `EINVAL`, and the timeout is left
+the maximum returns `-EINVAL`, and the timeout is left
 as it was. Similarly, the `cxlmi_endpoint_get_timeout()` counterpart may be
 used to obtain the timeout value.
 
@@ -440,13 +440,14 @@ disabled, see Component Discovery section above). To check if such command set i
 can be called. Similarly, to control it (disable/enable) dynamically,
 `cxlmi_endpoint_disable_fmapi()` and `cxlmi_endpoint_enable_fmapi()` can be used.
 Like other fallible calls, they return 0 on success, including when FM-API is
-already in the requested state, or `-1` with `errno` set: `EINVAL` for no
-endpoint, or, when enabling on an MCTP endpoint, the `errno` of `socket()` if
+already in the requested state, or a negative errno: `-EINVAL` for no
+endpoint, or, when enabling on an MCTP endpoint, that of `socket()` if
 the FM-API socket cannot be opened.
 
    ```C
-   if (cxlmi_endpoint_enable_fmapi(ep))
-	   fprintf(stderr, "cannot enable FM-API: %s\n", strerror(errno));
+   rc = cxlmi_endpoint_enable_fmapi(ep);
+   if (rc)
+	   fprintf(stderr, "cannot enable FM-API: %s\n", strerror(-rc));
    ```
 
 This will impact, for example, on whether or not tunneling is available as a
@@ -723,7 +724,7 @@ meson setup -Dlibdbus=enabled -Dmctpd=(openbmc | codeconstruct) build
 mctpd has used two sets of D-Bus names: the OpenBMC ones (`xyz.openbmc_project.MCTP`) up to v1.1, and its
 own (`au.com.codeconstruct.MCTP1`) as of [mctpd v2](https://codeconstruct.com.au/docs/mctp-utils-v2-0-release/).
 A scan works with either: the `mctpd` option only selects which one is tried first, "openbmc" (the default)
-or "codeconstruct". Without D-Bus support, `cxlmi_scan_mctp()` fails with `errno` set to `EOPNOTSUPP`.
+or "codeconstruct". Without D-Bus support, `cxlmi_scan_mctp()` returns `-EOPNOTSUPP`.
 
 To build the Python bindings (see [Python.md](docs/Python.md) for their requirements):
 ```
