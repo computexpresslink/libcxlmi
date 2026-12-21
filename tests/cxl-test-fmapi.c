@@ -1921,6 +1921,126 @@ out:
 	free(rsp);
 }
 
+static void test_get_fast_idt_caps(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp rsp;
+	int rc;
+
+	req.vppb_instance = 0;
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(ep, get_tunnel_info(), &req,
+					       &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_fast_idt_caps", "not a GAE");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_fast_idt_caps", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_fast_idt_caps");
+	if (verbose) {
+		printf("           segments: %u, FSegSz: %u, IDT entries: %u, VendPrefixL0: 0x%x\n",
+		       rsp.num_segments, rsp.fast_segment_size, rsp.num_idt,
+		       rsp.vendprefixl0);
+		printf("           fabric base: 0x%016llx, limit: 0x%016llx\n",
+		       (unsigned long long)rsp.fabric_base,
+		       (unsigned long long)rsp.fabric_limit);
+		for (int i = 0; i < rsp.vppb_pid_list_len; i++)
+			printf("             PID 0x%03x\n", rsp.vppb_pid[i]);
+	}
+}
+
+static void test_get_fast_segment_entries(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_req req = {0};
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + sizeof(rsp->segment_list[0]));
+	if (!rsp) {
+		TEST_FAIL("get_fast_segment_entries", "allocation failed");
+		return;
+	}
+
+	req.vppb_instance = 0;
+	req.seg_count = 1;
+	req.start_seg_index = 0;
+
+	rc = cxlmi_cmd_fmapi_get_fast_segment_entries(ep, get_tunnel_info(),
+						      &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_fast_segment_entries", "not a GAE");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_fast_segment_entries",
+			  "the GAE has no FAST segment to read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_fast_segment_entries", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_fast_segment_entries");
+	if (verbose) {
+		for (int i = 0; i < rsp->seg_count; i++) {
+			struct cxlmi_cmd_fmapi_fast_segment_entry *e =
+				&rsp->segment_list[i];
+
+			printf("             [%u] valid: 0x%x, intlv: %u, gran: %u, dpid/ix: 0x%03x\n",
+			       rsp->start_seg_index + i, e->valid, e->intlv,
+			       e->gran, e->dpid_ix);
+		}
+	}
+out:
+	free(rsp);
+}
+
+static void test_get_idt_dpid_entries(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req req = {0};
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + sizeof(rsp->idt_dpid[0]));
+	if (!rsp) {
+		TEST_FAIL("get_idt_dpid_entries", "allocation failed");
+		return;
+	}
+
+	req.vppb_instance = 0;
+	req.idt_entry_count = 1;
+	req.start_idt_entry_index = 0;
+
+	rc = cxlmi_cmd_fmapi_get_idt_dpid_entries(ep, get_tunnel_info(), &req,
+						  rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_idt_dpid_entries", "not a GAE");
+		goto out;
+	}
+	if (rc == CXLMI_RET_INPUT) {
+		TEST_SKIP("get_idt_dpid_entries",
+			  "the GAE has no IDT entry to read");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_idt_dpid_entries", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_idt_dpid_entries");
+	if (verbose) {
+		for (int i = 0; i < rsp->idt_entry_count; i++)
+			printf("             [%u] dpid: 0x%03x\n",
+			       rsp->start_idt_entry_index + i, rsp->idt_dpid[i]);
+	}
+out:
+	free(rsp);
+}
+
 /*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
@@ -2258,6 +2378,9 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_identify_gae(ep);
 	test_get_pid_interrupt_vector(ep);
 	test_get_pid_access_vectors(ep);
+	test_get_fast_idt_caps(ep);
+	test_get_fast_segment_entries(ep);
+	test_get_idt_dpid_entries(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

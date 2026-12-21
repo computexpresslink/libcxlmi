@@ -21948,17 +21948,661 @@ static int test_cmd_fmapi_gae_vector_huge_count(void)
 	return 0;
 }
 
+/* A Get FAST/IDT Capabilities response (Table 7-168) of @n PIDs; its length */
+static size_t fast_idt_caps_rsp(uint8_t *r, unsigned int n)
+{
+	unsigned int i;
+
+	memset(r, 0xff, 0x1a);
+	r[0] = 3;				/* vPPB Instance */
+	write_le16(&r[1], 0x0400);		/* Number of Segments */
+	/* 3h: FSegSz, bits 7:3 reserved */
+	write_le16(&r[4], 0x0123);		/* Number of IDT */
+	r[6] = n;				/* vPPB PID List Length */
+	/* 7h: VendPrefixL0 enables, bits 7:2 reserved; 8h-9h reserved */
+	write_le64(&r[0x0a], 0x1122334455667788ULL);	/* Fabric Base */
+	write_le64(&r[0x12], 0x99aabbccddeeff00ULL);	/* Fabric Limit */
+	for (i = 0; i < n; i++)
+		write_le16(&r[0x1a + 2 * i], 0xf000 | i);
+	return 0x1a + 2 * n;
+}
+
+/*
+ * Get FAST/IDT Capabilities (5803h): the 4-byte request of Table 7-167,
+ * reserved bytes sent as 0; the response of Table 7-168 decoded, the
+ * unaligned Fabric Base and Limit at Ah and 12h, the PIDs at 1Ah, and
+ * every reserved bit cleared; the PIDs past the list length 0.
+ */
+static int test_cmd_fmapi_get_fast_idt_caps(void)
+{
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req req;
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp ret;
+	uint8_t rsp[0x1a + 2 * 2], payload[16];
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vppb_instance = 3;
+	len = fast_idt_caps_rsp(rsp, 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x03, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x03, "command should be 03h");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0], 3, "vPPB Instance at 0h");
+	for (i = 1; i < 4; i++)
+		ASSERT_EQ(payload[i], 0, "reserved request byte");
+
+	ASSERT_EQ(ret.vppb_instance, 3, "vPPB Instance");
+	ASSERT_EQ(ret.num_segments, 0x0400, "Number of Segments");
+	ASSERT_EQ(ret.fast_segment_size, 0x07, "FSegSz, bits 7:3 reserved");
+	ASSERT_EQ(ret.num_idt, 0x0123, "Number of IDT");
+	ASSERT_EQ(ret.vppb_pid_list_len, 2, "vPPB PID List Length");
+	ASSERT_EQ(ret.vendprefixl0, CXLMI_VENDPREFIXL0_EGRESS_REQ |
+		  CXLMI_VENDPREFIXL0_INGRESS_REQ, "VendPrefixL0, bits 7:2 reserved");
+	ASSERT_EQ(ret.rsvd[0], 0, "reserved byte 8h");
+	ASSERT_EQ(ret.rsvd[1], 0, "reserved byte 9h");
+	ASSERT_EQ(ret.fabric_base, 0x1122334455667788ULL, "Fabric Base at Ah");
+	ASSERT_EQ(ret.fabric_limit, 0x99aabbccddeeff00ULL, "Fabric Limit at 12h");
+	ASSERT_EQ(ret.vppb_pid[0], 0x000, "PID 0, bits 15:12 reserved");
+	ASSERT_EQ(ret.vppb_pid[1], 0x001, "PID 1, bits 15:12 reserved");
+	for (i = 2; i < 0xff; i++)
+		ASSERT_EQ(ret.vppb_pid[i], 0, "a PID past the list length");
+	return 0;
+}
+
+/* Invalid Input passes through, the output untouched */
+static int test_cmd_fmapi_get_fast_idt_caps_error(void)
+{
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp ret;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x03, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	ASSERT_EQ(ret.vppb_instance, 0x5a, "output written for a failed command");
+	ASSERT_EQ(ret.vppb_pid[0xfe], 0x5a5a, "output written for a failed command");
+	return 0;
+}
+
+/* The longest list, 255 PIDs: 218h bytes, the whole of the result */
+static int test_cmd_fmapi_get_fast_idt_caps_max(void)
+{
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp ret;
+	uint8_t rsp[0x1a + 2 * 0xff];
+	size_t len, i;
+	int rc;
+
+	_Static_assert(sizeof(ret) == 0x218, "5803h result is 218h bytes");
+	len = fast_idt_caps_rsp(rsp, 0xff);
+	ASSERT_EQ(len, 0x218, "a reply of 218h bytes");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x03, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.vppb_pid_list_len, 0xff, "vPPB PID List Length");
+	for (i = 0; i < 0xff; i++)
+		ASSERT_EQ(ret.vppb_pid[i], i, "vPPB PID");
+	return 0;
+}
+
+/* A list cut short of its length, and a reply cut inside 1Ah */
+static int test_cmd_fmapi_get_fast_idt_caps_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req req = {0};
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp ret;
+	uint8_t rsp[0x1a + 2 * 2];
+	size_t len;
+	int rc;
+
+	len = fast_idt_caps_rsp(rsp, 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x03, CXLMI_RET_SUCCESS, rsp,
+				len - 1);
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, -EPROTO, "PIDs missing from the response");
+	ASSERT_EQ(ret.vppb_pid_list_len, 0, "PIDs reported");
+
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x03, CXLMI_RET_SUCCESS, rsp,
+				0x19);
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a reply cut inside its fixed part");
+	return 0;
+}
+
+/*
+ * Set FAST/IDT Configuration (5804h): the 14h-byte request of Table
+ * 7-170, FabricBase at 4h and FabricLimit at Ch, unlike 570Dh; reserved
+ * bits and bytes sent as 0
+ */
+static int test_cmd_fmapi_set_fast_idt_config(void)
+{
+	struct cxlmi_cmd_fmapi_set_fast_idt_config_req req;
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vppb_instance = 2;
+	req.fabric_base = 0x0102030405060708ULL;
+	req.fabric_limit = 0x1112131415161718ULL;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_fast_idt_config(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x04, "command should be 04h");
+	ASSERT_EQ(payload_size, 0x14, "request payload is 14h bytes");
+	ASSERT_EQ(payload[0], 2, "vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 0x07, "FSegSz, bits 7:3 reserved");
+	ASSERT_EQ(payload[2], 0x03, "VendPrefixL0 enables, bits 7:2 reserved");
+	ASSERT_EQ(payload[3], 0, "reserved byte 3h");
+	ASSERT_EQ(read_le64(&payload[4]), 0x0102030405060708ULL,
+		  "FabricBase at 4h");
+	ASSERT_EQ(read_le64(&payload[0x0c]), 0x1112131415161718ULL,
+		  "FabricLimit at Ch");
+	return 0;
+}
+
+static int test_cmd_fmapi_set_fast_idt_config_error(void)
+{
+	struct cxlmi_cmd_fmapi_set_fast_idt_config_req req = {0};
+	int rc;
+
+	req.fabric_base = 0x1000;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x04, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_fast_idt_config(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/* A Get FAST Segment Entries result (Table 7-172) with room for @n entries */
+#define FAST_SEG_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_fast_segment_entry))
+
+/*
+ * A Get FAST Segment Entries response of @n entries reporting @count,
+ * every reserved bit set; its length
+ */
+static size_t fast_seg_rsp(uint8_t *r, unsigned int n, uint16_t count)
+{
+	unsigned int i;
+
+	write_le16(&r[0], count);
+	write_le16(&r[2], 0x0010);		/* Starting Segment Index */
+	for (i = 0; i < n; i++) {
+		uint8_t *e = &r[4 + 8 * i];
+
+		memset(e, 0xff, 8);
+		e[0] = 0xfc | ((i + 1) & 3);	/* Valid, GIM Segment */
+		e[1] = 0xf0 | (i + 1);		/* Intlv */
+		e[2] = 0xf0 | (i + 2);		/* Gran */
+		write_le16(&e[4], 0xf000 | (0x100 + i));	/* DPID/IX */
+	}
+	return 4 + 8 * n;
+}
+
+/*
+ * Get FAST Segment Entries (5805h): the 6-byte request of Table 7-171, and
+ * each entry of Table 7-173 decoded, its reserved bits cleared
+ */
+static int test_cmd_fmapi_get_fast_segment_entries(void)
+{
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_req req;
+	uint8_t ret_buf[FAST_SEG_SZ(3)], rsp[FAST_SEG_SZ(2)], payload[16];
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp *ret =
+		(void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vppb_instance = 1;
+	req.seg_count = 2;
+	req.start_seg_index = 0x0010;
+	len = fast_seg_rsp(rsp, 2, 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_fast_segment_entries(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x05, "command should be 05h");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 1, "vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(read_le16(&payload[2]), 2, "Seg Count at 2h");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0010, "Starting Segment Index at 4h");
+
+	ASSERT_EQ(ret->seg_count, 2, "Seg Count");
+	ASSERT_EQ(ret->start_seg_index, 0x0010, "Starting Segment Index");
+	for (i = 0; i < 2; i++) {
+		struct cxlmi_cmd_fmapi_fast_segment_entry *e =
+			&ret->segment_list[i];
+
+		ASSERT_EQ(e->valid, (i + 1) & 3,
+			  "Valid and GIM Segment, bits 7:2 reserved");
+		ASSERT_EQ(e->intlv, i + 1, "Intlv, bits 7:4 reserved");
+		ASSERT_EQ(e->gran, i + 2, "Gran, bits 7:4 reserved");
+		ASSERT_EQ(e->rsvd, 0, "reserved byte 3h");
+		ASSERT_EQ(e->dpid_ix, 0x100 + i, "DPID/IX, bits 15:12 reserved");
+		ASSERT_EQ(e->rsvd2[0], 0, "reserved byte 6h");
+		ASSERT_EQ(e->rsvd2[1], 0, "reserved byte 7h");
+	}
+	ASSERT_EQ(ret->segment_list[1].valid, CXLMI_FAST_SEG_GIM, "GIM Segment");
+	for (i = FAST_SEG_SZ(2); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the entries returned");
+	return 0;
+}
+
+/* An IDT result (Table 7-176) with room for @n DPIDs */
+#define IDT_DPID_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp) + 2 * (n))
+
+/*
+ * A Get IDT DPID Entries response of @n DPIDs reporting @count, the
+ * reserved bits of each set; its length
+ */
+static size_t idt_dpid_rsp(uint8_t *r, unsigned int n, uint16_t count)
+{
+	unsigned int i;
+
+	write_le16(&r[0], count);
+	write_le16(&r[2], 0x0020);		/* Starting IDT Entry Index */
+	for (i = 0; i < n; i++)
+		write_le16(&r[4 + 2 * i], 0xf000 | (0x200 + i));
+	return 4 + 2 * n;
+}
+
+/*
+ * Get IDT DPID Entries (5807h): the 6-byte request of Table 7-175, and the
+ * DPIDs of Table 7-176, bits 15:12 cleared
+ */
+static int test_cmd_fmapi_get_idt_dpid_entries(void)
+{
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req req;
+	uint8_t ret_buf[IDT_DPID_SZ(3)], rsp[IDT_DPID_SZ(2)], payload[16];
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *ret = (void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.vppb_instance = 1;
+	req.idt_entry_count = 2;
+	req.start_idt_entry_index = 0x0020;
+	len = idt_dpid_rsp(rsp, 2, 2);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x07, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_get_idt_dpid_entries(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x07, "command should be 07h");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(payload[0], 1, "vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(read_le16(&payload[2]), 2, "IDT Entry Count at 2h");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0020,
+		  "Starting IDT Entry Index at 4h");
+
+	ASSERT_EQ(ret->idt_entry_count, 2, "IDT Entry Count");
+	ASSERT_EQ(ret->start_idt_entry_index, 0x0020, "Starting IDT Entry Index");
+	ASSERT_EQ(ret->idt_dpid[0], 0x200, "DPID, bits 15:12 reserved");
+	ASSERT_EQ(ret->idt_dpid[1], 0x201, "DPID, bits 15:12 reserved");
+	for (i = IDT_DPID_SZ(2); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the entries returned");
+	return 0;
+}
+
+/*
+ * The two lists of the GAE set read by a u16 count: Get FAST Segment
+ * Entries (5805h) and Get IDT DPID Entries (5807h)
+ */
+static const uint8_t gae_list_ops[] = { 0x05, 0x07 };
+
+/* Send 58h command @op for @count entries into @ret; *count is at 0h */
+static int gae_list_cmd(uint8_t op, uint16_t count, void *ret)
+{
+	if (op == 0x05) {
+		struct cxlmi_cmd_fmapi_get_fast_segment_entries_req req = {
+			.seg_count = count,
+		};
+
+		return cxlmi_cmd_fmapi_get_fast_segment_entries(test_ep, NULL,
+								&req, ret);
+	} else {
+		struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req req = {
+			.idt_entry_count = count,
+		};
+
+		return cxlmi_cmd_fmapi_get_idt_dpid_entries(test_ep, NULL, &req,
+							    ret);
+	}
+}
+
+/* The response of @op: @n entries, reporting @count; its length */
+static size_t gae_list_rsp(uint8_t op, uint8_t *r, unsigned int n,
+			   uint16_t count)
+{
+	return op == 0x05 ? fast_seg_rsp(r, n, count) :
+		idt_dpid_rsp(r, n, count);
+}
+
+/* The count at 0h of a result of either: both are u16 */
+static uint16_t gae_list_count(const uint8_t *ret_buf)
+{
+	return ((const struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *)
+		ret_buf)->idt_entry_count;
+}
+
+/* The room for @n entries of @op */
+static size_t gae_list_sz(uint8_t op, unsigned int n)
+{
+	return op == 0x05 ? FAST_SEG_SZ(n) : IDT_DPID_SZ(n);
+}
+
+/* Invalid Input passes through, the output untouched */
+static int test_cmd_fmapi_gae_list_error(void)
+{
+	uint8_t ret_buf[FAST_SEG_SZ(1)];
+	size_t i, k;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_list_ops); i++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_list_ops[i],
+					CXLMI_RET_INPUT, NULL, 0);
+		rc = gae_list_cmd(gae_list_ops[i], 1, ret_buf);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+		for (k = 0; k < sizeof(ret_buf); k++)
+			ASSERT_EQ(ret_buf[k], 0x5a,
+				  "output written for a failed command");
+	}
+	return 0;
+}
+
+/* More entries reported than asked for, while they fit */
+static int test_cmd_fmapi_gae_list_too_many(void)
+{
+	uint8_t ret_buf[FAST_SEG_SZ(3)], rsp[FAST_SEG_SZ(2)];
+	size_t len, i, k;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_list_ops); i++) {
+		uint8_t op = gae_list_ops[i];
+
+		len = gae_list_rsp(op, rsp, 2, 3);
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
+					rsp, len);
+		rc = gae_list_cmd(op, 2, ret_buf);
+		teardown();
+
+		ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested");
+		ASSERT_EQ(gae_list_count(ret_buf), 0, "entries reported");
+		for (k = gae_list_sz(op, 0); k < sizeof(ret_buf); k++)
+			ASSERT_EQ(ret_buf[k], 0x5a,
+				  "entries written for a refused reply");
+	}
+	return 0;
+}
+
+/* Fewer entries than the reply reports */
+static int test_cmd_fmapi_gae_list_short(void)
+{
+	uint8_t ret_buf[FAST_SEG_SZ(2)], rsp[FAST_SEG_SZ(2)];
+	size_t len, i;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_list_ops); i++) {
+		uint8_t op = gae_list_ops[i];
+
+		len = gae_list_rsp(op, rsp, 2, 2);
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
+					rsp, len - 1);
+		rc = gae_list_cmd(op, 2, ret_buf);
+		teardown();
+
+		ASSERT_EQ(rc, -EPROTO, "entries missing from the response");
+		ASSERT_EQ(gae_list_count(ret_buf), 0, "entries reported");
+	}
+	return 0;
+}
+
+/*
+ * A reply longer than the room asked for: refused by the strict mock,
+ * clamped by the other
+ */
+static int test_cmd_fmapi_gae_list_long(void)
+{
+	uint8_t ret_buf[FAST_SEG_SZ(2)], rsp[FAST_SEG_SZ(3)];
+	size_t len, i;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_list_ops); i++) {
+		uint8_t op = gae_list_ops[i];
+
+		len = gae_list_rsp(op, rsp, 3, 2);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
+					rsp, len);
+		rc = gae_list_cmd(op, 2, ret_buf);
+		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+
+		cxlmi_mock_set_strict(test_ep, false);
+		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
+					rsp, len);
+		rc = gae_list_cmd(op, 2, ret_buf);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+		ASSERT_EQ(gae_list_count(ret_buf), 2, "entries reported");
+	}
+	return 0;
+}
+
+/*
+ * Set FAST Segment Entries (5806h): the request of Table 7-174, the list
+ * at 6h, each entry's reserved bits and bytes sent as 0
+ */
+static int test_cmd_fmapi_set_fast_segment_entries(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_set_fast_segment_entries_req) +
+		    2 * sizeof(struct cxlmi_cmd_fmapi_fast_segment_entry)];
+	struct cxlmi_cmd_fmapi_set_fast_segment_entries_req *req = (void *)buf;
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload), i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(buf, 0xff, sizeof(buf));
+	req->vppb_instance = 4;
+	req->seg_count = 2;
+	req->start_seg_index = 0x0102;
+	req->segment_list[0].valid = CXLMI_FAST_SEG_VALID | 0xfc;
+	req->segment_list[0].dpid_ix = 0xf123;
+	req->segment_list[1].valid = CXLMI_FAST_SEG_VALID | CXLMI_FAST_SEG_GIM;
+	req->segment_list[1].intlv = 0x12;
+	req->segment_list[1].gran = 0x34;
+	req->segment_list[1].dpid_ix = 0x0456;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x06, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_fast_segment_entries(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x06, "command should be 06h");
+	ASSERT_EQ(payload_size, 6 + 2 * 8, "request payload is 6h + 8h * 2");
+	ASSERT_EQ(payload[0], 4, "vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(read_le16(&payload[2]), 2, "Seg Count at 2h");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0102, "Starting Segment Index at 4h");
+	ASSERT_EQ(payload[6], CXLMI_FAST_SEG_VALID, "Valid, bits 7:2 reserved");
+	ASSERT_EQ(payload[7], 0x0f, "Intlv, bits 7:4 reserved");
+	ASSERT_EQ(payload[8], 0x0f, "Gran, bits 7:4 reserved");
+	ASSERT_EQ(payload[9], 0, "reserved byte 3h");
+	ASSERT_EQ(read_le16(&payload[10]), 0x123, "DPID/IX, bits 15:12 reserved");
+	ASSERT_EQ(payload[12], 0, "reserved byte 6h");
+	ASSERT_EQ(payload[13], 0, "reserved byte 7h");
+	ASSERT_EQ(payload[14], CXLMI_FAST_SEG_VALID | CXLMI_FAST_SEG_GIM,
+		  "Valid and GIM Segment");
+	ASSERT_EQ(payload[15], 0x02, "Intlv");
+	ASSERT_EQ(payload[16], 0x04, "Gran");
+	ASSERT_EQ(read_le16(&payload[18]), 0x456, "DPID/IX");
+	for (i = 0; i < 2; i++)
+		ASSERT_EQ(payload[20 + i], 0, "reserved byte");
+	return 0;
+}
+
+/* Invalid Input, e.g. a DPID that the GMV or VTV does not enable */
+static int test_cmd_fmapi_set_fast_segment_entries_error(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_set_fast_segment_entries_req) +
+		    sizeof(struct cxlmi_cmd_fmapi_fast_segment_entry)] = {0};
+	struct cxlmi_cmd_fmapi_set_fast_segment_entries_req *req = (void *)buf;
+	int rc;
+
+	req->seg_count = 1;
+	req->segment_list[0].valid = CXLMI_FAST_SEG_VALID;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x06, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_fast_segment_entries(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
+/*
+ * Set IDT DPID Entries (5808h): the request of Table 7-177, 2 reserved
+ * bytes at 6h and the DPIDs at 8h, bits 15:12 sent as 0
+ */
+static int test_cmd_fmapi_set_idt_dpid_entries(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req) +
+		    2 * sizeof(uint16_t)];
+	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *req = (void *)buf;
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	memset(buf, 0xff, sizeof(buf));
+	req->vppb_instance = 5;
+	req->idt_entry_count = 2;
+	req->start_idt_entry_index = 0x0304;
+	req->idt_dpid[0] = 0xf123;
+	req->idt_dpid[1] = 0x0456;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x08, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_idt_dpid_entries(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x08, "command should be 08h");
+	ASSERT_EQ(payload_size, 8 + 2 * 2, "request payload is 8h + 2h * 2");
+	ASSERT_EQ(payload[0], 5, "vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 0, "reserved byte 1h");
+	ASSERT_EQ(read_le16(&payload[2]), 2, "IDT Entry Count at 2h");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0304,
+		  "Starting IDT Entry Index at 4h");
+	ASSERT_EQ(payload[6], 0, "reserved byte 6h");
+	ASSERT_EQ(payload[7], 0, "reserved byte 7h");
+	ASSERT_EQ(read_le16(&payload[8]), 0x123, "DPID at 8h, bits 15:12 reserved");
+	ASSERT_EQ(read_le16(&payload[10]), 0x456, "DPID at Ah");
+	return 0;
+}
+
+static int test_cmd_fmapi_set_idt_dpid_entries_error(void)
+{
+	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req) +
+		    sizeof(uint16_t)] = {0};
+	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *req = (void *)buf;
+	int rc;
+
+	req->idt_entry_count = 1;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x08, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_set_idt_dpid_entries(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 /*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. The GAE
  * commands (58h) are (Table 8-397): it does not. One row per command set
- * this file covers.
+ * this file covers, and in 58h one for the FAST/IDT commands too.
  */
 static int test_gfam_fmapi_gate(void)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
 	struct cxlmi_cmd_fmapi_identify_gae_req gae_req = { 0 };
 	struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
+	struct cxlmi_cmd_fmapi_set_fast_idt_config_req fast_idt = { 0 };
 	uint8_t rsp[IDENTIFY_GFD_SZ];
 	unsigned int sent, before;
 	int rc;
@@ -21982,6 +22626,12 @@ static int test_gfam_fmapi_gate(void)
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	ASSERT_EQ(rc, -EOPNOTSUPP, "5800h without FM-API");
 	ASSERT_EQ(sent, before, "5800h sent without FM-API");
+
+	/* 58h: Set FAST/IDT Configuration */
+	rc = cxlmi_cmd_fmapi_set_fast_idt_config(test_ep, NULL, &fast_idt);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(rc, -EOPNOTSUPP, "5804h without FM-API");
+	ASSERT_EQ(sent, before, "5804h sent without FM-API");
 
 	teardown();
 	return 0;
@@ -22430,6 +23080,22 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_gae_vector_short);
 	RUN_TEST(test_cmd_fmapi_gae_vector_long);
 	RUN_TEST(test_cmd_fmapi_gae_vector_huge_count);
+	RUN_TEST(test_cmd_fmapi_get_fast_idt_caps);
+	RUN_TEST(test_cmd_fmapi_get_fast_idt_caps_error);
+	RUN_TEST(test_cmd_fmapi_get_fast_idt_caps_max);
+	RUN_TEST(test_cmd_fmapi_get_fast_idt_caps_short);
+	RUN_TEST(test_cmd_fmapi_set_fast_idt_config);
+	RUN_TEST(test_cmd_fmapi_set_fast_idt_config_error);
+	RUN_TEST(test_cmd_fmapi_get_fast_segment_entries);
+	RUN_TEST(test_cmd_fmapi_get_idt_dpid_entries);
+	RUN_TEST(test_cmd_fmapi_gae_list_error);
+	RUN_TEST(test_cmd_fmapi_gae_list_too_many);
+	RUN_TEST(test_cmd_fmapi_gae_list_short);
+	RUN_TEST(test_cmd_fmapi_gae_list_long);
+	RUN_TEST(test_cmd_fmapi_set_fast_segment_entries);
+	RUN_TEST(test_cmd_fmapi_set_fast_segment_entries_error);
+	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries);
+	RUN_TEST(test_cmd_fmapi_set_idt_dpid_entries_error);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

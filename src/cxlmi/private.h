@@ -358,6 +358,12 @@ enum {
 	#define GAE_IDENTIFY                0x0
 	#define GAE_GET_PID_IRQ_VECTOR      0x1
 	#define GAE_GET_PID_ACCESS_VECTORS  0x2
+	#define GAE_GET_FAST_IDT_CAPS       0x3
+	#define GAE_SET_FAST_IDT_CONFIG     0x4
+	#define GAE_GET_FAST_SEGMENT_ENTRIES 0x5
+	#define GAE_SET_FAST_SEGMENT_ENTRIES 0x6
+	#define GAE_GET_IDT_DPID_ENTRIES    0x7
+	#define GAE_SET_IDT_DPID_ENTRIES    0x8
 };
 
 #if !defined(AF_MCTP)

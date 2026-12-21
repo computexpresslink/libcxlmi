@@ -130,7 +130,11 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_fmapi_get_pid_binding_rsp)				\
 	X(0x570c, cxlmi_cmd_fmapi_get_ldst_idt_caps,			\
 	  cxlmi_cmd_fmapi_get_ldst_idt_caps_req,			\
-	  cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp)
+	  cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp)			\
+	/* a PID list of up to FFh, in a fixed 218h-byte result */	\
+	X(0x5803, cxlmi_cmd_fmapi_get_fast_idt_caps,			\
+	  cxlmi_cmd_fmapi_get_fast_idt_caps_req,			\
+	  cxlmi_cmd_fmapi_get_fast_idt_caps_rsp)
 
 /*
  * Commands with a fixed-size input and no output: only the response
@@ -190,7 +194,9 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x570d, cxlmi_cmd_fmapi_set_ldst_idt_config,			\
 	  cxlmi_cmd_fmapi_set_ldst_idt_config_req)			\
 	X(0x5716, cxlmi_cmd_fmapi_configure_vcs_ldst_access,		\
-	  cxlmi_cmd_fmapi_configure_vcs_ldst_access_req)
+	  cxlmi_cmd_fmapi_configure_vcs_ldst_access_req)		\
+	X(0x5804, cxlmi_cmd_fmapi_set_fast_idt_config,			\
+	  cxlmi_cmd_fmapi_set_fast_idt_config_req)
 
 /* Commands with neither input nor output */
 #define FZ_NONE_LIST(X)							\
@@ -952,6 +958,46 @@ VAR_RET(cxlmi_cmd_fmapi_get_pid_access_vectors,
 	LAV_ROOM(in->num_bytes))
 VAR_CALL(cxlmi_cmd_fmapi_get_pid_access_vectors)
 
+/* 5805h, 5807h: a count of entries */
+COUNTED(cxlmi_cmd_fmapi_get_fast_segment_entries,
+	cxlmi_cmd_fmapi_get_fast_segment_entries_req,
+	cxlmi_cmd_fmapi_get_fast_segment_entries_rsp, seg_count, segment_list)
+COUNTED(cxlmi_cmd_fmapi_get_idt_dpid_entries,
+	cxlmi_cmd_fmapi_get_idt_dpid_entries_req,
+	cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp, idt_entry_count, idt_dpid)
+
+/* 5806h, 5808h: a count (up to 256) of entries in, nothing out */
+#define GAE_SET_ENTRIES(p)	(FZ_P16(p, 0) % 257)
+VAR_IN(cxlmi_cmd_fmapi_set_fast_segment_entries,
+       sizeof(struct cxlmi_cmd_fmapi_set_fast_segment_entries_req) +
+       GAE_SET_ENTRIES(p) *
+       ELEM(cxlmi_cmd_fmapi_set_fast_segment_entries_req, segment_list))
+VAR_FIX(cxlmi_cmd_fmapi_set_fast_segment_entries,
+	cxlmi_cmd_fmapi_set_fast_segment_entries_req,
+	in->seg_count = GAE_SET_ENTRIES(p))
+static int call_cxlmi_cmd_fmapi_set_fast_segment_entries(struct cxlmi_endpoint *ep,
+				struct cxlmi_tunnel_info *ti, void *in,
+				void *ret, const uint8_t *p)
+{
+	(void)ret; (void)p;
+	return cxlmi_cmd_fmapi_set_fast_segment_entries(ep, ti, in);
+}
+
+VAR_IN(cxlmi_cmd_fmapi_set_idt_dpid_entries,
+       sizeof(struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req) +
+       GAE_SET_ENTRIES(p) *
+       ELEM(cxlmi_cmd_fmapi_set_idt_dpid_entries_req, idt_dpid))
+VAR_FIX(cxlmi_cmd_fmapi_set_idt_dpid_entries,
+	cxlmi_cmd_fmapi_set_idt_dpid_entries_req,
+	in->idt_entry_count = GAE_SET_ENTRIES(p))
+static int call_cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
+				struct cxlmi_tunnel_info *ti, void *in,
+				void *ret, const uint8_t *p)
+{
+	(void)ret; (void)p;
+	return cxlmi_cmd_fmapi_set_idt_dpid_entries(ep, ti, in);
+}
+
 /* 0104h, through the Event Notification API */
 static size_t ret_notify_get_enabled(const void *in, const uint8_t *p)
 {
@@ -1073,6 +1119,16 @@ const struct fz_cmd fz_cmds[] = {
 	VAR(0x5800, cxlmi_cmd_fmapi_identify_gae),
 	VAR(0x5801, cxlmi_cmd_fmapi_get_pid_interrupt_vector),
 	VAR(0x5802, cxlmi_cmd_fmapi_get_pid_access_vectors),
+	VAR(0x5805, cxlmi_cmd_fmapi_get_fast_segment_entries),
+	{ 0x5806, "cxlmi_cmd_fmapi_set_fast_segment_entries",
+	  in_cxlmi_cmd_fmapi_set_fast_segment_entries,
+	  fix_cxlmi_cmd_fmapi_set_fast_segment_entries, NULL,
+	  call_cxlmi_cmd_fmapi_set_fast_segment_entries, NULL },
+	VAR(0x5807, cxlmi_cmd_fmapi_get_idt_dpid_entries),
+	{ 0x5808, "cxlmi_cmd_fmapi_set_idt_dpid_entries",
+	  in_cxlmi_cmd_fmapi_set_idt_dpid_entries,
+	  fix_cxlmi_cmd_fmapi_set_idt_dpid_entries, NULL,
+	  call_cxlmi_cmd_fmapi_set_idt_dpid_entries, NULL },
 	{ 0x0104, "cxlmi_notify_get_enabled", NULL, NULL,
 	  ret_notify_get_enabled, call_notify_get_enabled, NULL },
 	{ 0xc000, "cxlmi_cmd_vendor_specific", in_vendor_specific, NULL,

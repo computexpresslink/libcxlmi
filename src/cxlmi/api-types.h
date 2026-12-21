@@ -2465,4 +2465,134 @@ struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp {
 #define CXLMI_GAE_VTV_OFFSET			0x200
 #define CXLMI_GAE_PID_ACCESS_VECTORS_SIZE	0x400
 
+
+/*
+ * The VendPrefixL0 enables of a vPPB or a VCS: CXL r4.0 Table 7-168 07h,
+ * Table 7-170 02h, Table 7-188 00h and Table 7-189 02h. Bits 7:2 are
+ * reserved.
+ */
+#define CXLMI_VENDPREFIXL0_EGRESS_REQ	(1 << 0)	/* Egress Request/Ingress Completion */
+#define CXLMI_VENDPREFIXL0_INGRESS_REQ	(1 << 1)	/* Ingress Request */
+
+/* FSegSz, CXL r4.0 Table 7-83: bits 2:0 of the FAST Segment Size */
+#define CXLMI_FAST_SEG_SIZE_MASK	0x07
+
+/*
+ * CXL r4.0 Section 7.7.14.4 Get FAST/IDT Capabilities (Opcode 5803h),
+ * Tables 7-167 to 7-169. In the request, vPPB Instance 0 is the GAE; in
+ * the response, the USP. The vPPB PID list is vppb_pid_list_len PIDs, bits
+ * 11:0, at 1Ah: a u8 count, so at most FFh. Table 7-169 prints the length
+ * of an entry as "2d": it is 2 bytes. Unlike 570Ch, bytes 6h-9h are the
+ * PID list length, the VendPrefixL0 enables and 2 reserved bytes.
+ */
+struct cxlmi_cmd_fmapi_get_fast_idt_caps_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd[3];
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp {
+	uint8_t vppb_instance;
+	uint16_t num_segments;
+	uint8_t fast_segment_size;
+	uint16_t num_idt;
+	uint8_t vppb_pid_list_len;
+	uint8_t vendprefixl0;
+	uint8_t rsvd[2];
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+	uint16_t vppb_pid[0xff];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.14.5 Set FAST/IDT Configuration (Opcode 5804h),
+ * Table 7-170. Unlike 570Dh, a VendPrefixL0 byte and a reserved one come
+ * before FabricBase, which is at 4h.
+ */
+struct cxlmi_cmd_fmapi_set_fast_idt_config_req {
+	uint8_t vppb_instance;
+	uint8_t fast_segment_size;
+	uint8_t vendprefixl0;
+	uint8_t rsvd;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 7-173, FAST Segment Entry Format. valid is bit 0 Valid
+ * Entry and bit 1 GIM Segment (CXLMI_FAST_SEG_*); intlv (Table 7-84) and
+ * gran (Table 7-85) are bits 3:0; dpid_ix is bits 11:0, the DPID if intlv
+ * is 0, else the index of the IDT entry of the first GFD of the
+ * interleave set.
+ */
+struct cxlmi_cmd_fmapi_fast_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+} __attribute__((packed));
+
+#define CXLMI_FAST_SEG_VALID	(1 << 0)
+#define CXLMI_FAST_SEG_GIM	(1 << 1)
+
+/*
+ * CXL r4.0 Section 7.7.14.6 Get FAST Segment Entries (Opcode 5805h),
+ * Tables 7-171 and 7-172
+ */
+struct cxlmi_cmd_fmapi_get_fast_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp {
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_fast_segment_entry segment_list[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.14.7 Set FAST Segment Entries (Opcode 5806h), Table
+ * 7-174: the list is at 6h
+ */
+struct cxlmi_cmd_fmapi_set_fast_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_fast_segment_entry segment_list[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.14.8 Get IDT DPID Entries (Opcode 5807h), Tables
+ * 7-175 and 7-176. Each DPID is bits 11:0.
+ */
+struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp {
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint16_t idt_dpid[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.14.9 Set IDT DPID Entries (Opcode 5808h), Table
+ * 7-177: 2 reserved bytes at 6h, the DPIDs at 8h
+ */
+struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint8_t rsvd2[2];
+	uint16_t idt_dpid[];
+} __attribute__((packed));
+
 #endif

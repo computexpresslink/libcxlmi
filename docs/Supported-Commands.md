@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **89%** (147 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **93%** (153 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~82% supported)
+## FM-API Commands (~89% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -199,12 +199,12 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5800h`        | [Identify GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-gae-5800h) |
 |                                       | ✅ `5801h`        | [Get PID Interrupt Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-interrupt-vector-5801h) |
 |                                       | ✅ `5802h`        | [Get PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-access-vectors-5802h) |
-|                                       | `5803h`           | Get FAST/IDT Capabilities                |
-|                                       | `5804h`           | Set FAST/IDT Configuration               |
-|                                       | `5805h`           | Get FAST Segment Entries                 |
-|                                       | `5806h`           | Set FAST Segment Entries                 |
-|                                       | `5807h`           | Get IDT DPID Entries                     |
-|                                       | `5808h`           | Set IDT DPID Entries                     |
+|                                       | ✅ `5803h`        | [Get FAST/IDT Capabilities](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-fastidt-capabilities-5803h) |
+|                                       | ✅ `5804h`        | [Set FAST/IDT Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-fastidt-configuration-5804h) |
+|                                       | ✅ `5805h`        | [Get FAST Segment Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-fast-segment-entries-5805h) |
+|                                       | ✅ `5806h`        | [Set FAST Segment Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-fast-segment-entries-5806h) |
+|                                       | ✅ `5807h`        | [Get IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-idt-dpid-entries-5807h) |
+|                                       | ✅ `5808h`        | [Set IDT DPID Entries](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-idt-dpid-entries-5808h) |
 |                                       | `5809h`           | Proxy GFD Management Command             |
 |                                       | `580Ah`           | Get Proxy Thread Status                  |
 |                                       | `580Bh`           | Cancel Proxy Thread                      |

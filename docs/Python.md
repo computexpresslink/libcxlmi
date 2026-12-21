@@ -890,6 +890,12 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_fmapi_identify_gae()` - Identify GAE
 - `cxlmi_cmd_fmapi_get_pid_interrupt_vector()` - Get PID interrupt vector
 - `cxlmi_cmd_fmapi_get_pid_access_vectors()` - Get PID access vectors (GMV, VTV)
+- `cxlmi_cmd_fmapi_get_fast_idt_caps()` - Get FAST/IDT capabilities
+- `cxlmi_cmd_fmapi_set_fast_idt_config()` - Set FAST/IDT configuration
+- `cxlmi_cmd_fmapi_get_fast_segment_entries()` - Get FAST segment entries
+- `cxlmi_cmd_fmapi_set_fast_segment_entries()` - Set FAST segment entries
+- `cxlmi_cmd_fmapi_get_idt_dpid_entries()` - Get IDT DPID entries
+- `cxlmi_cmd_fmapi_set_idt_dpid_entries()` - Set IDT DPID entries
 
 ## Compatibility
 

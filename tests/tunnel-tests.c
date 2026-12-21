@@ -461,6 +461,9 @@ static void test_gae_message_types(struct env *e)
 	struct cxlmi_endpoint *ioctl_ep = e->ep[T_IOCTL];
 	/* one vPPB, of 300h FAST segments */
 	static const uint8_t pl[] = { 0, 0, 0, 0, 0, 0, 0, 1, 0, 3, 0, 0 };
+	static const uint8_t fast_idt_pl[0x1a] = { 0 };
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req caps_req = { 0 };
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp caps;
 	int rc, hits;
 
 	fake_reset();
@@ -495,6 +498,17 @@ static void test_gae_message_types(struct env *e)
 	      "ioctl Identify GAE, FM-API on: rc=%d, opcode %04x, %u vPPBs",
 	      rc, fake.top_opcode, ret->num_vppbs);
 	cxlmi_endpoint_disable_fmapi(ioctl_ep);
+
+	/* 5803h: a FAST/IDT command, type 07h too; no PIDs */
+	fake_reset();
+	fake.inner_pl = fast_idt_pl;
+	fake.inner_pl_len = sizeof(fast_idt_pl);
+	rc = cxlmi_cmd_fmapi_get_fast_idt_caps(e->ep[T_MCTP], NULL, &caps_req,
+					       &caps);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x07 &&
+	      !strcmp(fake.trace, "send(5803) ") && caps.vppb_pid_list_len == 0,
+	      "mctp direct Get FAST/IDT Capabilities: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
 }
 
 static void test_gfam_message_types(struct env *e)

@@ -2592,6 +2592,126 @@ int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
 
+/**
+ * cxlmi_cmd_fmapi_get_fast_idt_caps() - Get FAST/IDT Capabilities (5803h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance: 0 for the GAE, 1 and above for the DSP vPPBs in
+ *	increasing Device Number, Function Number order. Reserved bytes are
+ *	sent as 0.
+ * @ret: vPPB Instance, Number of Segments (0 or a power of 2), FAST Segment
+ *	Size (bits 2:0, FSegSz, CXLMI_FAST_SEG_SIZE_MASK), Number of IDT
+ *	entries, the CXLMI_VENDPREFIXL0_* enables, the Fabric Base and
+ *	Fabric Limit HPAs of the FAST, and vPPB PID List Length PIDs (bits
+ *	11:0) assigned to the vPPB; the rest of vppb_pid is 0. Reserved bits
+ *	and bytes are returned as 0.
+ *
+ * Re-read a vPPB's capabilities after a Presence Detect Changed or a Link
+ * Up on it.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
+ * the GAE returns fewer PIDs than it reports.
+ */
+int cxlmi_cmd_fmapi_get_fast_idt_caps(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req *in,
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_fast_idt_config() - Set FAST/IDT Configuration
+ *	(5804h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance (0 for the USP), FAST Segment Size (bits 2:0, FSegSz),
+ *	the CXLMI_VENDPREFIXL0_* enables, and the FabricBase and FabricLimit
+ *	HPAs of the FAST, both aligned to the segment size, FabricLimit
+ *	greater than FabricBase; a value of 0 disables the FAST/IDT decoder.
+ *	Reserved bits and bytes are sent as 0; the alignment is the GAE's to
+ *	check.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_set_fast_idt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_fast_idt_config_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_fast_segment_entries() - Get FAST Segment Entries
+ *	(5805h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance (0 for the USP), Seg Count, the most entries to
+ *	return, and Starting Segment Index, the first to return; segment 0
+ *	maps the HPA at FabricBase. Reserved bytes are sent as 0.
+ * @ret: Seg Count returned, Starting Segment Index, and each FAST Segment
+ *	Entry: valid (CXLMI_FAST_SEG_VALID, CXLMI_FAST_SEG_GIM), intlv
+ *	(Interleave Mode, bits 3:0), gran (Interleave Granularity, bits
+ *	3:0), and dpid_ix (bits 11:0), the DPID if Interleave Mode is 0,
+ *	else the index of the IDT entry of the first GFD in the interleave
+ *	set. Reserved bits and bytes are returned as 0. It must have room
+ *	for @in->seg_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GAE returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
+ */
+int cxlmi_cmd_fmapi_get_fast_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_fast_segment_entries() - Set FAST Segment Entries
+ *	(5806h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, Seg Count, Starting Segment Index, and a Segment List
+ *	of that many entries, in the format of Get FAST Segment Entries.
+ *	Reserved bits and bytes are sent as 0; reserved Interleave Mode and
+ *	Granularity encodings are sent as given.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the DPID of a
+ * G-FAM segment is not enabled in the GFD Mapping Vector, or that of a GIM
+ * segment in the VendPrefixL0 Target Vector; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_set_fast_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_fast_segment_entries_req *in);
+
+/**
+ * cxlmi_cmd_fmapi_get_idt_dpid_entries() - Get IDT DPID Entries (5807h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, IDT Entry Count, the most entries to return, and
+ *	Starting IDT Entry Index, the first to return. Reserved bytes are
+ *	sent as 0.
+ * @ret: IDT Entry Count returned, Starting IDT Entry Index, and the DPID
+ *	(bits 11:0) of the GFD of each IDT entry. Reserved bits are returned
+ *	as 0. It must have room for @in->idt_entry_count entries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GAE returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
+ */
+int cxlmi_cmd_fmapi_get_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_set_idt_dpid_entries() - Set IDT DPID Entries (5808h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: vPPB Instance, IDT Entry Count, Starting IDT Entry Index, and that
+ *	many DPIDs (bits 11:0), from 8h. Reserved bits and bytes are sent as
+ *	0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

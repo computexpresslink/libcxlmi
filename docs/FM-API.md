@@ -72,6 +72,12 @@ command set, as per the latest specification.
    * [Identify GAE (5800h)](#identify-gae-5800h)
    * [Get PID Interrupt Vector (5801h)](#get-pid-interrupt-vector-5801h)
    * [Get PID Access Vectors (5802h)](#get-pid-access-vectors-5802h)
+   * [Get FAST/IDT Capabilities (5803h)](#get-fastidt-capabilities-5803h)
+   * [Set FAST/IDT Configuration (5804h)](#set-fastidt-configuration-5804h)
+   * [Get FAST Segment Entries (5805h)](#get-fast-segment-entries-5805h)
+   * [Set FAST Segment Entries (5806h)](#set-fast-segment-entries-5806h)
+   * [Get IDT DPID Entries (5807h)](#get-idt-dpid-entries-5807h)
+   * [Set IDT DPID Entries (5808h)](#set-idt-dpid-entries-5808h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1976,4 +1982,191 @@ int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
+   ```
+
+## Get FAST/IDT Capabilities (5803h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_fast_idt_caps_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd[3];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp {
+	uint8_t vppb_instance;
+	uint16_t num_segments;
+	uint8_t fast_segment_size;
+	uint16_t num_idt;
+	uint8_t vppb_pid_list_len;
+	uint8_t vendprefixl0;
+	uint8_t rsvd[2];
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+	uint16_t vppb_pid[0xff];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_fast_idt_caps(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req *in,
+	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp *ret);
+   ```
+
+## Set FAST/IDT Configuration (5804h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_set_fast_idt_config_req {
+	uint8_t vppb_instance;
+	uint8_t fast_segment_size;
+	uint8_t vendprefixl0;
+	uint8_t rsvd;
+	uint64_t fabric_base;
+	uint64_t fabric_limit;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_fast_idt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_fast_idt_config_req *in);
+   ```
+
+## Get FAST Segment Entries (5805h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_fast_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_fast_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+};
+
+struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp {
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_fast_segment_entry segment_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_fast_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp *ret);
+   ```
+
+## Set FAST Segment Entries (5806h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_fast_segment_entry {
+	uint8_t valid;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t rsvd;
+	uint16_t dpid_ix;
+	uint8_t rsvd2[2];
+};
+
+struct cxlmi_cmd_fmapi_set_fast_segment_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t seg_count;
+	uint16_t start_seg_index;
+	struct cxlmi_cmd_fmapi_fast_segment_entry segment_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_fast_segment_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_fast_segment_entries_req *in);
+   ```
+
+## Get IDT DPID Entries (5807h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp {
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint16_t idt_dpid[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req *in,
+	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *ret);
+   ```
+
+## Set IDT DPID Entries (5808h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req {
+	uint8_t vppb_instance;
+	uint8_t rsvd;
+	uint16_t idt_entry_count;
+	uint16_t start_idt_entry_index;
+	uint8_t rsvd2[2];
+	uint16_t idt_dpid[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
    ```
