@@ -3,7 +3,11 @@
 # Debian/Ubuntu: apt-get install gcc-riscv64-linux-gnu
 # Usage: meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt
 # Dependencies need riscv64 multiarch packages, or disable them
-# (-Dlibdbus=disabled).
+# (-Dlibdbus=disabled). Add -Ddefault_library=static to link libcxlmi into
+# the test binaries themselves. Do not link fully static
+# (-Dc_link_args=-static): the tests that fake the transports interpose
+# libc's open() and ioctl() through dlsym(RTLD_NEXT), which a static
+# binary cannot do, and they crash.
 
 [binaries]
 c = 'riscv64-linux-gnu-gcc'

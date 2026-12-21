@@ -557,8 +557,11 @@ meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt \
 
 Dependencies such as libdbus need the matching multiarch packages (e.g.
 `libdbus-1-dev:i386`), or disable them with `-Dlibdbus=disabled`. Add
-`-Ddefault_library=static -Dc_link_args=-static` for a self-contained test
-binary that does not depend on the target's libc.
+`-Ddefault_library=static` to link libcxlmi into the test binaries
+themselves. Do not link them fully static (`-Dc_link_args=-static`): the
+tests that fake the transports interpose libc's `open()` and `ioctl()`
+through `dlsym(RTLD_NEXT)`, which a static binary cannot do, and they
+crash.
 
 Also, to configure with dbus support to enable MCTP scanning:
 ```

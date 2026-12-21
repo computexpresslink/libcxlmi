@@ -3,8 +3,11 @@
 # Debian/Ubuntu: apt-get install gcc-arm-linux-gnueabihf
 # Usage: meson setup build --cross-file scripts/cross/arm-linux-gnueabihf.txt
 # Dependencies need armhf multiarch packages, or disable them
-# (-Dlibdbus=disabled). Add -Ddefault_library=static -Dc_link_args=-static
-# for a self-contained test binary that does not depend on the target's libc.
+# (-Dlibdbus=disabled). Add -Ddefault_library=static to link libcxlmi into
+# the test binaries themselves. Do not link fully static
+# (-Dc_link_args=-static): the tests that fake the transports interpose
+# libc's open() and ioctl() through dlsym(RTLD_NEXT), which a static
+# binary cannot do, and they crash.
 
 [binaries]
 c = 'arm-linux-gnueabihf-gcc'

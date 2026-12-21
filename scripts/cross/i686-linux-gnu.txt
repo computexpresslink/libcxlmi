@@ -4,8 +4,11 @@
 # Debian/Ubuntu: apt-get install gcc-i686-linux-gnu
 # Usage: meson setup build --cross-file scripts/cross/i686-linux-gnu.txt
 # Dependencies need i386 multiarch packages, or disable them
-# (-Dlibdbus=disabled). Add -Ddefault_library=static -Dc_link_args=-static
-# for a self-contained test binary that does not depend on the target's libc.
+# (-Dlibdbus=disabled). Add -Ddefault_library=static to link libcxlmi into
+# the test binaries themselves. Do not link fully static
+# (-Dc_link_args=-static): the tests that fake the transports interpose
+# libc's open() and ioctl() through dlsym(RTLD_NEXT), which a static
+# binary cannot do, and they crash.
 # On an x86-64 host, scripts/cross/i686-multilib.txt (gcc -m32) is simpler.
 
 [binaries]
