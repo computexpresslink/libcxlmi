@@ -86,6 +86,13 @@ struct fake_cxl {
 	 * that keep coming. fake_wait() waits for the child.
 	 */
 	int stream_ms;
+	/*
+	 * If set, a directory that stands for /dev/cxl: opendir("/dev/cxl")
+	 * opens it, and stat("/dev/cxl/<name>") is that of a character
+	 * device for a regular file <name> in it, else that of <name>. If
+	 * not, there is no /dev/cxl (ENOENT).
+	 */
+	const char *cxl_dir;
 
 	/* what the fake saw for the last command */
 	uint16_t top_opcode;

@@ -1157,7 +1157,9 @@ privileges. Its `tests/fake-transport.c` defines `open()`, `close()`,
 `ioctl()`, `socket()` and `sendto()` in the test executable, so the library's
 calls reach a fake component: `/dev/cxl/<name>` and `CXL_MEM_SEND_COMMAND`
 behave as the kernel's mailbox ioctl does, and an `AF_MCTP` socket is one end
-of a local socket pair. The component answers 5300h and 5701h by answering
+of a local socket pair. It also defines `opendir()` and `stat()`, so that
+`/dev/cxl` can be a directory the test fills, for `cxlmi_scan()` and a
+rescan. The component answers 5300h and 5701h by answering
 the message inside it, checks the Command Size and reserved fields of each
 hop, and records the command, Target Type and target it was sent. A test sets
 how it replies: the return code of the tunnelled command or of any hop, a

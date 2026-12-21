@@ -1231,6 +1231,7 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
 	if (mctp_endpoint_is_open(ctx, netid, eid)) {
 		cxlmi_msg(ctx, LOG_ERR, "mctp endpoint %d:%d already opened\n",
 			  netid, eid);
+		errno = EEXIST;
 		return NULL;
 	}
 
@@ -1622,21 +1623,31 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 
 #endif /* CONFIG_DBUS */
 
+static bool ioctl_endpoint_is_open(struct cxlmi_ctx *ctx, const char *devname)
+{
+	struct cxlmi_endpoint *ep;
+
+	cxlmi_for_each_endpoint(ctx, ep) {
+		if (ep->devname && !strcmp(ep->devname, devname))
+			return true;
+	}
+
+	return false;
+}
+
 CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx,
 					       const char *devname)
 {
-	struct cxlmi_endpoint *ep, *tmp;
+	struct cxlmi_endpoint *ep;
 	int errno_save;
 	char filename[PATH_MAX];
 
 	/* ensure no duplicates */
-	cxlmi_for_each_endpoint(ctx, tmp) {
-		if (tmp->devname && !strcmp(tmp->devname, devname)) {
-			cxlmi_msg(ctx, LOG_ERR,
-				  "endpoint '%s' already open\n",
-				  devname);
-			return NULL;
-		}
+	if (ioctl_endpoint_is_open(ctx, devname)) {
+		cxlmi_msg(ctx, LOG_ERR, "endpoint '%s' already open\n",
+			  devname);
+		errno = EEXIST;
+		return NULL;
 	}
 
 	ep = init_endpoint(ctx);
@@ -1709,6 +1720,10 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 				  fullpath);
 			continue;
 		}
+
+		/* already known, eg. from an earlier scan */
+		if (ioctl_endpoint_is_open(ctx, entry->d_name))
+			continue;
 
 		ep = cxlmi_open(ctx, entry->d_name);
 		if (ep) {

@@ -78,7 +78,8 @@ While a library context can track different representations of CCIs for
 the same underlying CXL component, duplicates of each type is forbidden.
 This matches the component requirement of 1:1 MCTP and a primary Mailbox
 (secondary is ignored in Linux). For example, if already open, the same
-MCTP endpoint cannot be opened again.
+MCTP endpoint cannot be opened again: `cxlmi_open_mctp()` and `cxlmi_open()`
+fail with `errno` set to `EEXIST`.
 
 
 Component discovery
@@ -102,6 +103,8 @@ Component discovery
 - Enumerate all Linux CXL devices with `cxlmi_scan()`. This function scans the
   `/dev/cxl/` directory for available CXL devices and opens each one found.
   Each found endpoint will be subject to the same treatment as `cxlmi_open()`.
+  As with `cxlmi_scan_mctp()`, the scan can be repeated on the same context:
+  devices that are already open are left alone.
 
 Issuing CCI commands
 --------------------

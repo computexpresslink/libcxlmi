@@ -9,8 +9,10 @@
  * mock endpoint its command before choosing a transport.
  *
  * The test executable defines open(), open64(), close(), ioctl(), socket(),
- * sendto(), connect(), bind() and recvfrom(). libcxlmi calls them through its PLT (or directly, linked
- * statically), so these definitions win. Only /dev/cxl/<name> paths,
+ * sendto(), connect(), bind(), recvfrom(), opendir(), stat() and stat64()
+ * (and __stat64_time64() on 32-bit glibc).
+ * libcxlmi calls them through its PLT (or directly, linked
+ * statically), so these definitions win. Only /dev/cxl and its paths,
  * CXL_MEM_SEND_COMMAND on the fds handed out for them, and AF_MCTP
  * sockets are faked; everything else goes to the next definition (libc,
  * or a sanitizer's interceptor).
@@ -48,8 +50,10 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -59,6 +63,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <linux/ioctl.h>
@@ -530,6 +535,83 @@ FAKE_IOCTL_FN(ioctl)
 #if defined(__GLIBC__) && __SIZEOF_LONG__ == 4
 /* 32-bit glibc built with _TIME_BITS=64 calls this one */
 FAKE_IOCTL_FN(__ioctl_time64)
+#endif
+
+DIR *opendir(const char *name)
+{
+	static __typeof__(opendir) *real;
+
+	if (!real)
+		real = (__typeof__(opendir) *)dlsym(RTLD_NEXT, "opendir");
+	if (!strcmp(name, "/dev/cxl") || !strcmp(name, "/dev/cxl/")) {
+		if (!fake.cxl_dir) {
+			errno = ENOENT;
+			return NULL;
+		}
+		return real(fake.cxl_dir);
+	}
+	return real(name);
+}
+
+/*
+ * /dev/cxl/<name> is fake.cxl_dir/<name>; a regular file there is a
+ * character device, as /dev/null is
+ */
+#define FAKE_STAT(sym, type)						\
+int sym(const char *path, struct type *st);				\
+int sym(const char *path, struct type *st)				\
+{									\
+	static int (*real)(const char *, struct type *);		\
+	char in_dir[PATH_MAX];						\
+	int rc;								\
+									\
+	if (!real)							\
+		real = (int (*)(const char *, struct type *))		\
+			dlsym(RTLD_NEXT, #sym);				\
+	if (strncmp(path, "/dev/cxl/", 9))				\
+		return real(path, st);					\
+	if (!fake.cxl_dir) {						\
+		errno = ENOENT;						\
+		return -1;						\
+	}								\
+	snprintf(in_dir, sizeof(in_dir), "%s/%s", fake.cxl_dir,	\
+		 path + 9);						\
+	rc = real(in_dir, st);						\
+	if (rc || !S_ISREG(st->st_mode))				\
+		return rc;						\
+	return real("/dev/null", st);					\
+}
+
+FAKE_STAT(stat, stat)
+FAKE_STAT(stat64, stat64)
+
+#if defined(__GLIBC__) && __SIZEOF_LONG__ == 4
+/*
+ * 32-bit glibc built with _TIME_BITS=64 calls this one, with a struct
+ * of its own: tell what the path is with stat64(), and fill in the
+ * caller's with the real one
+ */
+int __stat64_time64(const char *path, void *st);
+int __stat64_time64(const char *path, void *st)
+{
+	static int (*real)(const char *, void *);
+	char in_dir[PATH_MAX];
+	struct stat64 st64;
+
+	if (!real)
+		real = (int (*)(const char *, void *))
+			dlsym(RTLD_NEXT, "__stat64_time64");
+	if (strncmp(path, "/dev/cxl/", 9))
+		return real(path, st);
+	if (!fake.cxl_dir) {
+		errno = ENOENT;
+		return -1;
+	}
+	snprintf(in_dir, sizeof(in_dir), "%s/%s", fake.cxl_dir, path + 9);
+	if (stat64(in_dir, &st64))
+		return -1;
+	return real(S_ISREG(st64.st_mode) ? "/dev/null" : in_dir, st);
+}
 #endif
 
 int socket(int domain, int type, int protocol)

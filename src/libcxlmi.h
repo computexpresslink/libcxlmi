@@ -52,7 +52,9 @@ void cxlmi_free_ctx(struct cxlmi_ctx *ctx);
  *
  * Transport-specific endpoint initialization for connected endpoints.
  *
- * Return: New endpoint object for @netid & @eid, or NULL on failure.
+ * Return: New endpoint object for @netid & @eid, or NULL with errno set:
+ * EEXIST if @ctx has that endpoint open, that of socket(2), such as
+ * EAFNOSUPPORT for a kernel without AF_MCTP, or ENOMEM.
  *
  * See &cxlmi_close
  */
@@ -90,7 +92,8 @@ int cxlmi_scan_mctp(struct cxlmi_ctx *ctx);
  *
  * Mailbox-specific (ioctl) endpoint initialization.
  *
- * Return: New endpoint object for @devname, or NULL on failure.
+ * Return: New endpoint object for @devname, or NULL with errno set: EEXIST
+ * if @ctx has @devname open, that of open(2), or ENOMEM.
  *
  * See &cxlmi_close
  */
@@ -103,6 +106,9 @@ struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx, const char *devname);
  * Description: This function scans the /dev/cxl/ directory to find CXL
  * devices that can be accessed via ioctl interface. Each found device
  * will be opened using cxlmi_open().
+ *
+ * This may be called again on the same context, eg. to pick up devices
+ * that have appeared since: devices that are already open are left alone.
  *
  * Return: The number of opened ioctl endpoints after the scan, or -1
  * upon failure.

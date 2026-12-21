@@ -15,6 +15,9 @@
 #include <string.h>
 #include <syslog.h>
 #include <time.h>
+#include <unistd.h>
+#include <limits.h>
+#include <sys/stat.h>
 
 #include <libcxlmi.h>
 #include <cxlmi/mock.h>
@@ -1369,6 +1372,162 @@ static void test_mctp_beside_mock(void)
 	cxlmi_free_ctx(ctx);
 }
 
+/* the endpoints of @ctx */
+static int nr_endpoints(struct cxlmi_ctx *ctx)
+{
+	struct cxlmi_endpoint *ep;
+	int n = 0;
+
+	cxlmi_for_each_endpoint(ctx, ep)
+		n++;
+	return n;
+}
+
+/* what was logged to @log since @mark, or "" */
+static const char *logged(FILE *log, long mark, char *buf, size_t sz)
+{
+	size_t n;
+
+	fflush(log);
+	fseek(log, mark, SEEK_SET);
+	n = fread(buf, 1, sz - 1, log);
+	buf[n] = '\0';
+	fseek(log, 0, SEEK_END);
+	return buf;
+}
+
+/*
+ * Opening an endpoint that is open fails with EEXIST, having opened
+ * nothing: the device node, or a socket.
+ */
+static void test_open_twice(struct env *e)
+{
+	struct cxlmi_endpoint *ep;
+	unsigned int net;
+	uint8_t eid;
+	int err, hits;
+
+	hits = fake.open_hits;
+	errno = SENTINEL;
+	ep = cxlmi_open(e->ctx, "fake0");
+	err = errno;
+	check(!ep && err == EEXIST && fake.open_hits == hits,
+	      "ioctl, open twice: ep %p errno=%d, %d opens", (void *)ep, err,
+	      fake.open_hits - hits);
+
+	if (cxlmi_endpoint_get_mctp_addr(e->ep[T_MCTP], &net, &eid)) {
+		check(false, "no MCTP address");
+		return;
+	}
+	hits = fake.socket_hits;
+	errno = SENTINEL;
+	ep = cxlmi_open_mctp(e->ctx, net, eid);
+	err = errno;
+	check(!ep && err == EEXIST && fake.socket_hits == hits,
+	      "mctp, open twice: ep %p errno=%d, %d sockets", (void *)ep, err,
+	      fake.socket_hits - hits);
+	check(nr_endpoints(e->ctx) == T_NR, "%d endpoints, expected %d",
+	      nr_endpoints(e->ctx), T_NR);
+}
+
+/*
+ * cxlmi_scan() opens each character device in /dev/cxl that is not
+ * open, and returns how many it opened. A rescan opens what has
+ * appeared since, and leaves alone, without a word, what is open.
+ */
+static void test_scan(void)
+{
+	char dir[] = "/tmp/cxlmi-scan-XXXXXX", path[PATH_MAX], buf[1024];
+	static const char *const files[] = { "mem0", "mem1", "mem2" };
+	FILE *log = tmpfile(), *f;
+	struct cxlmi_ctx *ctx;
+	size_t i;
+	long mark;
+	int rc;
+
+	if (!log || !mkdtemp(dir)) {
+		check(false, "cannot make a fake /dev/cxl: %s", strerror(errno));
+		if (log)
+			fclose(log);
+		return;
+	}
+	for (i = 0; i < 2; i++) {
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+		f = fopen(path, "w");
+		if (f)
+			fclose(f);
+	}
+	/* not a character device: skipped */
+	snprintf(path, sizeof(path), "%s/sub", dir);
+	mkdir(path, 0700);
+
+	fake_reset();
+	fake.cxl_dir = dir;
+	ctx = cxlmi_new_ctx(log, LOG_ERR);
+	if (!ctx) {
+		check(false, "cannot create a context");
+		goto out;
+	}
+	cxlmi_set_probe_enabled(ctx, false);
+
+	rc = cxlmi_scan(ctx);
+	check(rc == 2 && nr_endpoints(ctx) == 2,
+	      "scan: rc=%d, %d endpoints", rc, nr_endpoints(ctx));
+
+	rc = cxlmi_scan(ctx);
+	check(rc == 0 && nr_endpoints(ctx) == 2,
+	      "rescan: rc=%d, %d endpoints", rc, nr_endpoints(ctx));
+	check(!*logged(log, 0, buf, sizeof(buf)), "rescan logged: %s", buf);
+
+	snprintf(path, sizeof(path), "%s/%s", dir, files[2]);
+	f = fopen(path, "w");
+	if (f)
+		fclose(f);
+	rc = cxlmi_scan(ctx);
+	check(rc == 1 && nr_endpoints(ctx) == 3,
+	      "scan after hotplug: rc=%d, %d endpoints", rc,
+	      nr_endpoints(ctx));
+	cxlmi_free_ctx(ctx);
+
+	/* one opened by hand is not opened again */
+	ctx = cxlmi_new_ctx(log, LOG_ERR);
+	if (!ctx) {
+		check(false, "cannot create a context");
+		goto out;
+	}
+	cxlmi_set_probe_enabled(ctx, false);
+	check(cxlmi_open(ctx, "mem1") != NULL, "cannot open mem1");
+	fflush(log);
+	mark = ftell(log);
+	rc = cxlmi_scan(ctx);
+	check(rc == 2 && nr_endpoints(ctx) == 3,
+	      "scan after a manual open: rc=%d, %d endpoints", rc,
+	      nr_endpoints(ctx));
+	check(!*logged(log, mark, buf, sizeof(buf)),
+	      "scan after a manual open logged: %s", buf);
+	cxlmi_free_ctx(ctx);
+
+	/* no /dev/cxl: no CXL devices */
+	fake.cxl_dir = NULL;
+	ctx = cxlmi_new_ctx(log, LOG_ERR);
+	if (ctx) {
+		rc = cxlmi_scan(ctx);
+		check(rc == 0 && !nr_endpoints(ctx),
+		      "scan, no /dev/cxl: rc=%d", rc);
+		cxlmi_free_ctx(ctx);
+	}
+out:
+	fake.cxl_dir = NULL;
+	for (i = 0; i < 3; i++) {
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+		unlink(path);
+	}
+	snprintf(path, sizeof(path), "%s/sub", dir);
+	rmdir(path);
+	rmdir(dir);
+	fclose(log);
+}
+
 int main(void)
 {
 	struct env e;
@@ -1409,10 +1568,12 @@ int main(void)
 	test_logging(&e);
 	test_cxl_test_options(&e);
 	test_endpoint_getters(&e);
+	test_open_twice(&e);
 
 	env_close(&e);
 
 	test_mctp_beside_mock();
+	test_scan();
 
 	env_open(&e, full_log(), 9);
 	test_transport_errno(&e);
