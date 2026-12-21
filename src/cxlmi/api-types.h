@@ -1311,6 +1311,85 @@ struct cxlmi_cmd_memdev_set_gfd_sat_entry_req {
 
 #define CXLMI_GFD_SAT_NOTIFY_RPID	(1U << 31)
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.15 Get GFD QoS Control (Opcode 490Eh),
+ * Table 8-379, the payload of 490Fh too. qos_telemetry_control is bits
+ * 1:0, CXLMI_GFD_QOS_*_EN.
+ */
+struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+} __attribute__((packed));
+
+#define CXLMI_GFD_QOS_EGRESS_PORT_CONGESTION_EN		(1 << 0)
+#define CXLMI_GFD_QOS_TEMP_THROUGHPUT_REDUCTION_EN	(1 << 1)
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.16 Set GFD QoS Control (Opcode 490Fh),
+ * Table 8-379: the request, and the response, the resulting parameters
+ */
+struct cxlmi_cmd_memdev_set_gfd_qos_control_req {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.17 Get GFD QoS Status (Opcode 4910h),
+ * Table 8-380
+ */
+struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp {
+	uint8_t backpressure_avg_percentage;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.18 Get GFD QoS BW Limit (Opcode 4911h),
+ * Tables 8-381 and 8-382. start_rpid is bits 11:0. A QoS Limit Fraction
+ * is the fraction of ReqCmpBasis times 256, one byte per RPID.
+ */
+struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.19 Set GFD QoS BW Limit (Opcode 4912h),
+ * Table 8-383: the request, and the response, the resulting limits
+ */
+struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+} __attribute__((packed));
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

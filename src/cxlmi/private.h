@@ -281,6 +281,11 @@ enum {
 	#define GFD_DC_LIST_TAGS            0xB
 	#define GFD_GET_SAT_ENTRY           0xC
 	#define GFD_SET_SAT_ENTRY           0xD
+	#define GFD_GET_QOS_CONTROL         0xE
+	#define GFD_SET_QOS_CONTROL         0xF
+	#define GFD_GET_QOS_STATUS          0x10
+	#define GFD_GET_QOS_BW_LIMIT        0x11
+	#define GFD_SET_QOS_BW_LIMIT        0x12
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1

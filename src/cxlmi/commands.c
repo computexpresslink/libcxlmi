@@ -3226,6 +3226,28 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 /* CXL r4.0 Table 8-373 10h: FM Holds Reference is bit 0 */
 #define CXLMI_GFD_TAG_FLAGS_MASK	CXLMI_GFD_TAG_FM_HOLDS_REFERENCE
 
+/* CXL r4.0 Table 8-379 0h: the QoS Telemetry Control bits 1:0 */
+#define CXLMI_GFD_QOS_CONTROL_MASK	\
+	(CXLMI_GFD_QOS_EGRESS_PORT_CONGESTION_EN |	\
+	 CXLMI_GFD_QOS_TEMP_THROUGHPUT_REDUCTION_EN)
+
+/* the QoS payload of Table 8-379, at @src, into @dst, of the same layout */
+#define GFD_QOS_CONTROL_COPY(dst, src, conv16)				\
+	do {								\
+		(dst)->qos_telemetry_control =				\
+			(src)->qos_telemetry_control &			\
+			CXLMI_GFD_QOS_CONTROL_MASK;			\
+		(dst)->egress_moderate_percentage =			\
+			(src)->egress_moderate_percentage;		\
+		(dst)->egress_severe_percentage =			\
+			(src)->egress_severe_percentage;		\
+		(dst)->backpressure_sample_interval =			\
+			(src)->backpressure_sample_interval;		\
+		(dst)->recmpbasis = conv16((src)->recmpbasis);		\
+		(dst)->completion_collection_interval =			\
+			(src)->completion_collection_interval;		\
+	} while (0)
+
 /* 4909h and 490Ah, which take a Tag and return nothing */
 static int gfd_dc_reference(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti, uint8_t cmd,
@@ -3442,6 +3464,242 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	}
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	struct cxlmi_cci_msg req;
+	size_t rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 7);
+
+	arm_cci_request(ep, &req, 0, GFD_MANAGEMENT, GFD_GET_QOS_CONTROL);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *)rsp->payload;
+	GFD_QOS_CONTROL_COPY(ret, rsp_pl, le16_to_cpu);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req *req_pl;
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 7);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 7);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_SET_QOS_CONTROL);
+	req_pl = (struct cxlmi_cmd_memdev_set_gfd_qos_control_req *)req->payload;
+	/* a value out of its range is the GFD's to refuse */
+	GFD_QOS_CONTROL_COPY(req_pl, in, cpu_to_le16);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *)rsp->payload;
+	GFD_QOS_CONTROL_COPY(ret, rsp_pl, le16_to_cpu);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_qos_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	struct cxlmi_cci_msg req;
+	size_t rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 1);
+
+	arm_cci_request(ep, &req, 0, GFD_MANAGEMENT, GFD_GET_QOS_STATUS);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *)rsp->payload;
+	ret->backpressure_avg_percentage = rsp_pl->backpressure_avg_percentage;
+
+	return rc;
+}
+
+/*
+ * The QoS BW Limit response of 4911h and 4912h (CXL r4.0 Tables 8-382,
+ * 8-383), in @rsp: its Number of RPIDs and Start RPID into @num_rpids
+ * and @start_rpid, and its fractions into @fractions, which has room for
+ * @room
+ */
+static int gfd_bw_limit_parse(struct cxlmi_endpoint *ep,
+			      struct cxlmi_cci_msg *rsp, uint16_t room,
+			      uint16_t *num_rpids, uint16_t *start_rpid,
+			      uint8_t *fractions)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *rsp_pl;
+	size_t pl_len = cci_msg_pl_length(rsp);
+	uint16_t n;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *)rsp->payload;
+	n = le16_to_cpu(rsp_pl->num_rpids);
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "QoS Limit Fractions", n, room)) {
+		*num_rpids = 0;
+		return -EOVERFLOW;
+	}
+	if (pl_len < sizeof(*rsp_pl) + n) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u QoS Limit Fractions reported in a %zu byte reply\n",
+			  n, pl_len);
+		*num_rpids = 0;
+		return -EPROTO;
+	}
+
+	*num_rpids = n;
+	*start_rpid = le16_to_cpu(rsp_pl->start_rpid) & CXLMI_PBR_PID_MASK;
+	memcpy(fractions, rsp_pl->qos_limit_fraction, n);
+	return 0;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min;
+	uint16_t num_rpids, start_rpid;
+	uint32_t count;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
+	/* a 16-bit count always fits in a response */
+	count = in->num_rpids;
+	rsp_sz = cci_rsp_size(sizeof(*ret), 1, &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_QOS_BW_LIMIT);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *)req->payload;
+	req_pl->num_rpids = cpu_to_le16(in->num_rpids);
+	req_pl->start_rpid = cpu_to_le16(in->start_rpid & CXLMI_PBR_PID_MASK);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rc = gfd_bw_limit_parse(ep, rsp, count, &num_rpids, &start_rpid,
+				ret->qos_limit_fraction);
+	ret->num_rpids = num_rpids;
+	if (!rc)
+		ret->start_rpid = start_rpid;
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, req_pl_sz, rsp_sz, rsp_sz_min;
+	uint16_t num_rpids, start_rpid;
+	uint32_t count;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+	/* a 16-bit count always fits in a request */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff > CCI_MAX_PAYLOAD);
+
+	count = in->num_rpids;
+	rsp_sz = cci_rsp_size(sizeof(*ret), 1, &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_pl_sz = sizeof(*req_pl) + in->num_rpids;
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT,
+			GFD_SET_QOS_BW_LIMIT);
+	req_pl = (struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *)req->payload;
+	req_pl->num_rpids = cpu_to_le16(in->num_rpids);
+	req_pl->start_rpid = cpu_to_le16(in->start_rpid & CXLMI_PBR_PID_MASK);
+	memcpy(req_pl->qos_limit_fraction, in->qos_limit_fraction,
+	       in->num_rpids);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rc = gfd_bw_limit_parse(ep, rsp, count, &num_rpids, &start_rpid,
+				ret->qos_limit_fraction);
+	ret->num_rpids = num_rpids;
+	if (!rc)
+		ret->start_rpid = start_rpid;
+	return rc;
 }
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,

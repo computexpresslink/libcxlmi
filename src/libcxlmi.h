@@ -1714,6 +1714,91 @@ int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in);
 
+/**
+ * cxlmi_cmd_memdev_get_gfd_qos_control() - Get GFD QoS Control (490Eh).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: QoS Telemetry Control (CXLMI_GFD_QOS_*_EN), Egress Moderate and
+ *	Severe Percentages, Backpressure Sample Interval, ReqCmpBasis and
+ *	Completion Collection Interval. Reserved bits are returned as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_get_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gfd_qos_control() - Set GFD QoS Control (490Fh).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the parameters to set, as cxlmi_cmd_memdev_get_gfd_qos_control()
+ *	returns them. Reserved bits are sent as 0; a value out of its range
+ *	is the GFD's to refuse.
+ * @ret: the parameters set, as the GFD returns them.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_set_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_get_gfd_qos_status() - Get GFD QoS Status (4910h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: Backpressure Average Percentage.
+ *
+ * Mandatory if the GFD supports Egress Port Congestion (the QoS Telemetry
+ * Capabilities of Identify GFD).
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_get_gfd_qos_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_get_gfd_qos_bw_limit() - Get GFD QoS BW Limit (4911h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Number of RPIDs, at least 1, and Start RPID (bits 11:0). Reserved
+ *	bits are sent as 0.
+ * @ret: Number of RPIDs, Start RPID, and a QoS Limit Fraction for each
+ *	RPID from it. Reserved bits are returned as 0. The caller allocates it
+ *	with room for @in->num_rpids fractions.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more fractions than asked for, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_memdev_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gfd_qos_bw_limit() - Set GFD QoS BW Limit (4912h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Number of RPIDs, Start RPID (bits 11:0), and a QoS Limit Fraction
+ *	for each RPID from it. Reserved bits are sent as 0.
+ * @ret: the limits set, as for cxlmi_cmd_memdev_get_gfd_qos_bw_limit(). The
+ *	caller allocates it with room for @in->num_rpids fractions.
+ *
+ * The GFD fails the command with Internal Error if it set the limits of
+ * some of the RPIDs only.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more fractions than were sent, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

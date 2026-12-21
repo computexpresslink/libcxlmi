@@ -20704,6 +20704,428 @@ static int test_cmd_memdev_set_gfd_sat_entry_error(void)
 	return 0;
 }
 
+/* A QoS payload of Table 8-379 at @r, every reserved bit set */
+static void gfd_qos_control_rsp(uint8_t *r)
+{
+	r[0] = 0xfe;			/* bits 7:2 reserved, 1 set, 0 clear */
+	r[1] = 10;			/* Egress Moderate Percentage */
+	r[2] = 25;			/* Egress Severe Percentage */
+	r[3] = 8;			/* Backpressure Sample Interval */
+	write_le16(&r[4], 0x1234);	/* ReqCmpBasis */
+	r[6] = 64;			/* Completion Collection Interval */
+}
+
+/* Get GFD QoS Control (490Eh): the response of Table 8-379 decoded */
+static int test_cmd_memdev_get_gfd_qos_control(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp ret;
+	uint8_t rsp[7], cmd_set, cmd, payload[8];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	gfd_qos_control_rsp(rsp);
+	ASSERT_EQ(sizeof(ret), 7, "the response is 7 bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0e, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_memdev_get_gfd_qos_control(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x0e, "command should be 0Eh");
+	ASSERT_EQ(payload_size, 0, "the request has no payload");
+	ASSERT_EQ(ret.qos_telemetry_control,
+		  CXLMI_GFD_QOS_TEMP_THROUGHPUT_REDUCTION_EN,
+		  "QoS Telemetry Control bits 7:2 must be cleared");
+	ASSERT_EQ(ret.egress_moderate_percentage, 10, "Egress Moderate");
+	ASSERT_EQ(ret.egress_severe_percentage, 25, "Egress Severe");
+	ASSERT_EQ(ret.backpressure_sample_interval, 8,
+		  "Backpressure Sample Interval");
+	ASSERT_EQ(ret.recmpbasis, 0x1234, "ReqCmpBasis");
+	ASSERT_EQ(ret.completion_collection_interval, 64,
+		  "Completion Collection Interval");
+	return 0;
+}
+
+/* A return code is returned as is, nothing written; a short reply refused */
+static int test_cmd_memdev_get_gfd_qos_control_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	uint8_t rsp[7];
+	size_t i;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0e, CXLMI_RET_INTERNAL,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_qos_control(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_INTERNAL, "expected Internal Error");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+
+	gfd_qos_control_rsp(rsp);
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0e, CXLMI_RET_SUCCESS, rsp,
+				6);
+	rc = cxlmi_cmd_memdev_get_gfd_qos_control(test_ep, NULL, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a 6-byte reply");
+	return 0;
+}
+
+/*
+ * Set GFD QoS Control (490Fh): the request of Table 8-379, reserved bits
+ * sent as 0, and the response decoded
+ */
+static int test_cmd_memdev_set_gfd_qos_control(void)
+{
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req req;
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp ret;
+	uint8_t rsp[7], cmd_set, cmd, payload[16];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	req.qos_telemetry_control = 0xfd;
+	req.egress_moderate_percentage = 11;
+	req.egress_severe_percentage = 26;
+	req.backpressure_sample_interval = 9;
+	req.recmpbasis = 0xabcd;
+	req.completion_collection_interval = 65;
+	gfd_qos_control_rsp(rsp);
+
+	ASSERT_EQ(sizeof(req), 7, "the request is 7 bytes");
+	ASSERT_EQ(sizeof(ret), 7, "the response is 7 bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0f, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_set_gfd_qos_control(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x0f, "command should be 0Fh");
+	ASSERT_EQ(payload_size, 7, "request payload is 7 bytes");
+	ASSERT_EQ(payload[0], CXLMI_GFD_QOS_EGRESS_PORT_CONGESTION_EN,
+		  "QoS Telemetry Control bits 7:2 must be 0");
+	ASSERT_EQ(payload[1], 11, "Egress Moderate");
+	ASSERT_EQ(payload[2], 26, "Egress Severe");
+	ASSERT_EQ(payload[3], 9, "Backpressure Sample Interval");
+	ASSERT_EQ(read_le16(&payload[4]), 0xabcd, "ReqCmpBasis");
+	ASSERT_EQ(payload[6], 65, "Completion Collection Interval");
+
+	ASSERT_EQ(ret.qos_telemetry_control,
+		  CXLMI_GFD_QOS_TEMP_THROUGHPUT_REDUCTION_EN,
+		  "returned bits 7:2 must be cleared");
+	ASSERT_EQ(ret.recmpbasis, 0x1234, "returned ReqCmpBasis");
+	ASSERT_EQ(ret.completion_collection_interval, 64,
+		  "returned Completion Collection Interval");
+	return 0;
+}
+
+/* A return code is returned as is, nothing written; a short reply refused */
+static int test_cmd_memdev_set_gfd_qos_control_error(void)
+{
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req req = {0};
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	uint8_t rsp[7];
+	size_t i;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0f, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gfd_qos_control(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+
+	gfd_qos_control_rsp(rsp);
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0f, CXLMI_RET_SUCCESS, rsp,
+				6);
+	rc = cxlmi_cmd_memdev_set_gfd_qos_control(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a 6-byte reply");
+	return 0;
+}
+
+/* Get GFD QoS Status (4910h): the response of Table 8-380 */
+static int test_cmd_memdev_get_gfd_qos_status(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp ret;
+	uint8_t rsp[1] = { 42 }, cmd_set, cmd;
+	int rc;
+
+	ASSERT_EQ(sizeof(ret), 1, "the response is 1 byte");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x10, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_gfd_qos_status(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, NULL, NULL);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x10, "command should be 10h");
+	ASSERT_EQ(ret.backpressure_avg_percentage, 42,
+		  "Backpressure Average Percentage");
+	return 0;
+}
+
+/* A return code is returned as is, nothing written; an empty reply refused */
+static int test_cmd_memdev_get_gfd_qos_status_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp ret = { 0x5a };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x10, CXLMI_RET_UNSUPPORTED,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_qos_status(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	ASSERT_EQ(ret.backpressure_avg_percentage, 0x5a,
+		  "output written for a failed command");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x10, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_get_gfd_qos_status(test_ep, NULL, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a reply with no payload");
+	return 0;
+}
+
+/*
+ * A QoS BW Limit payload (Tables 8-382, 8-383) reporting @num RPIDs, @n
+ * fractions of them there, at @r: Start RPID F123h, bits 15:12 reserved
+ */
+static size_t gfd_bw_limit_rsp(uint8_t *r, int n, uint16_t num)
+{
+	int i;
+
+	write_le16(&r[0], num);
+	write_le16(&r[2], 0xf123);
+	for (i = 0; i < n; i++)
+		r[4 + i] = 0x10 + i;
+	return 4 + n;
+}
+
+/* the decoded payload of gfd_bw_limit_rsp() with @n fractions */
+static int gfd_bw_limit_check(const struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret,
+			      uint16_t n)
+{
+	uint16_t i;
+
+	ASSERT_EQ(ret->num_rpids, n, "Number of RPIDs");
+	ASSERT_EQ(ret->start_rpid, 0x123, "Start RPID bits 15:12 must be cleared");
+	for (i = 0; i < n; i++)
+		ASSERT_EQ(ret->qos_limit_fraction[i], 0x10 + i,
+			  "QoS Limit Fraction");
+	return 0;
+}
+
+/*
+ * Get GFD QoS BW Limit (4911h): the request of Table 8-381, and the
+ * response of Table 8-382 decoded
+ */
+static int test_cmd_memdev_get_gfd_qos_bw_limit(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req req;
+	uint8_t rsp[4 + 2], ret_buf[4 + 3], payload[8], cmd_set, cmd;
+	size_t payload_size = sizeof(payload), len;
+	int rc;
+
+	req.num_rpids = 3;
+	req.start_rpid = 0xf456;
+	len = gfd_bw_limit_rsp(rsp, 2, 2);
+
+	ASSERT_EQ(sizeof(req), 4, "the request is 4 bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x11, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_memdev_get_gfd_qos_bw_limit(test_ep, NULL, &req,
+						   (void *)ret_buf);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x11, "command should be 11h");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(read_le16(&payload[0]), 3, "Number of RPIDs");
+	ASSERT_EQ(read_le16(&payload[2]), 0x456,
+		  "Start RPID bits 15:12 must be 0");
+	if (gfd_bw_limit_check((void *)ret_buf, 2))
+		return 1;
+	ASSERT_EQ(ret_buf[6], 0x5a, "wrote past the fractions returned");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gfd_qos_bw_limit_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req req = { 1, 0 };
+	uint8_t ret_buf[4 + 1];
+	size_t i;
+	int rc;
+
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x11, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_qos_bw_limit(test_ep, NULL, &req,
+						   (void *)ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* the two QoS BW Limit commands, by opcode, with room for @room RPIDs */
+static int gfd_bw_cmd(int op, uint16_t room, void *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req get = { room, 0 };
+	uint8_t set_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req) + 8] = {0};
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *set = (void *)set_buf;
+
+	if (op == 0x11)
+		return cxlmi_cmd_memdev_get_gfd_qos_bw_limit(test_ep, NULL, &get,
+							     ret);
+	set->num_rpids = room;
+	return cxlmi_cmd_memdev_set_gfd_qos_bw_limit(test_ep, NULL, set, ret);
+}
+
+/*
+ * More fractions than asked for, in a reply that holds them: refused, the
+ * count 0 and the fractions untouched; fewer than the reply reports:
+ * refused; a reply longer than the room: refused by the strict mock,
+ * clamped by the other
+ */
+static int test_cmd_memdev_gfd_qos_bw_limit_bounds(void)
+{
+	uint8_t rsp[4 + 3], ret_buf[4 + 3];
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret = (void *)ret_buf;
+	int op, rc;
+
+	for (op = 0x11; op <= 0x12; op++) {
+		gfd_bw_limit_rsp(rsp, 3, 3);
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
+					rsp, 4 + 3);
+		rc = gfd_bw_cmd(op, 2, ret);
+		ASSERT_EQ(rc, -EOVERFLOW, "more fractions than asked for");
+		ASSERT_EQ(ret->num_rpids, 0, "fractions reported");
+		ASSERT_EQ(ret_buf[4] & ret_buf[5], 0x5a,
+			  "fractions written for a refused reply");
+
+		gfd_bw_limit_rsp(rsp, 2, 2);
+		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
+					rsp, 4 + 1);
+		rc = gfd_bw_cmd(op, 3, ret);
+		ASSERT_EQ(rc, -EPROTO, "fractions missing from the reply");
+		ASSERT_EQ(ret->num_rpids, 0, "fractions reported");
+
+		gfd_bw_limit_rsp(rsp, 3, 2);
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
+					rsp, 4 + 3);
+		rc = gfd_bw_cmd(op, 2, ret);
+		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+		cxlmi_mock_set_strict(test_ep, false);
+		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
+					rsp, 4 + 3);
+		rc = gfd_bw_cmd(op, 2, ret);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+		if (gfd_bw_limit_check(ret, 2))
+			return 1;
+	}
+	return 0;
+}
+
+/*
+ * Set GFD QoS BW Limit (4912h): the request of Table 8-383, and its
+ * response decoded
+ */
+static int test_cmd_memdev_set_gfd_qos_bw_limit(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req) + 3];
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *req = (void *)req_buf;
+	uint8_t rsp[4 + 3], ret_buf[4 + 3], payload[16], cmd_set, cmd;
+	size_t payload_size = sizeof(payload), len;
+	int rc;
+
+	ASSERT_EQ(sizeof(*req), 4, "the request header is 4 bytes");
+	req->num_rpids = 3;
+	req->start_rpid = 0xf789;
+	req->qos_limit_fraction[0] = 0x80;
+	req->qos_limit_fraction[1] = 0x00;
+	req->qos_limit_fraction[2] = 0xff;
+	len = gfd_bw_limit_rsp(rsp, 3, 3);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x12, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_set_gfd_qos_bw_limit(test_ep, NULL, req,
+						   (void *)ret_buf);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x12, "command should be 12h");
+	ASSERT_EQ(payload_size, 4 + 3, "request payload is 4 + 1 per RPID");
+	ASSERT_EQ(read_le16(&payload[0]), 3, "Number of RPIDs");
+	ASSERT_EQ(read_le16(&payload[2]), 0x789,
+		  "Start RPID bits 15:12 must be 0");
+	ASSERT_EQ(payload[4], 0x80, "QoS Limit Fraction 0");
+	ASSERT_EQ(payload[5], 0x00, "QoS Limit Fraction 1");
+	ASSERT_EQ(payload[6], 0xff, "QoS Limit Fraction 2");
+	return gfd_bw_limit_check((void *)ret_buf, 3);
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_set_gfd_qos_bw_limit_error(void)
+{
+	uint8_t ret_buf[4 + 2];
+	size_t i;
+	int rc;
+
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x12, CXLMI_RET_INTERNAL,
+				NULL, 0);
+	rc = gfd_bw_cmd(0x12, 2, ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INTERNAL, "expected Internal Error");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
 /*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
@@ -20984,6 +21406,17 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_get_gfd_sat_entry_long);
 	RUN_TEST(test_cmd_memdev_set_gfd_sat_entry);
 	RUN_TEST(test_cmd_memdev_set_gfd_sat_entry_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_control);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_control_error);
+	RUN_TEST(test_cmd_memdev_set_gfd_qos_control);
+	RUN_TEST(test_cmd_memdev_set_gfd_qos_control_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_status);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_status_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_bw_limit);
+	RUN_TEST(test_cmd_memdev_get_gfd_qos_bw_limit_error);
+	RUN_TEST(test_cmd_memdev_gfd_qos_bw_limit_bounds);
+	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit);
+	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit_error);
 	RUN_TEST(test_gfd_tunnel_routing);
 	RUN_TEST(test_gfam_fmapi_gate);
 

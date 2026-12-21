@@ -63,6 +63,10 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_memdev_identify_gfd_rsp)				\
 	X(0x4901, cxlmi_cmd_memdev_get_gfd_status,			\
 	  cxlmi_cmd_memdev_get_gfd_status_rsp)				\
+	X(0x490e, cxlmi_cmd_memdev_get_gfd_qos_control,		\
+	  cxlmi_cmd_memdev_get_gfd_qos_control_rsp)			\
+	X(0x4910, cxlmi_cmd_memdev_get_gfd_qos_status,			\
+	  cxlmi_cmd_memdev_get_gfd_qos_status_rsp)			\
 	X(0x5100, cxlmi_cmd_fmapi_identify_sw_device,			\
 	  cxlmi_cmd_fmapi_identify_sw_device_rsp)			\
 	X(0x5104, cxlmi_cmd_fmapi_get_domain_validation_sv_state,	\
@@ -100,6 +104,9 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x4800, cxlmi_cmd_memdev_get_dc_config,			\
 	  cxlmi_cmd_memdev_get_dc_config_req,				\
 	  cxlmi_cmd_memdev_get_dc_config_rsp)				\
+	X(0x490f, cxlmi_cmd_memdev_set_gfd_qos_control,		\
+	  cxlmi_cmd_memdev_set_gfd_qos_control_req,			\
+	  cxlmi_cmd_memdev_set_gfd_qos_control_rsp)			\
 	X(0x5103, cxlmi_cmd_fmapi_send_ppb_cxlio_config_request,	\
 	  cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req,		\
 	  cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_rsp)		\
@@ -839,6 +846,28 @@ static int call_cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	return cxlmi_cmd_memdev_set_gfd_sat_entry(ep, ti, in);
 }
 
+/* 4911h: room for Number of RPIDs fractions */
+COUNTED(cxlmi_cmd_memdev_get_gfd_qos_bw_limit,
+	cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req,
+	cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp, num_rpids,
+	qos_limit_fraction)
+
+/* 4912h: Number of RPIDs (up to 256) fractions in, as many out */
+#define GFD_BW_RPIDS(p)	(FZ_P16(p, 0) % 257)
+VAR_IN(cxlmi_cmd_memdev_set_gfd_qos_bw_limit,
+       sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req) +
+       GFD_BW_RPIDS(p) *
+       ELEM(cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req, qos_limit_fraction))
+VAR_FIX(cxlmi_cmd_memdev_set_gfd_qos_bw_limit,
+	cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req,
+	in->num_rpids = GFD_BW_RPIDS(p))
+VAR_RET(cxlmi_cmd_memdev_set_gfd_qos_bw_limit,
+	cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req,
+	sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp) +
+	in->num_rpids *
+	ELEM(cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp, qos_limit_fraction))
+VAR_CALL(cxlmi_cmd_memdev_set_gfd_qos_bw_limit)
+
 /* 5714h, 5715h: room for Number of Bytes bytes */
 #define LAV_BYTES(p)	((p[2] & 1) ? 0x100000u + FZ_P16(p, 0) : \
 			 FZ_P16(p, 0) % 0x1001)
@@ -949,6 +978,8 @@ const struct fz_cmd fz_cmds[] = {
 	  in_cxlmi_cmd_memdev_set_gfd_sat_entry,
 	  fix_cxlmi_cmd_memdev_set_gfd_sat_entry, NULL,
 	  call_cxlmi_cmd_memdev_set_gfd_sat_entry, NULL },
+	VAR(0x4911, cxlmi_cmd_memdev_get_gfd_qos_bw_limit),
+	VAR(0x4912, cxlmi_cmd_memdev_set_gfd_qos_bw_limit),
 	VAR(0x5101, cxlmi_cmd_fmapi_get_phys_port_state),
 	{ 0x5200, "cxlmi_cmd_fmapi_get_vcs_info",
 	  in_cxlmi_cmd_fmapi_get_vcs_info, fix_cxlmi_cmd_fmapi_get_vcs_info,

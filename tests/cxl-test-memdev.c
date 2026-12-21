@@ -1407,6 +1407,80 @@ static void test_get_gfd_sat_entry(struct cxlmi_endpoint *ep)
 		       rsp->start_rpid_index, rsp->grp_acc_vec[0]);
 }
 
+static void test_get_gfd_qos_control(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_gfd_qos_control(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_qos_control", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_qos_control", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_qos_control");
+	if (verbose) {
+		printf("           qos_telemetry_control: 0x%x\n",
+		       rsp.qos_telemetry_control);
+		printf("           egress_moderate_percentage: %u\n",
+		       rsp.egress_moderate_percentage);
+		printf("           egress_severe_percentage: %u\n",
+		       rsp.egress_severe_percentage);
+		printf("           recmpbasis: %u\n", rsp.recmpbasis);
+	}
+}
+
+static void test_get_gfd_qos_status(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_gfd_qos_status(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_qos_status", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_qos_status", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_qos_status");
+	if (verbose)
+		printf("           backpressure_avg_percentage: %u\n",
+		       rsp.backpressure_avg_percentage);
+}
+
+/* the limit of RPID 0 */
+static void test_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req req = {0};
+	uint8_t buf[sizeof(struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp) + 1];
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *rsp = (void *)buf;
+	int rc;
+
+	req.num_rpids = 1;
+	rc = cxlmi_cmd_memdev_get_gfd_qos_bw_limit(ep, get_tunnel_info(), &req,
+						   rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_qos_bw_limit", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_qos_bw_limit", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_qos_bw_limit");
+	if (verbose && rsp->num_rpids)
+		printf("           rpid %u: qos_limit_fraction %u\n",
+		       rsp->start_rpid, rsp->qos_limit_fraction[0]);
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1419,6 +1493,9 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 	test_get_gfd_dc_region_ext_list(ep);
 	test_gfd_dc_list_tags(ep);
 	test_get_gfd_sat_entry(ep);
+	test_get_gfd_qos_control(ep);
+	test_get_gfd_qos_status(ep);
+	test_get_gfd_qos_bw_limit(ep);
 	test_get_gfd_dmp_config(ep, &id);
 }
 

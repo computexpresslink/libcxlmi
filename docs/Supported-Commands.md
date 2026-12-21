@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **83%** (137 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **86%** (142 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -53,7 +53,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## Memory Device Commands (~87% supported)
+## Memory Device Commands (~96% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -115,11 +115,11 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `490Bh`        | [GFD Dynamic Capacity List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-list-tags-490bh) |
 |                                       | ✅ `490Ch`        | [Get GFD SAT Entry](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-sat-entry-490ch) |
 |                                       | ✅ `490Dh`        | [Set GFD SAT Entry](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-sat-entry-490dh) |
-|                                       | `490Eh`           | Get GFD QoS Control                      |
-|                                       | `490Fh`           | Set GFD QoS Control                      |
-|                                       | `4910h`           | Get GFD QoS Status                       |
-|                                       | `4911h`           | Get GFD QoS BW Limit                     |
-|                                       | `4912h`           | Set GFD QoS BW Limit                     |
+|                                       | ✅ `490Eh`        | [Get GFD QoS Control](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-qos-control-490eh) |
+|                                       | ✅ `490Fh`        | [Set GFD QoS Control](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-qos-control-490fh) |
+|                                       | ✅ `4910h`        | [Get GFD QoS Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-qos-status-4910h) |
+|                                       | ✅ `4911h`        | [Get GFD QoS BW Limit](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-qos-bw-limit-4911h) |
+|                                       | ✅ `4912h`        | [Set GFD QoS BW Limit](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-qos-bw-limit-4912h) |
 |                                       | `4913h`           | Get GDT Configuration                    |
 |                                       | `4914h`           | Set GDT Configuration                    |
 

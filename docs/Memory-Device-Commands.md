@@ -60,6 +60,11 @@ command set, as per the latest specification.
    * [GFD Dynamic Capacity List Tags (490Bh)](#gfd-dynamic-capacity-list-tags-490bh)
    * [Get GFD SAT Entry (490Ch)](#get-gfd-sat-entry-490ch)
    * [Set GFD SAT Entry (490Dh)](#set-gfd-sat-entry-490dh)
+   * [Get GFD QoS Control (490Eh)](#get-gfd-qos-control-490eh)
+   * [Set GFD QoS Control (490Fh)](#set-gfd-qos-control-490fh)
+   * [Get GFD QoS Status (4910h)](#get-gfd-qos-status-4910h)
+   * [Get GFD QoS BW Limit (4911h)](#get-gfd-qos-bw-limit-4911h)
+   * [Set GFD QoS BW Limit (4912h)](#set-gfd-qos-bw-limit-4912h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -1402,4 +1407,143 @@ Command name:
 int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in);
+   ```
+
+## Get GFD QoS Control (490Eh)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *ret);
+   ```
+
+## Set GFD QoS Control (490Fh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_set_gfd_qos_control_req {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp {
+	uint8_t qos_telemetry_control;
+	uint8_t egress_moderate_percentage;
+	uint8_t egress_severe_percentage;
+	uint8_t backpressure_sample_interval;
+	uint16_t recmpbasis;
+	uint8_t completion_collection_interval;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gfd_qos_control(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *ret);
+   ```
+
+## Get GFD QoS Status (4910h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp {
+	uint8_t backpressure_avg_percentage;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_qos_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *ret);
+   ```
+
+## Get GFD QoS BW Limit (4911h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret);
+   ```
+
+## Set GFD QoS BW Limit (4912h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp {
+	uint16_t num_rpids;
+	uint16_t start_rpid;
+	uint8_t qos_limit_fraction[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret);
    ```
