@@ -46,16 +46,17 @@ Three test programs cover the major CXL command sets:
 |--------------|-------------|-------------------|
 | `cxl-test-generic` | Generic Component Commands | CXL r4.0 Sections 8.2.10.1-8.2.10.8 |
 | `cxl-test-memdev` | Memory Device Commands | CXL r4.0 Section 8.2.10.9 |
-| `cxl-test-fmapi` | FM-API Commands | CXL r4.0 Sections 7.6 and 7.7.13 |
+| `cxl-test-fmapi` | FM-API Commands | CXL r4.0 Sections 7.6 and 7.7.13-7.7.15 |
 
 ### Test Programs
 
 #### Generic Command Set Tests (`cxl-test-generic`)
 
-Tests 31 generic CXL commands including:
+Tests 32 generic CXL commands including:
 
 - **Device Info**: identify, background operation status, response message limit
-- **Events**: get/clear event records, event interrupt policy, event notification
+- **Events**: get/clear event records, event interrupt policy, event notification,
+  get GAM buffer (a GAE's)
 - **Firmware**: get FW info, transfer FW, activate FW
 - **Logs**: get supported logs, get log, CEL, log capabilities, clear/populate log
 - **Features**: get supported features, get/set feature
@@ -65,7 +66,7 @@ Tests 31 generic CXL commands including:
 
 #### Memory Device Command Set Tests (`cxl-test-memdev`)
 
-Tests 34 memory device commands including:
+Tests 45 memory device commands including:
 
 - **Identity/Capacity**: identify, partition info
 - **Label Storage Area**: get/set LSA
@@ -76,10 +77,16 @@ Tests 34 memory device commands including:
 - **Dynamic Capacity**: DCD config, extent list, add/release DC
 - **Security**: get security state, passphrase operations, freeze security,
   security send/receive
+- **GFD Component Management**, in place of all of the above when Identify
+  (0001h) reports a G-FAM Device (component type 04h), reached with `-P`
+  once an FM has claimed it: identify GFD, GFD status, DC region
+  configuration and extent lists, DMP configuration (with a check that its
+  lengths add up to the total dynamic capacity), DC list tags, SAT entry,
+  QoS control and status, QoS BW limit, GDT configuration
 
 #### FM-API Command Set Tests (`cxl-test-fmapi`)
 
-Tests 47 Fabric Manager API commands including:
+Tests 61 Fabric Manager API commands including:
 
 - **Physical Switch**: identify switch, physical port state/control, send PPB
   CXL.io config request
@@ -97,6 +104,12 @@ Tests 47 Fabric Manager API commands including:
   get LDST/IDT capabilities, get LDST segment entries, get LDST IDT DPID
   entries, get Completer ID-Based Re-Router entries, get LDST access vector,
   get VCS LDST access vector
+- **Global Memory Access Endpoint** (to a GAE): identify GAE, get PID
+  interrupt vector (without clearing it), get PID access vectors, get
+  FAST/IDT capabilities, get FAST segment entries, get IDT DPID entries,
+  get proxy thread status
+- **GAE Management** (to the FM's PBR switch): identify VCS GAE, get VCS
+  PID access vectors, get VendPrefixL0 state
 
 ### Transport Options
 

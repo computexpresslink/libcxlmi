@@ -195,7 +195,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5714h`        | [Get LDST Access Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-ldst-access-vector-5714h) |
 |                                       | ✅ `5715h`        | [Get VCS LDST Access Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-ldst-access-vector-5715h) |
 |                                       | ✅ `5716h`        | [Configure VCS LDST Access](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-vcs-ldst-access-5716h) |
-| **Global Access Endpoint (GAE)** |                   |                                            |
+| **Global Memory Access Endpoint (GAE)** |                   |                                            |
 |                                       | ✅ `5800h`        | [Identify GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-gae-5800h) |
 |                                       | ✅ `5801h`        | [Get PID Interrupt Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-interrupt-vector-5801h) |
 |                                       | ✅ `5802h`        | [Get PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-access-vectors-5802h) |
@@ -208,7 +208,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5809h`        | [Proxy GFD Management Command](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#proxy-gfd-management-command-5809h) |
 |                                       | ✅ `580Ah`        | [Get Proxy Thread Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-proxy-thread-status-580ah) |
 |                                       | ✅ `580Bh`        | [Cancel Proxy Thread](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#cancel-proxy-thread-580bh) |
-| **VCS GAE** |                   |                                            |
+| **Global Memory Access Endpoint Management** |                   |                                            |
 |                                       | ✅ `5900h`        | [Identify VCS GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-vcs-gae-5900h) |
 |                                       | ✅ `5901h`        | [Get VCS PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-pid-access-vectors-5901h) |
 |                                       | ✅ `5902h`        | [Configure VCS PID Access](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-vcs-pid-access-5902h) |

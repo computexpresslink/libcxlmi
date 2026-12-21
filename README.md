@@ -502,6 +502,31 @@ is that if disabled by the user, the failure is at the library level
 (`-EOPNOTSUPP`), while unsupported is the expected hardware
 return via `CXLMI_RET_UNSUPPORTED`.
 
+Reaching a G-FAM Device
+-----------------------
+A G-FAM Device (GFD, CXL r4.0 Section 7.7.2.1) takes the GFD
+Component Management commands (49xxh) and the Generic Component commands it
+supports, whichever way they reach it. Which way depends on who sends them,
+and on how far the FM has brought up the fabric:
+
+| From | To | `ti` | Sent as |
+|---|---|---|---|
+| FM | a GFD with no PID yet | `{ CXLMI_TUNNEL_HOP_PBR_PORT, port }` (example 6): Fabric Crawl Out out the PBR switch port it is attached to | FM-API |
+| FM | a GFD with a PID | `{ CXLMI_TUNNEL_HOP_PBR_PID, pid }` (example 5), once the GFD is claimed (Claim Ownership, 0701h) and the switches route its PID | FM-API |
+| FM | a GFD with an MCTP-based CCI of its own (optional) | NULL, on its own endpoint | CXL CCI |
+| Host | a GFD | `{ CXLMI_TUNNEL_HOP_GAE_PROXY, pid }` (example 7), or 5809h, 580Ah and 580Bh sent by the caller | FM-API |
+| Host | the GAE of its switch | NULL: the GAE commands (58xxh), and Get and Set GAM Buffer (0109h, 010Ah) | FM-API; CXL CCI for 01xxh |
+| FM | the GAEs of a PBR switch | NULL, or `{ CXLMI_TUNNEL_HOP_PBR_PID, pid }` of the switch: the GAE Management commands (59xxh) | FM-API |
+
+"Sent as" is the MCTP message type over MCTP: FM-API (07h) or CXL CCI (08h);
+FM-API command sets need FM-API on the endpoint (see FM-API Management
+above). Until an FM has claimed it, a PBR device takes only Identify, Get
+Supported Logs, Get Log, Identify PBR Component and Claim Ownership, and
+fails all other commands (Section 7.7.12.2); Fabric Crawl Out nests
+at most two layers (Section 7.7.13.2), which libcxlmi leaves to the switch
+to enforce. A GFD's notifications to an FM, GFD Enhanced Event Notification
+(0107h), are not received: see [Notifications.md](docs/Notifications.md).
+
 Event Notifications
 -------------------
 Over MCTP, a CXL component can tell the agent that manages it, the Fabric
@@ -556,7 +581,9 @@ the pieces.
 - Commands initiated on MCTP-based CCIs are not tracked across any component state
 change, such as Conventional Resets.
 
-- G-FAM devices (GFD) and multiple hosts are currently unsupported.
+- Multiple hosts are currently unsupported. G-FAM devices (GFD) are
+reached as in Reaching a G-FAM Device above; that a GFD notifies an FM
+(0107h) is not received.
 
 - The payload structures follow CXL 4.0. A component built to an earlier
 revision may reply with less, leaving out fields added since, and those
