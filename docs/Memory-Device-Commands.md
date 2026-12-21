@@ -48,6 +48,10 @@ command set, as per the latest specification.
 * [GFD Component Management (49h)](#gfd-component-management-49h)
    * [Identify GFD (4900h)](#identify-gfd-4900h)
    * [Get GFD Status (4901h)](#get-gfd-status-4901h)
+   * [Get GFD DC Region Configuration (4902h)](#get-gfd-dc-region-configuration-4902h)
+   * [Set GFD DC Region Configuration (4903h)](#set-gfd-dc-region-configuration-4903h)
+   * [Get GFD DMP Configuration (4905h)](#get-gfd-dmp-configuration-4905h)
+   * [Set GFD DMP Configuration (4906h)](#set-gfd-dmp-configuration-4906h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -953,4 +957,153 @@ Command name:
 int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret);
+   ```
+
+## Get GFD DC Region Configuration (4902h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req {
+	uint8_t rsvd[2];
+	uint8_t region_cnt;
+	uint8_t start_region_id;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dc_region_config {
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t region_len;
+	uint64_t block_size;
+	uint8_t attributes;
+	uint8_t rsvd[3];
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+};
+
+struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp {
+	uint8_t rsvd[2];
+	uint8_t num_regions;
+	uint8_t regions_returned;
+	struct cxlmi_cmd_memdev_gfd_dc_region_config region_configs[8];
+	uint32_t num_extents_supported;
+	uint32_t num_extents_available;
+	uint32_t num_tags_supported;
+	uint32_t num_tags_available;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *ret);
+   ```
+
+## Set GFD DC Region Configuration (4903h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req {
+	uint8_t region_id;
+	uint8_t rsvd[3];
+	uint64_t block_size;
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t region_len;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *in);
+   ```
+
+## Get GFD DMP Configuration (4905h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_dmp_config_req {
+	uint8_t rsvd[2];
+	uint8_t dmp_cnt;
+	uint8_t start_dmp_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dmp_config {
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t len;
+	uint64_t block_size;
+	uint8_t attributes;
+	uint8_t dmp_index;
+	uint8_t rsvd[2];
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+};
+
+struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp {
+	uint8_t rsvd[2];
+	uint8_t num_dmps;
+	uint8_t dmps_returned;
+	struct cxlmi_cmd_memdev_gfd_dmp_config dmp_configs[4];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *ret);
+   ```
+
+## Set GFD DMP Configuration (4906h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dmp_config {
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t len;
+	uint64_t block_size;
+	uint8_t attributes;
+	uint8_t dmp_index;
+	uint8_t rsvd[2];
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+};
+
+struct cxlmi_cmd_memdev_set_gfd_dmp_config_req {
+	uint8_t rsvd[2];
+	uint8_t dmp_cnt;
+	uint8_t start_dmp_index;
+	struct cxlmi_cmd_memdev_gfd_dmp_config dmp_configs[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
    ```

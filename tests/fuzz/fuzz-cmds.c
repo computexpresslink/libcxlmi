@@ -161,6 +161,8 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_memdev_passphrase_secure_erase_req)			\
 	X(0x4701, cxlmi_cmd_memdev_set_sld_qos_control,		\
 	  cxlmi_cmd_memdev_set_sld_qos_control_req)			\
+	X(0x4903, cxlmi_cmd_memdev_set_gfd_dc_region_config,		\
+	  cxlmi_cmd_memdev_set_gfd_dc_region_config_req)		\
 	X(0x5102, cxlmi_cmd_fmapi_phys_port_control,			\
 	  cxlmi_cmd_fmapi_phys_port_control_req)			\
 	X(0x5105, cxlmi_cmd_fmapi_set_domain_validation_sv,		\
@@ -473,6 +475,47 @@ VAR_RET(cxlmi_cmd_memdev_get_dc_extent_list,
 	(in->extent_cnt > 8 ? 8 : in->extent_cnt) *
 	ELEM(cxlmi_cmd_memdev_get_dc_extent_list_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_get_dc_extent_list)
+
+/*
+ * 4902h, 4905h: a fixed response, room for 8 regions or 4 DMPs, whatever
+ * the count asked for
+ */
+VAR_IN(cxlmi_cmd_memdev_get_gfd_dc_region_config,
+       sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req))
+VAR_FIX(cxlmi_cmd_memdev_get_gfd_dc_region_config,
+	cxlmi_cmd_memdev_get_gfd_dc_region_config_req, in->region_cnt = p[0])
+VAR_RET(cxlmi_cmd_memdev_get_gfd_dc_region_config,
+	cxlmi_cmd_memdev_get_gfd_dc_region_config_req,
+	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp))
+VAR_CALL(cxlmi_cmd_memdev_get_gfd_dc_region_config)
+
+VAR_IN(cxlmi_cmd_memdev_get_gfd_dmp_config,
+       sizeof(struct cxlmi_cmd_memdev_get_gfd_dmp_config_req))
+VAR_FIX(cxlmi_cmd_memdev_get_gfd_dmp_config,
+	cxlmi_cmd_memdev_get_gfd_dmp_config_req, in->dmp_cnt = p[0])
+VAR_RET(cxlmi_cmd_memdev_get_gfd_dmp_config,
+	cxlmi_cmd_memdev_get_gfd_dmp_config_req,
+	sizeof(struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp))
+VAR_CALL(cxlmi_cmd_memdev_get_gfd_dmp_config)
+
+/* 4906h: DMP Count (up to 4) DMP configurations in, nothing out */
+#define GFD_DMPS(p)	(FZ_P8(p, 0) % 5)
+VAR_IN(cxlmi_cmd_memdev_set_gfd_dmp_config,
+       sizeof(struct cxlmi_cmd_memdev_set_gfd_dmp_config_req) +
+       GFD_DMPS(p) * ELEM(cxlmi_cmd_memdev_set_gfd_dmp_config_req, dmp_configs))
+/* half the time whole 256 MB Decode Lengths, which are sent */
+VAR_FIX(cxlmi_cmd_memdev_set_gfd_dmp_config,
+	cxlmi_cmd_memdev_set_gfd_dmp_config_req,
+	in->dmp_cnt = GFD_DMPS(p);
+	for (unsigned int i = 0; i < in->dmp_cnt && !(p[1] & 1); i++)
+		in->dmp_configs[i].decode_len &= ~0xfffffffULL)
+static int call_cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
+				struct cxlmi_tunnel_info *ti, void *in,
+				void *ret, const uint8_t *p)
+{
+	(void)ret; (void)p;
+	return cxlmi_cmd_memdev_set_gfd_dmp_config(ep, ti, in);
+}
 
 /* 5101h: Number of Ports port IDs in, as many blocks out */
 VAR_IN(cxlmi_cmd_fmapi_get_phys_port_state,
@@ -809,6 +852,12 @@ const struct fz_cmd fz_cmds[] = {
 	{ 0x4601, "cxlmi_cmd_memdev_security_receive", in_security_receive,
 	  NULL, ret_security_receive, call_security_receive, NULL },
 	VAR(0x4801, cxlmi_cmd_memdev_get_dc_extent_list),
+	VAR(0x4902, cxlmi_cmd_memdev_get_gfd_dc_region_config),
+	VAR(0x4905, cxlmi_cmd_memdev_get_gfd_dmp_config),
+	{ 0x4906, "cxlmi_cmd_memdev_set_gfd_dmp_config",
+	  in_cxlmi_cmd_memdev_set_gfd_dmp_config,
+	  fix_cxlmi_cmd_memdev_set_gfd_dmp_config, NULL,
+	  call_cxlmi_cmd_memdev_set_gfd_dmp_config, NULL },
 	VAR(0x5101, cxlmi_cmd_fmapi_get_phys_port_state),
 	{ 0x5200, "cxlmi_cmd_fmapi_get_vcs_info",
 	  in_cxlmi_cmd_fmapi_get_vcs_info, fix_cxlmi_cmd_fmapi_get_vcs_info,

@@ -1427,6 +1427,112 @@ int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret);
 
+/**
+ * cxlmi_cmd_memdev_get_gfd_dc_region_config() - Get GFD DC Region
+ *	Configuration (4902h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Region Count, the most regions to return, sent as given, and
+ *	Starting Region Index, the first to return. Reserved bytes are sent
+ *	as 0.
+ * @ret: Number of Available Regions, Number of Regions Returned, each
+ *	region's configuration, and the Total Number of Supported Extents,
+ *	Number of Available Extents, Total Number of Supported Tags and
+ *	Number of Available Tags. Of a region: Base, Decode Length (in bytes;
+ *	the GFD reports it in multiples of 256 MB, read as a count of 256 MB
+ *	units), Length and Block Size; attributes (CXLMI_DC_REGION_ATTR1_*);
+ *	and sanitize_on_release (CXLMI_DC_REGION_SANITIZE_ON_RELEASE).
+ *	Reserved bits and bytes are returned as 0. It has room for 8 regions,
+ *	the most a GFD has.
+ *
+ * CXL r4.0 is ambiguous about the unit of Decode Length: Table 8-347 08h
+ * calls it "the device-assigned number of bytes of DPA ... in multiples of
+ * 256 MB", and Table 8-363 10h expects DMP Length, in bytes, to be the
+ * same as DMP Decode Length, both of which read it as a byte count.
+ * libcxlmi reads it as a count of 256 MB units, as it does for Get Dynamic
+ * Capacity Configuration (4800h) and Get Host DC Region Config (5601h), in
+ * each GFD command that takes or returns a Decode Length: 4902h, 4903h,
+ * 4905h and 4906h.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more regions than @in->region_cnt or than 8, or -EPROTO if
+ * the reply is too short for the regions it reports and the counters after
+ * them.
+ */
+int cxlmi_cmd_memdev_get_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gfd_dc_region_config() - Set GFD DC Region
+ *	Configuration (4903h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Region ID (0 to 7), Block Size, sanitize_on_release
+ *	(CXLMI_DC_REGION_SANITIZE_ON_RELEASE), Base, Decode Length, in bytes,
+ *	a multiple of 256 MB (sent as a count of 256 MB units, as Get GFD DC
+ *	Region Configuration returns it), and Length. Reserved bits and bytes
+ *	are sent as 0.
+ *
+ * The GFD fails the command with Unsupported if the Sanitize on Release
+ * setting differs from the region's and is not configurable for it (the
+ * Sanitize on Release Configuration Support Mask of Identify GFD).
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * the Decode Length is not a multiple of 256 MB (nothing is sent).
+ */
+int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *in);
+
+/**
+ * cxlmi_cmd_memdev_get_gfd_dmp_config() - Get GFD DMP Configuration (4905h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: DMP Count, the most Device Media Partition configurations to return,
+ *	sent as given, and Starting DMP Index, the first to return. Reserved
+ *	bytes are sent as 0.
+ * @ret: Number of Available DMPs, Number of DMP Configurations Returned,
+ *	and each DMP's Base, Decode Length (in bytes, as for Get GFD DC Region
+ *	Configuration), Length, Block Size, attributes
+ *	(CXLMI_DC_REGION_ATTR1_*), DMP Index and sanitize_on_release
+ *	(CXLMI_DC_REGION_SANITIZE_ON_RELEASE). Reserved bits and bytes are
+ *	returned as 0. It has room for 4 DMPs, the most a GFD has.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more DMPs than @in->dmp_cnt or than 4, or -EPROTO if fewer
+ * than it reports.
+ */
+int cxlmi_cmd_memdev_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gfd_dmp_config() - Set GFD DMP Configuration (4906h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: DMP Count, Starting DMP Index, and DMP Count DMP configurations:
+ *	Base, Decode Length, in bytes, a multiple of 256 MB (sent as a count
+ *	of 256 MB units, a reading of CXL r4.0 explained at Get GFD DC Region
+ *	Configuration), Length, Block Size, attributes, DMP Index and
+ *	sanitize_on_release. The command does not set the media attributes,
+ *	which are the GFD's; they and the DMP Index, which CXL r4.0 does not
+ *	say how the GFD weighs against Starting DMP Index, are sent as given.
+ *	Reserved bits and bytes are sent as 0.
+ *
+ * Meant for the initial configuration of a GFD, or for a DMP whose DPA
+ * range no GDT entry maps; the GFD fails it with Invalid Input if a Memory
+ * Group is active in the range.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * a Decode Length is not a multiple of 256 MB (nothing is sent).
+ */
+int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

@@ -1233,6 +1233,91 @@ static void test_get_gfd_status(struct cxlmi_endpoint *ep)
 	}
 }
 
+/* as many regions as Identify GFD reports */
+static void test_get_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+		const struct cxlmi_cmd_memdev_identify_gfd_rsp *id)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp rsp;
+	int rc;
+
+	req.region_cnt = id->num_dc_regions;
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(ep, get_tunnel_info(),
+						       &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_dc_region_config", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_dc_region_config", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_dc_region_config");
+	if (verbose) {
+		printf("           num_regions: %u\n", rsp.num_regions);
+		printf("           regions_returned: %u\n",
+		       rsp.regions_returned);
+		printf("           num_extents_available: %u\n",
+		       rsp.num_extents_available);
+		printf("           num_tags_available: %u\n",
+		       rsp.num_tags_available);
+	}
+}
+
+/*
+ * As many DMPs as Identify GFD reports. Decode Length is read as a count
+ * of 256 MB units, which a Get then Set cannot tell from bytes: check it
+ * against what else is known in bytes, each DMP's Length ("expected to be
+ * the same as DMP Decode Length", CXL r4.0 Table 8-363), and their sum
+ * against the Total Dynamic Capacity of Identify GFD.
+ */
+static void test_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
+		const struct cxlmi_cmd_memdev_identify_gfd_rsp *id)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp rsp;
+	uint64_t sum = 0;
+	int i, rc;
+
+	req.dmp_cnt = id->num_dmps;
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(ep, get_tunnel_info(), &req,
+						 &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_dmp_config", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_dmp_config", rc_str(rc));
+		return;
+	}
+	for (i = 0; i < rsp.dmps_returned; i++) {
+		if (rsp.dmp_configs[i].decode_len != rsp.dmp_configs[i].len) {
+			TEST_FAIL("get_gfd_dmp_config",
+				  "a DMP Decode Length is not its Length");
+			return;
+		}
+		sum += rsp.dmp_configs[i].len;
+	}
+	if (rsp.dmps_returned == id->num_dmps &&
+	    sum != id->total_dynamic_capacity) {
+		TEST_FAIL("get_gfd_dmp_config",
+			  "the DMP Lengths do not add up to the Total Dynamic Capacity");
+		return;
+	}
+
+	TEST_PASS("get_gfd_dmp_config");
+	if (verbose) {
+		printf("           num_dmps: %u\n", rsp.num_dmps);
+		printf("           dmps_returned: %u\n", rsp.dmps_returned);
+		for (i = 0; i < rsp.dmps_returned; i++)
+			printf("           dmp %u: base 0x%llx len 0x%llx\n",
+			       rsp.dmp_configs[i].dmp_index,
+			       (unsigned long long)rsp.dmp_configs[i].base,
+			       (unsigned long long)rsp.dmp_configs[i].len);
+	}
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1241,6 +1326,8 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 
 	test_identify_gfd(ep, &id);
 	test_get_gfd_status(ep);
+	test_get_gfd_dc_region_config(ep, &id);
+	test_get_gfd_dmp_config(ep, &id);
 }
 
 /* a GFD, by the Component Type of Identify (0001h): 04h */

@@ -1040,6 +1040,108 @@ struct cxlmi_cmd_memdev_get_gfd_status_rsp {
 #define CXLMI_GFD_STATUS_RESET_NEEDED_MASK	0x7
 #define CXLMI_GFD_LINK_MODE_MASK		0x0f
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.3 Get GFD DC Region Configuration (Opcode
+ * 4902h), Tables 8-355 and 8-356. A GFD has at most 8 regions: the
+ * response has room for 8. The four counters follow the regions returned
+ * on the wire, at 4h + 28h * regions_returned; here they are after the 8.
+ */
+struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req {
+	uint8_t rsvd[2];
+	uint8_t region_cnt;
+	uint8_t start_region_id;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-357, GFD DC Region Configuration. Base, Decode Length,
+ * Length and Block Size "As defined in Table 8-347": decode_len is in
+ * bytes here, a multiple of 256 MB on the wire. attributes is bits 6:2,
+ * CXLMI_DC_REGION_ATTR1_*; sanitize_on_release bit 0,
+ * CXLMI_DC_REGION_SANITIZE_ON_RELEASE.
+ */
+struct cxlmi_cmd_memdev_gfd_dc_region_config {
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t region_len;
+	uint64_t block_size;
+	uint8_t attributes;
+	uint8_t rsvd[3];
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp {
+	uint8_t rsvd[2];
+	uint8_t num_regions;
+	uint8_t regions_returned;
+	struct cxlmi_cmd_memdev_gfd_dc_region_config region_configs[8];
+	uint32_t num_extents_supported;
+	uint32_t num_extents_available;
+	uint32_t num_tags_supported;
+	uint32_t num_tags_available;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.4 Set GFD DC Region Configuration (Opcode
+ * 4903h), Table 8-358. decode_len is in bytes, a multiple of 256 MB.
+ */
+struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req {
+	uint8_t region_id;
+	uint8_t rsvd[3];
+	uint64_t block_size;
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t region_len;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.6 Get GFD DMP Configuration (Opcode 4905h),
+ * Tables 8-361 and 8-362. A GFD has at most 4 DMPs (Table 8-353 00h): the
+ * response has room for 4.
+ */
+struct cxlmi_cmd_memdev_get_gfd_dmp_config_req {
+	uint8_t rsvd[2];
+	uint8_t dmp_cnt;
+	uint8_t start_dmp_index;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-363, GFD DMP Configuration: as Table 8-357, with the
+ * DMP Index at 21h. decode_len is in bytes, a multiple of 256 MB on the
+ * wire.
+ */
+struct cxlmi_cmd_memdev_gfd_dmp_config {
+	uint64_t base;
+	uint64_t decode_len;
+	uint64_t len;
+	uint64_t block_size;
+	uint8_t attributes;
+	uint8_t dmp_index;
+	uint8_t rsvd[2];
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp {
+	uint8_t rsvd[2];
+	uint8_t num_dmps;
+	uint8_t dmps_returned;
+	struct cxlmi_cmd_memdev_gfd_dmp_config dmp_configs[4];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.7 Set GFD DMP Configuration (Opcode 4906h),
+ * Table 8-364: dmp_cnt entries of Table 8-363
+ */
+struct cxlmi_cmd_memdev_set_gfd_dmp_config_req {
+	uint8_t rsvd[2];
+	uint8_t dmp_cnt;
+	uint8_t start_dmp_index;
+	struct cxlmi_cmd_memdev_gfd_dmp_config dmp_configs[];
+} __attribute__((packed));
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

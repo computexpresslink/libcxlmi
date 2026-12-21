@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **76%** (125 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **78%** (129 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -53,7 +53,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## Memory Device Commands (~65% supported)
+## Memory Device Commands (~73% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -103,11 +103,11 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 | **GFD Commands** |                   |                                            |
 |                                       | ✅ `4900h`        | [Identify GFD](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#identify-gfd-4900h) |
 |                                       | ✅ `4901h`        | [Get GFD Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-status-4901h) |
-|                                       | `4902h`           | Get GFD DC Region Configuration          |
-|                                       | `4903h`           | Set GFD DC Region Configuration          |
+|                                       | ✅ `4902h`        | [Get GFD DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-dc-region-configuration-4902h) |
+|                                       | ✅ `4903h`        | [Set GFD DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-dc-region-configuration-4903h) |
 |                                       | `4904h`           | Get GFD DC Region Extent Lists           |
-|                                       | `4905h`           | Get GFD DMP Configuration                |
-|                                       | `4906h`           | Set GFD DMP Configuration                |
+|                                       | ✅ `4905h`        | [Get GFD DMP Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-dmp-configuration-4905h) |
+|                                       | ✅ `4906h`        | [Set GFD DMP Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-dmp-configuration-4906h) |
 |                                       | `4907h`           | GFD Dynamic Capacity Add                 |
 |                                       | `4908h`           | GFD Dynamic Capacity Release             |
 |                                       | `4909h`           | GFD Dynamic Capacity Add Reference       |

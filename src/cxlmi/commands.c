@@ -2683,6 +2683,288 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * CXL r4.0 Tables 8-357 and 8-363: the memory attributes are bits 6:2 of
+ * 20h, Sanitize on Release bit 0 of 24h
+ */
+#define CXLMI_GFD_CONFIG_ATTR_MASK	0x7c
+#define CXLMI_GFD_CONFIG_SANITIZE_MASK	0x01
+
+/* Decode Length, in bytes, as the GFD takes it, in 256 MB units */
+static int gfd_decode_len_units(struct cxlmi_endpoint *ep, const char *cmd,
+				uint64_t bytes, uint64_t *units)
+{
+	if (bytes % CXL_CAPACITY_MULTIPLIER) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%s: Decode Length %#llx is not a multiple of 256 MB\n",
+			  cmd, (unsigned long long)bytes);
+		return -EINVAL;
+	}
+	*units = bytes / CXL_CAPACITY_MULTIPLIER;
+	return 0;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *req_pl;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *rsp_pl;
+	struct cxlmi_cmd_memdev_gfd_dc_region_config *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len, hdr_sz;
+	leint32_t counters[4];
+	uint8_t n, asked;
+	int i, rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x154);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 0x28);
+	CXLMI_BUILD_BUG_ON(sizeof(counters) != 0x10);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_DC_REGION_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *)req->payload;
+	/* a count past the 8 regions a GFD has is the GFD's to refuse */
+	req_pl->region_cnt = in->region_cnt;
+	req_pl->start_region_id = in->start_region_id;
+
+	/* room for 8 regions and the counters; the header and none at least */
+	hdr_sz = offsetof(struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp,
+			  region_configs);
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz_min = sizeof(*rsp) + hdr_sz;
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	n = rsp_pl->regions_returned;
+	asked = min_t(uint8_t, in->region_cnt, ARRAY_SIZE(ret->region_configs));
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "GFD DC regions", n, asked)) {
+		ret->regions_returned = 0;
+		return -EOVERFLOW;
+	}
+	/* the regions, then the four counters at 4h + 28h * N */
+	if (pl_len < hdr_sz + n * sizeof(*src) + sizeof(counters)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u GFD DC regions reported in a %zu byte reply\n",
+			  n, pl_len);
+		ret->regions_returned = 0;
+		return -EPROTO;
+	}
+
+	memset(ret, 0, sizeof(*ret));
+	ret->num_regions = rsp_pl->num_regions;
+	ret->regions_returned = n;
+	for (i = 0; i < n; i++) {
+		src = &rsp_pl->region_configs[i];
+		dst = &ret->region_configs[i];
+		dst->base = le64_to_cpu(src->base);
+		dst->decode_len = le64_to_cpu(src->decode_len) *
+			CXL_CAPACITY_MULTIPLIER;
+		dst->region_len = le64_to_cpu(src->region_len);
+		dst->block_size = le64_to_cpu(src->block_size);
+		dst->attributes = src->attributes & CXLMI_GFD_CONFIG_ATTR_MASK;
+		dst->sanitize_on_release = src->sanitize_on_release &
+			CXLMI_GFD_CONFIG_SANITIZE_MASK;
+	}
+	memcpy(counters, (uint8_t *)rsp_pl + hdr_sz + n * sizeof(*src),
+	       sizeof(counters));
+	ret->num_extents_supported = le32_to_cpu(counters[0]);
+	ret->num_extents_available = le32_to_cpu(counters[1]);
+	ret->num_tags_supported = le32_to_cpu(counters[2]);
+	ret->num_tags_available = le32_to_cpu(counters[3]);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *in)
+{
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	uint64_t decode_len;
+	size_t req_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x28);
+
+	rc = gfd_decode_len_units(ep, "Set GFD DC Region Configuration",
+				  in->decode_len, &decode_len);
+	if (rc)
+		return rc;
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_SET_DC_REGION_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *)req->payload;
+	req_pl->region_id = in->region_id;
+	req_pl->block_size = cpu_to_le64(in->block_size);
+	req_pl->sanitize_on_release = in->sanitize_on_release &
+		CXLMI_GFD_CONFIG_SANITIZE_MASK;
+	req_pl->base = cpu_to_le64(in->base);
+	req_pl->decode_len = cpu_to_le64(decode_len);
+	req_pl->region_len = cpu_to_le64(in->region_len);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *req_pl;
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *rsp_pl;
+	struct cxlmi_cmd_memdev_gfd_dmp_config *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len, hdr_sz;
+	uint8_t n, asked;
+	int i, rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0xa4);
+	CXLMI_BUILD_BUG_ON(sizeof(*src) != 0x28);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_DMP_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *)req->payload;
+	/* a count past the 4 DMPs a GFD has is the GFD's to refuse */
+	req_pl->dmp_cnt = in->dmp_cnt;
+	req_pl->start_dmp_index = in->start_dmp_index;
+
+	hdr_sz = offsetof(struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp,
+			  dmp_configs);
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz_min = sizeof(*rsp) + hdr_sz;
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	n = rsp_pl->dmps_returned;
+	asked = min_t(uint8_t, in->dmp_cnt, ARRAY_SIZE(ret->dmp_configs));
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "GFD DMP configurations", n, asked)) {
+		ret->dmps_returned = 0;
+		return -EOVERFLOW;
+	}
+	if (pl_len < hdr_sz + n * sizeof(*src)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u GFD DMP configurations reported in a %zu byte reply\n",
+			  n, pl_len);
+		ret->dmps_returned = 0;
+		return -EPROTO;
+	}
+
+	memset(ret, 0, sizeof(*ret));
+	ret->num_dmps = rsp_pl->num_dmps;
+	ret->dmps_returned = n;
+	for (i = 0; i < n; i++) {
+		src = &rsp_pl->dmp_configs[i];
+		dst = &ret->dmp_configs[i];
+		dst->base = le64_to_cpu(src->base);
+		dst->decode_len = le64_to_cpu(src->decode_len) *
+			CXL_CAPACITY_MULTIPLIER;
+		dst->len = le64_to_cpu(src->len);
+		dst->block_size = le64_to_cpu(src->block_size);
+		dst->attributes = src->attributes & CXLMI_GFD_CONFIG_ATTR_MASK;
+		dst->dmp_index = src->dmp_index;
+		dst->sanitize_on_release = src->sanitize_on_release &
+			CXLMI_GFD_CONFIG_SANITIZE_MASK;
+	}
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in)
+{
+	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *req_pl;
+	struct cxlmi_cmd_memdev_gfd_dmp_config *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, req_pl_sz;
+	uint64_t decode_len;
+	int i, rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(in->dmp_configs[0]) != 0x28);
+	/* an 8-bit DMP Count always fits under CCI_MAX_PAYLOAD */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xff * sizeof(in->dmp_configs[0]) >
+			   CCI_MAX_PAYLOAD);
+
+	for (i = 0; i < in->dmp_cnt; i++) {
+		rc = gfd_decode_len_units(ep, "Set GFD DMP Configuration",
+					  in->dmp_configs[i].decode_len,
+					  &decode_len);
+		if (rc)
+			return rc;
+	}
+
+	req_pl_sz = sizeof(*req_pl) + in->dmp_cnt * sizeof(in->dmp_configs[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_SET_DMP_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *)req->payload;
+	req_pl->dmp_cnt = in->dmp_cnt;
+	req_pl->start_dmp_index = in->start_dmp_index;
+	for (i = 0; i < in->dmp_cnt; i++) {
+		src = &in->dmp_configs[i];
+		dst = &req_pl->dmp_configs[i];
+		dst->base = cpu_to_le64(src->base);
+		/* each a multiple of 256 MB, checked above */
+		dst->decode_len = cpu_to_le64(src->decode_len /
+					      CXL_CAPACITY_MULTIPLIER);
+		dst->len = cpu_to_le64(src->len);
+		dst->block_size = cpu_to_le64(src->block_size);
+		/* the GFD's own, which the command does not set: as given */
+		dst->attributes = src->attributes & CXLMI_GFD_CONFIG_ATTR_MASK;
+		dst->dmp_index = src->dmp_index;
+		dst->sanitize_on_release = src->sanitize_on_release &
+			CXLMI_GFD_CONFIG_SANITIZE_MASK;
+	}
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)

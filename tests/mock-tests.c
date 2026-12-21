@@ -18614,6 +18614,688 @@ static int test_cmd_memdev_get_gfd_status_length(void)
 	return 0;
 }
 
+/* A GFD DC Region or DMP Configuration entry (Tables 8-357, 8-363) */
+#define GFD_CONFIG_SZ 0x28
+
+/*
+ * A GFD DC Region Configuration (Table 8-357), or with @dmp a GFD DMP
+ * Configuration (Table 8-363), numbered @n, at @e: Decode Length @n + 1
+ * 256 MB units, every reserved bit and byte set
+ */
+static void gfd_config_entry(uint8_t *e, int n, bool dmp)
+{
+	write_le64(&e[0x00], 0x10000000ULL * (n + 1));	/* Base */
+	write_le64(&e[0x08], n + 1);			/* Decode Length */
+	write_le64(&e[0x10], 0x100000ULL * (n + 1));	/* Length */
+	write_le64(&e[0x18], 0x200000ULL);		/* Block Size */
+	e[0x20] = 0x83 | (((n + 1) << 2) & 0x7c);	/* bits 1:0, 7 rsvd */
+	e[0x21] = dmp ? 0x10 + n : 0xff;		/* DMP Index / rsvd */
+	e[0x22] = 0xff;
+	e[0x23] = 0xff;
+	e[0x24] = 0xfe | (n & 1);			/* Sanitize on Release */
+	memset(&e[0x25], 0xff, 3);
+}
+
+/* the decoded entry @n of gfd_config_entry() */
+static int gfd_config_check(const uint8_t *e, int n, bool dmp)
+{
+	const struct cxlmi_cmd_memdev_gfd_dc_region_config *r = (void *)e;
+	const struct cxlmi_cmd_memdev_gfd_dmp_config *d = (void *)e;
+
+	ASSERT_TRUE(r->base == 0x10000000ULL * (n + 1), "Base");
+	ASSERT_TRUE(r->decode_len == (n + 1) * GFD_256MB,
+		    "Decode Length in bytes");
+	ASSERT_TRUE(r->region_len == 0x100000ULL * (n + 1), "Length");
+	ASSERT_TRUE(r->block_size == 0x200000ULL, "Block Size");
+	ASSERT_EQ(r->attributes, ((n + 1) << 2) & 0x7c,
+		  "attribute bits 1:0 and 7 must be cleared");
+	if (dmp) {
+		ASSERT_EQ(d->dmp_index, 0x10 + n, "DMP Index");
+		ASSERT_EQ(d->rsvd[0], 0, "byte 22h must be cleared");
+		ASSERT_EQ(d->rsvd[1], 0, "byte 23h must be cleared");
+	} else {
+		ASSERT_EQ(r->rsvd[0], 0, "byte 21h must be cleared");
+		ASSERT_EQ(r->rsvd[1], 0, "byte 22h must be cleared");
+		ASSERT_EQ(r->rsvd[2], 0, "byte 23h must be cleared");
+	}
+	ASSERT_EQ(r->sanitize_on_release, n & 1,
+		  "Sanitize on Release bits 7:1 must be cleared");
+	ASSERT_EQ(r->rsvd2[0] | r->rsvd2[1] | r->rsvd2[2], 0,
+		  "bytes 25h-27h must be cleared");
+	return 0;
+}
+
+/* A Get GFD DC Region Configuration response of @n regions, at @r */
+static size_t gfd_region_config_rsp(uint8_t *r, int n, int avail)
+{
+	uint8_t *c;
+	int i;
+
+	r[0] = 0xff;				/* Reserved */
+	r[1] = 0xff;
+	r[2] = avail;				/* Number of Available Regions */
+	r[3] = n;				/* Number of Regions Returned */
+	for (i = 0; i < n; i++)
+		gfd_config_entry(&r[4 + i * GFD_CONFIG_SZ], i, false);
+	c = &r[4 + n * GFD_CONFIG_SZ];
+	write_le32(&c[0], 0x01020304);		/* Total Supported Extents */
+	write_le32(&c[4], 0x05060708);		/* Available Extents */
+	write_le32(&c[8], 0x090a0b0c);		/* Total Supported Tags */
+	write_le32(&c[12], 0x0d0e0f10);		/* Available Tags */
+	return 4 + n * GFD_CONFIG_SZ + 0x10;
+}
+
+/*
+ * Get GFD DC Region Configuration (4902h): the request of Table 8-355,
+ * and the response of Tables 8-356 and 8-357 decoded, the counters read
+ * after the regions returned
+ */
+static int test_cmd_memdev_get_gfd_dc_region_config(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp ret;
+	uint8_t rsp[4 + 8 * GFD_CONFIG_SZ + 0x10], payload[16];
+	size_t payload_size = sizeof(payload), len;
+	const uint8_t *b = (const uint8_t *)&ret;
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.region_cnt = 3;
+	req.start_region_id = 1;
+	len = gfd_region_config_rsp(rsp, 2, 8);
+
+	ASSERT_EQ(sizeof(ret), 0x154, "the response has room for 8 regions");
+	ASSERT_EQ(sizeof(ret.region_configs[0]), GFD_CONFIG_SZ,
+		  "a region is 28h bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x02, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL, &req,
+						       &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x02, "command should be 02h");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0], 0, "byte 0h must be 0");
+	ASSERT_EQ(payload[1], 0, "byte 1h must be 0");
+	ASSERT_EQ(payload[2], 3, "Region Count");
+	ASSERT_EQ(payload[3], 1, "Starting Region Index");
+
+	ASSERT_EQ(ret.rsvd[0] | ret.rsvd[1], 0, "bytes 0h-1h must be cleared");
+	ASSERT_EQ(ret.num_regions, 8, "Number of Available Regions");
+	ASSERT_EQ(ret.regions_returned, 2, "Number of Regions Returned");
+	for (i = 0; i < 2; i++)
+		if (gfd_config_check((const uint8_t *)&ret.region_configs[i],
+				     i, false))
+			return 1;
+	for (i = 4 + 2 * GFD_CONFIG_SZ; i < 4 + 8 * GFD_CONFIG_SZ; i++)
+		ASSERT_EQ(b[i], 0, "regions not returned must be cleared");
+	ASSERT_TRUE(ret.num_extents_supported == 0x01020304,
+		    "Total Number of Supported Extents");
+	ASSERT_TRUE(ret.num_extents_available == 0x05060708,
+		    "Number of Available Extents");
+	ASSERT_TRUE(ret.num_tags_supported == 0x090a0b0c,
+		    "Total Number of Supported Tags");
+	ASSERT_TRUE(ret.num_tags_available == 0x0d0e0f10,
+		    "Number of Available Tags");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gfd_dc_region_config_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	size_t i;
+	int rc;
+
+	req.region_cnt = 1;
+	req.start_region_id = 9;
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x02, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL, &req,
+						       &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * More regions than asked for, in a reply that holds them: refused, the
+ * count 0 and the regions untouched
+ */
+static int test_cmd_memdev_get_gfd_dc_region_config_too_many(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp ret;
+	uint8_t rsp[4 + 8 * GFD_CONFIG_SZ + 0x10];
+	const uint8_t *b = (const uint8_t *)ret.region_configs;
+	size_t len, i;
+	int rc;
+
+	req.region_cnt = 1;
+	len = gfd_region_config_rsp(rsp, 2, 8);
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x02, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL, &req,
+						       &ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EOVERFLOW, "more regions than requested not rejected");
+	ASSERT_EQ(ret.regions_returned, 0, "regions reported to the caller");
+	for (i = 0; i < sizeof(ret.region_configs); i++)
+		ASSERT_EQ(b[i], 0x5a, "regions written for a refused reply");
+	return 0;
+}
+
+/*
+ * 8 regions fill the response exactly; a Region Count past 8 is sent as
+ * given, and 8 returned is not too many
+ */
+static int test_cmd_memdev_get_gfd_dc_region_config_max(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp ret;
+	uint8_t rsp[4 + 8 * GFD_CONFIG_SZ + 0x10 + 4] = {0}, payload[8];
+	size_t payload_size, len;
+	int i, rc, cnt;
+
+	len = gfd_region_config_rsp(rsp, 8, 8);
+	for (cnt = 8; cnt <= 9; cnt++) {
+		req.region_cnt = cnt;
+		payload_size = sizeof(payload);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x02,
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL,
+							       &req, &ret);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "8 regions");
+		ASSERT_EQ(payload[2], cnt, "Region Count sent as given");
+		ASSERT_EQ(ret.regions_returned, 8, "8 regions returned");
+		for (i = 0; i < 8; i++)
+			if (gfd_config_check(
+				    (const uint8_t *)&ret.region_configs[i], i,
+				    false))
+				return 1;
+		ASSERT_TRUE(ret.num_tags_available == 0x0d0e0f10,
+			    "counters after 8 regions");
+	}
+
+	/* 9 regions do not fit where 8 do: the transport refuses the reply */
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x02, CXLMI_RET_SUCCESS, rsp,
+				len + 4);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL, &req,
+						       &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than 8 regions and counters");
+	return 0;
+}
+
+/*
+ * The counters are at 4h + 28h * N: a reply cut before their end is
+ * refused, for N 0, 1 and 8
+ */
+static int test_cmd_memdev_get_gfd_dc_region_config_trailing(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp ret;
+	uint8_t rsp[4 + 8 * GFD_CONFIG_SZ + 0x10];
+	static const int ns[] = { 0, 1, 8 };
+	size_t len, i;
+	int rc;
+
+	req.region_cnt = 8;
+	for (i = 0; i < sizeof(ns) / sizeof(ns[0]); i++) {
+		len = gfd_region_config_rsp(rsp, ns[i], 8);
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x02,
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL,
+							       &req, &ret);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "the counters whole");
+		ASSERT_EQ(ret.regions_returned, ns[i], "regions returned");
+		ASSERT_TRUE(ret.num_extents_supported == 0x01020304,
+			    "Total Number of Supported Extents at 4h + 28h * N");
+
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x02,
+					CXLMI_RET_SUCCESS, rsp, len - 1);
+		memset(&ret, 0x5a, sizeof(ret));
+		rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL,
+							       &req, &ret);
+		teardown();
+		ASSERT_EQ(rc, -EPROTO, "the counters cut");
+		ASSERT_EQ(ret.regions_returned, 0, "regions reported");
+	}
+	return 0;
+}
+
+/* A Set GFD DC Region Configuration request, Decode Length @dl bytes */
+static void set_gfd_region_req(
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *req, uint64_t dl)
+{
+	memset(req, 0xff, sizeof(*req));
+	req->region_id = 5;
+	req->block_size = 0x0102030405060708ULL;
+	req->sanitize_on_release = 0xff;
+	req->base = 0x1112131415161718ULL;
+	req->decode_len = dl;
+	req->region_len = 0x2122232425262728ULL;
+}
+
+/*
+ * Set GFD DC Region Configuration (4903h): the request of Table 8-358,
+ * reserved bits and bytes sent as 0, the Decode Length in 256 MB units;
+ * the response is a header
+ */
+static int test_cmd_memdev_set_gfd_dc_region_config(void)
+{
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req req;
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	set_gfd_region_req(&req, 3 * GFD_256MB);
+
+	ASSERT_EQ(sizeof(req), 0x28, "the request is 28h bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x03, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gfd_dc_region_config(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x03, "command should be 03h");
+	ASSERT_EQ(payload_size, 0x28, "request payload is 28h bytes");
+	ASSERT_EQ(payload[0], 5, "Region ID");
+	for (i = 1; i < 4; i++)
+		ASSERT_EQ(payload[i], 0, "bytes 1h-3h must be 0");
+	ASSERT_TRUE(read_le64(&payload[0x04]) == 0x0102030405060708ULL,
+		    "Region Block Size");
+	ASSERT_EQ(payload[0x0c], 0x01, "Sanitize on Release bits 7:1 must be 0");
+	for (i = 0x0d; i < 0x10; i++)
+		ASSERT_EQ(payload[i], 0, "bytes 0Dh-0Fh must be 0");
+	ASSERT_TRUE(read_le64(&payload[0x10]) == 0x1112131415161718ULL,
+		    "Region Base");
+	ASSERT_TRUE(read_le64(&payload[0x18]) == 3,
+		    "Region Decode Length in 256 MB units");
+	ASSERT_TRUE(read_le64(&payload[0x20]) == 0x2122232425262728ULL,
+		    "Region Length");
+	return 0;
+}
+
+/* A Decode Length that is not a multiple of 256 MB is refused, unsent */
+static int test_cmd_memdev_set_gfd_dc_region_config_decode_len(void)
+{
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req req;
+	static const uint64_t bad[] = { 1, GFD_256MB - 1, GFD_256MB + 0x40,
+					0xffffffffffffffffULL };
+	unsigned int sent;
+	size_t i;
+	int rc;
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		set_gfd_region_req(&req, bad[i]);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x03,
+					CXLMI_RET_SUCCESS, NULL, 0);
+		rc = cxlmi_cmd_memdev_set_gfd_dc_region_config(test_ep, NULL,
+							       &req);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		teardown();
+		ASSERT_EQ(rc, -EINVAL, "Decode Length not a multiple of 256 MB");
+		ASSERT_EQ(sent, 0, "nothing sent");
+	}
+
+	set_gfd_region_req(&req, 0);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x03, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gfd_dc_region_config(test_ep, NULL, &req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a Decode Length of 0");
+	return 0;
+}
+
+/* A return code is returned as is */
+static int test_cmd_memdev_set_gfd_dc_region_config_error(void)
+{
+	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req req;
+	int rc;
+
+	set_gfd_region_req(&req, GFD_256MB);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x03, CXLMI_RET_UNSUPPORTED,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gfd_dc_region_config(test_ep, NULL, &req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	return 0;
+}
+
+/* A Get GFD DMP Configuration response of @n DMPs, at @r */
+static size_t gfd_dmp_config_rsp(uint8_t *r, int n, int avail)
+{
+	int i;
+
+	r[0] = 0xff;				/* Reserved */
+	r[1] = 0xff;
+	r[2] = avail;				/* Number of Available DMPs */
+	r[3] = n;				/* DMP Configurations Returned */
+	for (i = 0; i < n; i++)
+		gfd_config_entry(&r[4 + i * GFD_CONFIG_SZ], i, true);
+	return 4 + n * GFD_CONFIG_SZ;
+}
+
+/*
+ * Get GFD DMP Configuration (4905h): the request of Table 8-361, and the
+ * response of Tables 8-362 and 8-363 decoded
+ */
+static int test_cmd_memdev_get_gfd_dmp_config(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req;
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp ret;
+	uint8_t rsp[4 + 4 * GFD_CONFIG_SZ], payload[16];
+	size_t payload_size = sizeof(payload), len;
+	const uint8_t *b = (const uint8_t *)&ret;
+	uint8_t cmd_set, cmd;
+	int i, rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.dmp_cnt = 4;
+	req.start_dmp_index = 2;
+	len = gfd_dmp_config_rsp(rsp, 2, 4);
+
+	ASSERT_EQ(sizeof(ret), 0xa4, "the response has room for 4 DMPs");
+	ASSERT_EQ(sizeof(ret.dmp_configs[0]), GFD_CONFIG_SZ, "a DMP is 28h");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x05, "command should be 05h");
+	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
+	ASSERT_EQ(payload[0] | payload[1], 0, "bytes 0h-1h must be 0");
+	ASSERT_EQ(payload[2], 4, "DMP Count");
+	ASSERT_EQ(payload[3], 2, "Starting DMP Index");
+
+	ASSERT_EQ(ret.rsvd[0] | ret.rsvd[1], 0, "bytes 0h-1h must be cleared");
+	ASSERT_EQ(ret.num_dmps, 4, "Number of Available DMPs");
+	ASSERT_EQ(ret.dmps_returned, 2, "Number of DMP Configurations Returned");
+	for (i = 0; i < 2; i++)
+		if (gfd_config_check((const uint8_t *)&ret.dmp_configs[i], i,
+				     true))
+			return 1;
+	for (i = 4 + 2 * GFD_CONFIG_SZ; i < (int)sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0, "DMPs not returned must be cleared");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gfd_dmp_config_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	size_t i;
+	int rc;
+
+	req.dmp_cnt = 1;
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_UNSUPPORTED,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* More DMPs than asked for, in a reply that holds them: refused */
+static int test_cmd_memdev_get_gfd_dmp_config_too_many(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp ret;
+	uint8_t rsp[4 + 4 * GFD_CONFIG_SZ];
+	const uint8_t *b = (const uint8_t *)ret.dmp_configs;
+	size_t len, i;
+	int rc;
+
+	req.dmp_cnt = 2;
+	len = gfd_dmp_config_rsp(rsp, 3, 4);
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EOVERFLOW, "more DMPs than requested not rejected");
+	ASSERT_EQ(ret.dmps_returned, 0, "DMPs reported to the caller");
+	for (i = 0; i < sizeof(ret.dmp_configs); i++)
+		ASSERT_EQ(b[i], 0x5a, "DMPs written for a refused reply");
+	return 0;
+}
+
+/* 4 DMPs fill the response exactly; 5 asked for is sent as given */
+static int test_cmd_memdev_get_gfd_dmp_config_max(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp ret;
+	uint8_t rsp[4 + 4 * GFD_CONFIG_SZ + 4] = {0}, payload[8];
+	size_t payload_size = sizeof(payload), len;
+	int i, rc;
+
+	req.dmp_cnt = 5;
+	len = gfd_dmp_config_rsp(rsp, 4, 4);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4 DMPs");
+	ASSERT_EQ(payload[2], 5, "DMP Count sent as given");
+	ASSERT_EQ(ret.dmps_returned, 4, "4 DMPs returned");
+	for (i = 0; i < 4; i++)
+		if (gfd_config_check((const uint8_t *)&ret.dmp_configs[i], i,
+				     true)) {
+			teardown();
+			return 1;
+		}
+
+	/* a reply longer than 4 DMPs does not fit: the transport refuses it */
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len + 4);
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than 4 DMPs");
+	return 0;
+}
+
+/* Fewer DMPs than the reply reports */
+static int test_cmd_memdev_get_gfd_dmp_config_short(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp ret;
+	uint8_t rsp[4 + 4 * GFD_CONFIG_SZ];
+	size_t len;
+	int rc;
+
+	req.dmp_cnt = 4;
+	len = gfd_dmp_config_rsp(rsp, 2, 4);
+	memset(&ret, 0x5a, sizeof(ret));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
+				len - 1);
+	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EPROTO, "DMPs missing from the response not rejected");
+	ASSERT_EQ(ret.dmps_returned, 0, "DMPs reported to the caller");
+	return 0;
+}
+
+/* A Set GFD DMP Configuration request with room for @n DMPs */
+#define SET_GFD_DMP_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_dmp_config_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_memdev_gfd_dmp_config)]; \
+	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *req =		\
+		(struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *)req##_buf
+
+/* DMP @n of a Set GFD DMP Configuration request, every reserved bit set */
+static void set_gfd_dmp_entry(struct cxlmi_cmd_memdev_gfd_dmp_config *d,
+			      int n)
+{
+	memset(d, 0xff, sizeof(*d));
+	d->base = 0x10000000ULL * (n + 1);
+	d->decode_len = (n + 2) * GFD_256MB;
+	d->len = 0x100000ULL * (n + 1);
+	d->block_size = 0x40ULL << n;
+	d->attributes = 0xff;
+	d->dmp_index = 0x30 + n;
+	d->sanitize_on_release = 0xfe | (n & 1);
+}
+
+/*
+ * Set GFD DMP Configuration (4906h): the request of Tables 8-364 and
+ * 8-363, reserved bits and bytes sent as 0, the Decode Lengths in 256 MB
+ * units, the attributes and DMP Index as given
+ */
+static int test_cmd_memdev_set_gfd_dmp_config(void)
+{
+	SET_GFD_DMP_REQ(req, 2);
+	uint8_t payload[128], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int n, rc;
+
+	memset(req, 0xff, sizeof(*req));
+	req->dmp_cnt = 2;
+	req->start_dmp_index = 1;
+	for (n = 0; n < 2; n++)
+		set_gfd_dmp_entry(&req->dmp_configs[n], n);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x06, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gfd_dmp_config(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x06, "command should be 06h");
+	ASSERT_EQ(payload_size, 4 + 2 * GFD_CONFIG_SZ,
+		  "request payload is 4 + 28h per DMP");
+	ASSERT_EQ(payload[0] | payload[1], 0, "bytes 0h-1h must be 0");
+	ASSERT_EQ(payload[2], 2, "DMP Count");
+	ASSERT_EQ(payload[3], 1, "Starting DMP Index");
+	for (n = 0; n < 2; n++) {
+		const uint8_t *e = &payload[4 + n * GFD_CONFIG_SZ];
+
+		ASSERT_TRUE(read_le64(&e[0x00]) == 0x10000000ULL * (n + 1),
+			    "DMP Base");
+		ASSERT_TRUE(read_le64(&e[0x08]) == (uint64_t)n + 2,
+			    "DMP Decode Length in 256 MB units");
+		ASSERT_TRUE(read_le64(&e[0x10]) == 0x100000ULL * (n + 1),
+			    "DMP Length");
+		ASSERT_TRUE(read_le64(&e[0x18]) == 0x40ULL << n,
+			    "DMP Block Size");
+		ASSERT_EQ(e[0x20], 0x7c, "attribute bits 1:0 and 7 must be 0");
+		ASSERT_EQ(e[0x21], 0x30 + n, "DMP Index as given");
+		ASSERT_EQ(e[0x22] | e[0x23], 0, "bytes 22h-23h must be 0");
+		ASSERT_EQ(e[0x24], n & 1, "Sanitize on Release bits 7:1 must be 0");
+		ASSERT_EQ(e[0x25] | e[0x26] | e[0x27], 0,
+			  "bytes 25h-27h must be 0");
+	}
+	return 0;
+}
+
+/* A Decode Length that is not a multiple of 256 MB is refused, unsent */
+static int test_cmd_memdev_set_gfd_dmp_config_decode_len(void)
+{
+	SET_GFD_DMP_REQ(req, 2);
+	unsigned int sent;
+	int rc;
+
+	memset(req, 0, sizeof(*req));
+	req->dmp_cnt = 2;
+	set_gfd_dmp_entry(&req->dmp_configs[0], 0);
+	set_gfd_dmp_entry(&req->dmp_configs[1], 1);
+	req->dmp_configs[1].decode_len = GFD_256MB + 0x1000;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x06, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gfd_dmp_config(test_ep, NULL, req);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	teardown();
+
+	ASSERT_EQ(rc, -EINVAL, "Decode Length not a multiple of 256 MB");
+	ASSERT_EQ(sent, 0, "nothing sent");
+	return 0;
+}
+
+/* A return code is returned as is */
+static int test_cmd_memdev_set_gfd_dmp_config_error(void)
+{
+	SET_GFD_DMP_REQ(req, 1);
+	int rc;
+
+	memset(req, 0, sizeof(*req));
+	req->dmp_cnt = 1;
+	set_gfd_dmp_entry(&req->dmp_configs[0], 0);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x06, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gfd_dmp_config(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	return 0;
+}
+
 /*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
@@ -18845,6 +19527,22 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_get_gfd_status);
 	RUN_TEST(test_cmd_memdev_get_gfd_status_error);
 	RUN_TEST(test_cmd_memdev_get_gfd_status_length);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_config);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_config_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_config_too_many);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_config_max);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_config_trailing);
+	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config);
+	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config_decode_len);
+	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config);
+	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_too_many);
+	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_max);
+	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_short);
+	RUN_TEST(test_cmd_memdev_set_gfd_dmp_config);
+	RUN_TEST(test_cmd_memdev_set_gfd_dmp_config_decode_len);
+	RUN_TEST(test_cmd_memdev_set_gfd_dmp_config_error);
 	RUN_TEST(test_gfam_fmapi_gate);
 
 	TEST_SUITE("FM-API Physical Switch Commands");
