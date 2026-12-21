@@ -156,6 +156,16 @@ struct fake_cxl {
 	 * on a listener), each followed by a space
 	 */
 	char trace[1024];
+	/*
+	 * the MCTP message type of each request sendto() sent on a fake MCTP
+	 * socket that is not a listener, in order, as the "send(<opcode>)"
+	 * of the trace: 07h for the FM API, 08h for the CXL CCI command set
+	 * (the library's MCTP_TYPE_CXL_FMAPI and MCTP_TYPE_CXL_CCI); the
+	 * first FAKE_MAX_SENDS of them, of send_types in all
+	 */
+#define FAKE_MAX_SENDS 64
+	uint8_t send_type[FAKE_MAX_SENDS];
+	int send_types;
 	/* what was sent on a listener, the last time */
 	int ack_hits;
 	int ack_flags;

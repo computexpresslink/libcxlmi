@@ -302,6 +302,35 @@ static void test_tunnel_success(struct env *e)
 }
 
 /*
+ * The MCTP message type each request goes out with, as the fake records
+ * it from the address of each sendto(): a command of the CXL CCI command
+ * set sent directly, on the CCI socket (08h); a tunnelled one, wrapped in
+ * a 5300h or 5701h, on the FM API socket (07h).
+ */
+static void test_message_type(struct env *e)
+{
+	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_PBR_PID, 0x123 });
+	struct cxlmi_cmd_identify_rsp id;
+	int rc;
+
+	fake_reset();
+	rc = identify(e->ep[T_MCTP], NULL, &id);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(0001) "),
+	      "mctp direct Identify: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	fake_reset();
+	rc = identify(e->ep[T_MCTP], &pid, &id);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x07 &&
+	      !strcmp(fake.trace, "send(5701) ") &&
+	      fake.inner_opcode == 0x0001,
+	      "mctp Identify through PID 123h: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+}
+
+/*
  * The errno a transport fails with is returned, negated, whatever it is:
  * EPERM too, which is -1. Before each command errno is set to another
  * value, which a library that read errno, or returned -1 for any failure,
@@ -2087,6 +2116,7 @@ int main(void)
 	test_direct_error(&e);
 	test_variable_length(&e);
 	test_tunnel_success(&e);
+	test_message_type(&e);
 	test_transport_errno(&e);
 	test_transport_errno_passthrough(&e);
 	test_ioctl_retval_width(&e);

@@ -1179,7 +1179,8 @@ of a local socket pair. It also defines `opendir()` and `stat()`, so that
 `/dev/cxl` can be a directory the test fills, for `cxlmi_scan()` and a
 rescan. The component answers 5300h and 5701h by answering
 the message inside it, checks the Command Size and reserved fields of each
-hop, and records the command, Target Type and target it was sent. A test sets
+hop, and records the command, Target Type and target it was sent, and the
+MCTP message type of each request sent over MCTP. A test sets
 how it replies: the return code of the tunnelled command or of any hop, a
 wrong tag or Response
 Length, a short reply, a reply held back until the next command, replies to

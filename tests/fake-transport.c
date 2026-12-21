@@ -516,7 +516,9 @@ static int fake_send_command(struct cxl_send_command *cmd)
 	return 0;
 }
 
-static ssize_t fake_mctp_send(int fd, const void *buf, size_t len)
+/* a request of MCTP message type @type sent on the fake MCTP socket @fd */
+static ssize_t fake_mctp_send(int fd, const void *buf, size_t len,
+			      uint8_t type)
 {
 	ssize_t (*real_send)(int, const void *, size_t, int);
 	size_t i, n;
@@ -524,6 +526,9 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len)
 	fake.sendto_hits++;
 	trace("send(%04x) ", len > 4 ? ((const uint8_t *)buf)[4] << 8 |
 	      ((const uint8_t *)buf)[3] : 0);
+	if (fake.send_types < FAKE_MAX_SENDS)
+		fake.send_type[fake.send_types] = type;
+	fake.send_types++;
 	if (fake.sendto_errno) {
 		errno = fake.sendto_errno;
 		return -1;
@@ -820,8 +825,16 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags,
 
 	if (i >= 0 && fds[i].kind == FAKE_MCTP && fds[i].bound)
 		return fake_ack(buf, len, flags, mctp_addr(&addr, addrlen));
-	if (fake_kind(fd) == FAKE_MCTP)
-		return fake_mctp_send(fd, buf, len);
+	if (i >= 0 && fds[i].kind == FAKE_MCTP) {
+		/*
+		 * The library's command sockets are neither connect()ed nor
+		 * bound: the type is the address's, else the socket's.
+		 */
+		const struct sockaddr_mctp *to = mctp_addr(&addr, addrlen);
+
+		return fake_mctp_send(fd, buf, len,
+				      to ? to->smctp_type : fds[i].type);
+	}
 	if (!real)
 		real = (__typeof__(sendto) *)dlsym(RTLD_NEXT, "sendto");
 	return real(fd, buf, len, flags, addr, addrlen);
