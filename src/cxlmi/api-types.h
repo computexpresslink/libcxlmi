@@ -215,6 +215,50 @@ struct cxlmi_cmd_event_notification_req {
 } __attribute__((packed));
 
 /*
+ * CXL r4.0 Section 8.2.10.2.9: GFD Enhanced Event Notification (Opcode
+ * 0107h), Table 8-238. events: enum cxlmi_event_notify (the layout of Table
+ * 8-237); notification_type: enum cxlmi_gfd_notification_type (Table
+ * 8-239); trigger: by type, Table 8-240; pbr_id and rpid: bits 11:0, a PID
+ * being 12 bits (Table 3-10); mem_req_opcode: bits 3:0 (Table 3-35);
+ * flags: CXLMI_GFD_NOTIFY_*, bits 5:1.
+ */
+struct cxlmi_cmd_gfd_enhanced_event_notification_req {
+	uint16_t pbr_id;
+	uint16_t events;
+	uint8_t notification_type;
+	uint8_t trigger;
+	uint16_t rpid;
+	uint64_t dpa;
+	uint64_t hpa;
+	uint16_t grp_id;
+	uint8_t mem_req_opcode;
+	uint8_t rsvd;
+	uint16_t flags;
+	uint16_t event_record_handle;
+	uint64_t timestamp;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.2.10: GFD to GAE Enhanced Event Notification
+ * (Opcode 0108h), Table 8-241. Also the 32-byte payload of a GAM VDM
+ * (Section 3.1.11.6), which a GAE writes to each GAM Buffer entry (Section
+ * 7.7.2.7), little-endian in host memory. notification_type: enum
+ * cxlmi_gfd_notification_type; pbr_id and rpid: bits 11:0;
+ * mem_req_opcode: bits 3:0; flags: CXLMI_GFD_NOTIFY_*, bits 3:1 and 5, bit
+ * 1 hardwired to 1.
+ */
+struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req {
+	uint16_t pbr_id;
+	uint8_t notification_type;
+	uint8_t mem_req_opcode;
+	uint16_t flags;
+	uint16_t rpid;
+	uint64_t dpa;
+	uint64_t hpa;
+	uint64_t timestamp;
+} __attribute__((packed));
+
+/*
  * CXL r4.0 Section 8.2.10.2.11: Get GAM Buffer (Opcode 0109h), Table 8-242.
  * Valid (bit 0), Buffer Overflow (bit 1), GAM Buffer Address[51:5] and the
  * Head Index (bits 63:56): CXLMI_GAM_BUFFER_*. Bits 4:2 and 55:52 are

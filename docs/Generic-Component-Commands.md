@@ -16,6 +16,8 @@ command set, as per the latest specification.
    * [Get MCTP Event Interrupt Policy (0104h)](#get-mctp-event-interrupt-policy-0104h)
    * [Set MCTP Event Interrupt Policy (0105h)](#set-mctp-event-interrupt-policy-0105h)
    * [Event Notification (0106h)](#event-notification-0106h)
+   * [GFD Enhanced Event Notification (0107h)](#gfd-enhanced-event-notification-0107h)
+   * [GFD to GAE Enhanced Event Notification (0108h)](#gfd-to-gae-enhanced-event-notification-0108h)
    * [Get GAM Buffer (0109h)](#get-gam-buffer-0109h)
    * [Set GAM Buffer (010Ah)](#set-gam-buffer-010ah)
 * [Firmware Update (02h)](#firmware-update-02h)
@@ -341,6 +343,61 @@ Command name:
 int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
+   ```
+
+## GFD Enhanced Event Notification (0107h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_gfd_enhanced_event_notification_req {
+	uint16_t pbr_id;
+	uint16_t events;
+	uint8_t notification_type;
+	uint8_t trigger;
+	uint16_t rpid;
+	uint64_t dpa;
+	uint64_t hpa;
+	uint16_t grp_id;
+	uint8_t mem_req_opcode;
+	uint8_t rsvd;
+	uint16_t flags;
+	uint16_t event_record_handle;
+	uint64_t timestamp;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_gfd_enhanced_event_notification(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req *in);
+   ```
+
+## GFD to GAE Enhanced Event Notification (0108h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req {
+	uint16_t pbr_id;
+	uint8_t notification_type;
+	uint8_t mem_req_opcode;
+	uint16_t flags;
+	uint16_t rpid;
+	uint64_t dpa;
+	uint64_t hpa;
+	uint64_t timestamp;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_gfd_to_gae_enhanced_event_notification(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *in);
    ```
 
 ## Get GAM Buffer (0109h)

@@ -549,6 +549,10 @@ static void test_gfam_message_types(struct env *e)
 	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
 	struct cxlmi_cmd_get_gam_buffer_rsp gam;
 	struct cxlmi_cmd_set_gam_buffer_req set_gam = { 0 };
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req enh = { 0 };
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req to_gae = {
+		0
+	};
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
 	int rc;
 
@@ -591,6 +595,24 @@ static void test_gfam_message_types(struct env *e)
 	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
 	      !strcmp(fake.trace, "send(010a) ") && fake.inner_depth == 0,
 	      "mctp direct Set GAM Buffer: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	/* 0107h and 0108h, Events commands too: type 08h */
+	fake_reset();
+	fake.inner_pl_len = 0;
+	rc = cxlmi_cmd_gfd_enhanced_event_notification(ep, NULL, &enh);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(0107) ") && fake.inner_depth == 0,
+	      "mctp direct GFD Enhanced Event Notification: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	fake_reset();
+	fake.inner_pl_len = 0;
+	rc = cxlmi_cmd_gfd_to_gae_enhanced_event_notification(ep, NULL,
+							       &to_gae);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(0108) ") && fake.inner_depth == 0,
+	      "mctp direct GFD to GAE Enhanced Event Notification: rc=%d, %d sent, type %02xh, trace %s",
 	      rc, fake.send_types, fake.send_type[0], fake.trace);
 
 	test_gfam_two_hops(ep);

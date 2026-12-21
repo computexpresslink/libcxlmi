@@ -161,6 +161,10 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_set_mctp_event_interrupt_policy_req)		\
 	X(0x0106, cxlmi_cmd_event_notification,			\
 	  cxlmi_cmd_event_notification_req)				\
+	X(0x0107, cxlmi_cmd_gfd_enhanced_event_notification,		\
+	  cxlmi_cmd_gfd_enhanced_event_notification_req)		\
+	X(0x0108, cxlmi_cmd_gfd_to_gae_enhanced_event_notification,	\
+	  cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req)	\
 	X(0x010a, cxlmi_cmd_set_gam_buffer, cxlmi_cmd_set_gam_buffer_req) \
 	X(0x0202, cxlmi_cmd_activate_fw, cxlmi_cmd_activate_fw_req)	\
 	X(0x0301, cxlmi_cmd_set_timestamp, cxlmi_cmd_set_timestamp_req) \

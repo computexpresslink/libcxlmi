@@ -519,6 +519,102 @@ CXLMI_EXPORT int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* A PBR PID is bits 11:0 of its 16-bit field; bits 15:12 are reserved */
+#define CXLMI_PBR_PID_MASK 0x0fff
+
+/* Table 8-238 1Ch: bits 5:1; Table 8-241 04h: bits 3:1 and 5 */
+#define GFD_NOTIFY_FLAGS	0x003e
+#define GFD_TO_GAE_NOTIFY_FLAGS	0x002e
+
+CXLMI_EXPORT int cxlmi_cmd_gfd_enhanced_event_notification(
+	struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req *in)
+{
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+	int rc = 0;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x28);
+	CXLMI_BUILD_BUG_ON(GFD_NOTIFY_FLAGS !=
+			   (CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED |
+			    CXLMI_GFD_NOTIFY_DPA_VALID |
+			    CXLMI_GFD_NOTIFY_HPA_VALID |
+			    CXLMI_GFD_NOTIFY_GRPID_VALID |
+			    CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_VALID));
+
+	req_sz = sizeof(*req) + sizeof(*in);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*in), EVENTS,
+			GFD_ENHANCED_NOTIFICATION);
+
+	req_pl = (struct cxlmi_cmd_gfd_enhanced_event_notification_req *)
+		req->payload;
+	req_pl->pbr_id = cpu_to_le16(in->pbr_id & CXLMI_PBR_PID_MASK);
+	req_pl->events = cpu_to_le16(in->events & CXLMI_EVENT_NOTIFY_DEFINED);
+	req_pl->notification_type = in->notification_type;
+	req_pl->trigger = in->trigger;
+	req_pl->rpid = cpu_to_le16(in->rpid & CXLMI_PBR_PID_MASK);
+	req_pl->dpa = cpu_to_le64(in->dpa);
+	req_pl->hpa = cpu_to_le64(in->hpa);
+	req_pl->grp_id = cpu_to_le16(in->grp_id);
+	req_pl->mem_req_opcode =
+		in->mem_req_opcode & CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_MASK;
+	req_pl->flags = cpu_to_le16(in->flags & GFD_NOTIFY_FLAGS);
+	req_pl->event_record_handle = cpu_to_le16(in->event_record_handle);
+	req_pl->timestamp = cpu_to_le64(in->timestamp);
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_gfd_to_gae_enhanced_event_notification(
+	struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *in)
+{
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+	int rc = 0;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != CXLMI_GAM_ENTRY_SIZE);
+	CXLMI_BUILD_BUG_ON(GFD_TO_GAE_NOTIFY_FLAGS !=
+			   (CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED |
+			    CXLMI_GFD_NOTIFY_DPA_VALID |
+			    CXLMI_GFD_NOTIFY_HPA_VALID |
+			    CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_VALID));
+
+	req_sz = sizeof(*req) + sizeof(*in);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*in), EVENTS,
+			GFD_TO_GAE_ENHANCED_NOTIFICATION);
+
+	req_pl = (struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *)
+		req->payload;
+	req_pl->pbr_id = cpu_to_le16(in->pbr_id & CXLMI_PBR_PID_MASK);
+	req_pl->notification_type = in->notification_type;
+	req_pl->mem_req_opcode =
+		in->mem_req_opcode & CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_MASK;
+	/* Request Associated is hardwired to 1 */
+	req_pl->flags = cpu_to_le16((in->flags & GFD_TO_GAE_NOTIFY_FLAGS) |
+				    CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED);
+	req_pl->rpid = cpu_to_le16(in->rpid & CXLMI_PBR_PID_MASK);
+	req_pl->dpa = cpu_to_le64(in->dpa);
+	req_pl->hpa = cpu_to_le64(in->hpa);
+	req_pl->timestamp = cpu_to_le64(in->timestamp);
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+	return rc;
+}
+
 /*
  * The bits of a GAM Buffer value, Tables 8-242 and 8-243: Valid, Buffer
  * Overflow or Clear Overflow, the address bits 51:5 and the index bits
@@ -1222,9 +1318,6 @@ CXLMI_EXPORT int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
-
-/* A PBR PID is bits 11:0 of its 16-bit field; bits 15:12 are reserved */
-#define CXLMI_PBR_PID_MASK 0x0fff
 
 CXLMI_EXPORT int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

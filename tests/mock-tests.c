@@ -23564,6 +23564,243 @@ static int test_cmd_set_gam_buffer_error(void)
 }
 
 /*
+ * GFD Enhanced Event Notification (0107h): the 28h-byte input of CXL r4.0
+ * Table 8-238, little-endian. PBR_ID and RPID keep bits 11:0 (a PID is 12
+ * bits, Table 3-10), Memory Req Opcode bits 3:0, Flags bits 5:1; byte 1Bh
+ * is reserved. Event, the type, the trigger and the GrpID go as given.
+ */
+static int test_cmd_gfd_enhanced_event_notification(void)
+{
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req req = {
+		.pbr_id = 0xf123,
+		.events = 0xffff,
+		.notification_type = CXLMI_GFD_NOTIFY_TYPE_EXTENT_LIST_CHANGE,
+		.trigger = 0xff,
+		.rpid = 0xf456,
+		.dpa = 0x1122334455667788ULL,
+		.hpa = 0x99aabbccddeeff00ULL,
+		.grp_id = 0xbeef,
+		.mem_req_opcode = 0xf7,
+		.rsvd = 0xff,
+		.flags = 0xffff,
+		.event_record_handle = 0x1234,
+		.timestamp = 0x0102030405060708ULL,
+	};
+	uint8_t payload[0x40], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x07, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_gfd_enhanced_event_notification(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x01, "command set should be 01h");
+	ASSERT_EQ(cmd, 0x07, "command should be 07h");
+	ASSERT_EQ(payload_size, 0x28, "request payload is 28h bytes");
+	ASSERT_EQ(read_le16(&payload[0x00]), 0x123, "PBR_ID, bits 15:12");
+	ASSERT_EQ(read_le16(&payload[0x02]), 0x801f,
+		  "Event, bits 14:5 reserved");
+	ASSERT_EQ(payload[0x04], 0x0a, "GFD Notification Type");
+	ASSERT_EQ(payload[0x05], 0xff, "Notification Type Trigger, as given");
+	ASSERT_EQ(read_le16(&payload[0x06]), 0x456, "RPID, bits 15:12");
+	ASSERT_TRUE(read_le64(&payload[0x08]) == 0x1122334455667788ULL,
+		    "DPA at 8h");
+	ASSERT_TRUE(read_le64(&payload[0x10]) == 0x99aabbccddeeff00ULL,
+		    "HPA at 10h");
+	ASSERT_EQ(read_le16(&payload[0x18]), 0xbeef, "GrpID, as given");
+	ASSERT_EQ(payload[0x1a], 0x07, "Memory Req Opcode, bits 7:4");
+	ASSERT_EQ(payload[0x1b], 0, "byte 1Bh is reserved");
+	ASSERT_EQ(read_le16(&payload[0x1c]), 0x003e,
+		  "Flags, bits 0 and 15:6 reserved");
+	ASSERT_EQ(read_le16(&payload[0x1e]), 0x1234, "Event Record Handle");
+	ASSERT_TRUE(read_le64(&payload[0x20]) == 0x0102030405060708ULL,
+		    "Timestamp at 20h");
+	ASSERT_EQ(req.pbr_id, 0xf123, "the caller's input changed");
+	return 0;
+}
+
+/* the PBR_ID of the GFD that sends it: F123h goes out as 123h */
+static int test_cmd_gfd_enhanced_event_notification_pbr_id(void)
+{
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req req = {
+		.pbr_id = 0xf123,
+	};
+	uint8_t payload[0x40];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x07, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_gfd_enhanced_event_notification(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(read_le16(&payload[0]), 0x123, "PBR_ID F123h sent as 123h");
+	return 0;
+}
+
+/* a return code passes through: Retry Required, Table 8-215 */
+static int test_cmd_gfd_enhanced_event_notification_error(void)
+{
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req req = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x07, CXLMI_RET_RETRY, NULL, 0);
+	rc = cxlmi_cmd_gfd_enhanced_event_notification(test_ep, NULL, &req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_RETRY, "the return code");
+	return 0;
+}
+
+/*
+ * GFD to GAE Enhanced Event Notification (0108h): the 20h-byte input of
+ * CXL r4.0 Table 8-241, also the layout of a GAM Buffer entry. PBR_ID and
+ * RPID keep bits 11:0, Memory Req Opcode bits 3:0; of the Flags, bits 2,
+ * 3 and 5, and bit 1, hardwired to 1.
+ */
+static int test_cmd_gfd_to_gae_enhanced_event_notification(void)
+{
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req req = {
+		.pbr_id = 0xf123,
+		.notification_type = CXLMI_GFD_NOTIFY_TYPE_ACCESS_ERROR,
+		.mem_req_opcode = 0xf5,
+		.flags = 0xffff,
+		.rpid = 0xf456,
+		.dpa = 0x1122334455667788ULL,
+		.hpa = 0x99aabbccddeeff00ULL,
+		.timestamp = 0x0102030405060708ULL,
+	};
+	uint8_t payload[0x40], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(sizeof(req), CXLMI_GAM_ENTRY_SIZE,
+		  "the payload is a GAM Buffer entry");
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x08, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_gfd_to_gae_enhanced_event_notification(test_ep, NULL,
+								&req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x01, "command set should be 01h");
+	ASSERT_EQ(cmd, 0x08, "command should be 08h");
+	ASSERT_EQ(payload_size, 0x20, "request payload is 20h bytes");
+	ASSERT_EQ(read_le16(&payload[0x00]), 0x123, "PBR_ID, bits 15:12");
+	ASSERT_EQ(payload[0x02], 0x02, "GFD Notification Type");
+	ASSERT_EQ(payload[0x03], 0x05, "Memory Req Opcode, bits 7:4");
+	ASSERT_EQ(read_le16(&payload[0x04]), 0x002e,
+		  "Flags, bits 0, 4 and 15:6 reserved");
+	ASSERT_EQ(read_le16(&payload[0x06]), 0x456, "RPID, bits 15:12");
+	ASSERT_TRUE(read_le64(&payload[0x08]) == 0x1122334455667788ULL,
+		    "DPA at 8h");
+	ASSERT_TRUE(read_le64(&payload[0x10]) == 0x99aabbccddeeff00ULL,
+		    "HPA at 10h");
+	ASSERT_TRUE(read_le64(&payload[0x18]) == 0x0102030405060708ULL,
+		    "Timestamp at 18h");
+	return 0;
+}
+
+/* Flags bit 1 is hardwired to 1: sent so with no flag given */
+static int test_cmd_gfd_to_gae_enhanced_event_notification_bit1(void)
+{
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req req = {
+		.pbr_id = 0xf123,
+		.flags = CXLMI_GFD_NOTIFY_DPA_VALID,
+	};
+	uint8_t payload[0x40];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x08, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_gfd_to_gae_enhanced_event_notification(test_ep, NULL,
+								&req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(read_le16(&payload[0]), 0x123, "PBR_ID F123h sent as 123h");
+	ASSERT_EQ(read_le16(&payload[4]),
+		  CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED | CXLMI_GFD_NOTIFY_DPA_VALID,
+		  "bit 1 set, DPA Valid kept");
+	ASSERT_EQ(req.flags, CXLMI_GFD_NOTIFY_DPA_VALID,
+		  "the caller's input changed");
+
+	req.flags = 0;
+	cxlmi_mock_set_response(test_ep, 0x01, 0x08, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_gfd_to_gae_enhanced_event_notification(test_ep, NULL,
+								&req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(read_le16(&payload[4]), 0x0002, "bit 1 alone");
+	return 0;
+}
+
+/* a return code passes through */
+static int test_cmd_gfd_to_gae_enhanced_event_notification_error(void)
+{
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req req = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x08, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_gfd_to_gae_enhanced_event_notification(test_ep, NULL,
+								&req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "the return code");
+	return 0;
+}
+
+/*
+ * A GAM Buffer entry as a GAE writes it, little-endian in host memory,
+ * read into the 0108h struct, as a host does (Section 7.7.2.7): each field
+ * at its Table 8-241 offset
+ */
+static int test_gam_entry_layout(void)
+{
+	static const uint8_t entry[CXLMI_GAM_ENTRY_SIZE] = {
+		0x00, 0x02, 0x0a, 0x00, 0x02, 0x00, 0x10, 0x00,
+		0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,
+		0x00, 0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99,
+		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+	};
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req e;
+
+	memcpy(&e, entry, sizeof(e));
+	ASSERT_EQ(le16_to_cpu(e.pbr_id), 0x200, "PBR_ID at 0h");
+	ASSERT_EQ(e.notification_type, CXLMI_GFD_NOTIFY_TYPE_EXTENT_LIST_CHANGE,
+		  "GFD Notification Type at 2h");
+	ASSERT_EQ(e.mem_req_opcode, 0, "Memory Req Opcode at 3h");
+	ASSERT_EQ(le16_to_cpu(e.flags), CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED,
+		  "Flags at 4h");
+	ASSERT_EQ(le16_to_cpu(e.rpid), 0x010, "RPID at 6h");
+	ASSERT_TRUE(le64_to_cpu(e.dpa) == 0x1122334455667788ULL, "DPA at 8h");
+	ASSERT_TRUE(le64_to_cpu(e.hpa) == 0x99aabbccddeeff00ULL, "HPA at 10h");
+	ASSERT_TRUE(le64_to_cpu(e.timestamp) == 0x0102030405060708ULL,
+		    "Timestamp at 18h");
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them, and so are
  * the GAM Buffer commands a GAE takes (01h). The GAE commands (58h) and
@@ -23731,6 +23968,13 @@ int main(void)
 	RUN_TEST(test_cmd_set_gam_buffer);
 	RUN_TEST(test_cmd_set_gam_buffer_masks);
 	RUN_TEST(test_cmd_set_gam_buffer_error);
+	RUN_TEST(test_cmd_gfd_enhanced_event_notification);
+	RUN_TEST(test_cmd_gfd_enhanced_event_notification_pbr_id);
+	RUN_TEST(test_cmd_gfd_enhanced_event_notification_error);
+	RUN_TEST(test_cmd_gfd_to_gae_enhanced_event_notification);
+	RUN_TEST(test_cmd_gfd_to_gae_enhanced_event_notification_bit1);
+	RUN_TEST(test_cmd_gfd_to_gae_enhanced_event_notification_error);
+	RUN_TEST(test_gam_entry_layout);
 
 	TEST_SUITE("Firmware Update Commands");
 	RUN_TEST(test_cmd_get_fw_info);

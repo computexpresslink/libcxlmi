@@ -1,10 +1,10 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **99%** (163 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports **100%** (165 of 165) of the CCI commands listed in the specification.
 
 ---
 
-## Generic Component Commands (~94% supported)
+## Generic Component Commands (100% supported)
 
 | Command Set         | Combined Opcode   | Command Name                               |
 | :------------------ | :---------------- | :----------------------------------------- |
@@ -22,8 +22,8 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                     | ✅ `0104h`        | [Get MCTP Event Interrupt Policy](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#get-mctp-event-interrupt-policy-0104h) |
 |                     | ✅ `0105h`        | [Set MCTP Event Interrupt Policy](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#set-mctp-event-interrupt-policy-0105h) |
 |                     | ✅ `0106h`        | [Event Notification](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#event-notification-0106h) |
-|                     | `0107h`           | GFD Enhanced Event Notification            |
-|                     | `0108h`           | GFD to GAE Enhanced Event Notification   |
+|                     | ✅ `0107h`        | [GFD Enhanced Event Notification](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#gfd-enhanced-event-notification-0107h) |
+|                     | ✅ `0108h`        | [GFD to GAE Enhanced Event Notification](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#gfd-to-gae-enhanced-event-notification-0108h) |
 |                     | ✅ `0109h`        | [Get GAM Buffer](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#get-gam-buffer-0109h) |
 |                     | ✅ `010Ah`        | [Set GAM Buffer](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#set-gam-buffer-010ah) |
 | **Firmware Update** |                   |                                            |

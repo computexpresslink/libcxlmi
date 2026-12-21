@@ -929,6 +929,97 @@ int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
 
+/**
+ * enum cxlmi_gfd_notification_type - GFD Notification Type
+ * @CXLMI_GFD_NOTIFY_TYPE_NO_OP: No-Op, for testing delivery; ignored
+ * @CXLMI_GFD_NOTIFY_TYPE_STANDARD_EVENT: Standard Event Notification: new
+ *	records in the Event logs of the Event field
+ * @CXLMI_GFD_NOTIFY_TYPE_ACCESS_ERROR: GFD Access Error
+ * @CXLMI_GFD_NOTIFY_TYPE_UNRECOGNIZED_REQUEST: GFD Unrecognized Request
+ * @CXLMI_GFD_NOTIFY_TYPE_UNEXPECTED_PACKET: GFD Unexpected Packet
+ * @CXLMI_GFD_NOTIFY_TYPE_INVALID_INPUT: GFD Invalid Input
+ * @CXLMI_GFD_NOTIFY_TYPE_PERSISTENT_FLUSH_FAILURE: GFD Persistent Flush
+ *	Failure
+ * @CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_NON_FATAL: GFD Execution Failure:
+ *	Non-Fatal
+ * @CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_FATAL: GFD Execution Failure: Fatal
+ * @CXLMI_GFD_NOTIFY_TYPE_HEALTH_ALERTS: GFD Health Alerts
+ * @CXLMI_GFD_NOTIFY_TYPE_EXTENT_LIST_CHANGE: GFD Extent List Change: the
+ *	host must read the GFD's Extent List again
+ *
+ * CXL r4.0 Table 8-239; 0Bh to FFh are reserved. The Notification Type
+ * Trigger of each is in Table 8-240.
+ */
+enum cxlmi_gfd_notification_type {
+	CXLMI_GFD_NOTIFY_TYPE_NO_OP			= 0x00,
+	CXLMI_GFD_NOTIFY_TYPE_STANDARD_EVENT		= 0x01,
+	CXLMI_GFD_NOTIFY_TYPE_ACCESS_ERROR		= 0x02,
+	CXLMI_GFD_NOTIFY_TYPE_UNRECOGNIZED_REQUEST	= 0x03,
+	CXLMI_GFD_NOTIFY_TYPE_UNEXPECTED_PACKET		= 0x04,
+	CXLMI_GFD_NOTIFY_TYPE_INVALID_INPUT		= 0x05,
+	CXLMI_GFD_NOTIFY_TYPE_PERSISTENT_FLUSH_FAILURE	= 0x06,
+	CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_NON_FATAL	= 0x07,
+	CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_FATAL	= 0x08,
+	CXLMI_GFD_NOTIFY_TYPE_HEALTH_ALERTS		= 0x09,
+	CXLMI_GFD_NOTIFY_TYPE_EXTENT_LIST_CHANGE	= 0x0a,
+};
+
+/*
+ * The Flags of GFD Enhanced Event Notification (CXL r4.0 Table 8-238 1Ch)
+ * and of GFD to GAE Enhanced Event Notification (Table 8-241 04h, where
+ * Request Associated is hardwired to 1 and bit 4 is reserved), and the
+ * Memory Req Opcode bits of both
+ */
+#define CXLMI_GFD_NOTIFY_REQUEST_ASSOCIATED	(1 << 1)
+#define CXLMI_GFD_NOTIFY_DPA_VALID		(1 << 2)
+#define CXLMI_GFD_NOTIFY_HPA_VALID		(1 << 3)
+#define CXLMI_GFD_NOTIFY_GRPID_VALID		(1 << 4)
+#define CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_VALID	(1 << 5)
+#define CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_MASK	0x0f
+
+/**
+ * cxlmi_cmd_gfd_enhanced_event_notification() - GFD Enhanced Event
+ *	Notification (0107h).
+ * @ep: endpoint, that of the component the notification goes to
+ * @ti: tunnel information, or NULL
+ * @in: the notification. PBR_ID and RPID are sent with bits 11:0, Memory
+ *	Req Opcode with bits 3:0, Flags with bits 5:1 (CXLMI_GFD_NOTIFY_*),
+ *	Event with bits 4:0 and 15 (CXLMI_EVENT_NOTIFY_DEFINED), and byte
+ *	1Bh as 0; the GFD Notification Type, the Notification Type Trigger
+ *	and the GrpID as given.
+ *
+ * A request that a GFD sends to the FM, CXL r4.0 Section 8.2.10.2.9: for
+ * code that plays a GFD, such as a test or an emulator. How it reaches an
+ * FM is not specified, and libcxlmi does not receive it: cxlmi_notify
+ * delivers only Event Notification (0106h).
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_gfd_enhanced_event_notification(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_enhanced_event_notification_req *in);
+
+/**
+ * cxlmi_cmd_gfd_to_gae_enhanced_event_notification() - GFD to GAE Enhanced
+ *	Event Notification (0108h).
+ * @ep: endpoint, that of the component the notification goes to
+ * @ti: tunnel information, or NULL
+ * @in: the notification. PBR_ID and RPID are sent with bits 11:0, Memory
+ *	Req Opcode with bits 3:0, and Flags with bits 2, 3 and 5
+ *	(CXLMI_GFD_NOTIFY_*) and bit 1, Request Associated, set.
+ *
+ * A notification that a GFD sends to a host's GAE, CXL r4.0 Section
+ * 8.2.10.2.10: for code that plays a GFD, such as a test or an emulator.
+ * A GAE receives it as a GAM VDM, not as a CCI command (Sections 3.1.11.6
+ * and 7.7.2.7), and writes its payload to the GAM Buffer: the struct is
+ * also the layout of a GAM Buffer entry, whose fields are little-endian
+ * there. See cxlmi_cmd_get_gam_buffer().
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_gfd_to_gae_enhanced_event_notification(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *in);
 /*
  * The GAM Buffer value of Get and Set GAM Buffer, CXL r4.0 Tables 8-242 and
  * 8-243: Valid; Buffer Overflow (Get) or Clear Overflow (Set); GAM Buffer
