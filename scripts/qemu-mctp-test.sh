@@ -94,9 +94,9 @@ check_requirements() {
     command -v "$QEMU_BIN" &>/dev/null || die "QEMU not found: $QEMU_BIN"
     command -v meson &>/dev/null || die "meson not found"
     [ -f "$KERNEL" ] || die "Kernel not found: $KERNEL"
-    "$QEMU_BIN" -device help 2>&1 | grep -q "cxl-type3" || die "QEMU lacks CXL support"
-    "$QEMU_BIN" -device help 2>&1 | grep -q "cxl-upstream" || die "QEMU lacks CXL switch support"
-    "$QEMU_BIN" -device help 2>&1 | grep -q "i2c_mctp_cxl" || die "QEMU lacks i2c_mctp_cxl device (required for MCTP testing)"
+    grep -q "cxl-type3" < <("$QEMU_BIN" -device help 2>&1) || die "QEMU lacks CXL support"
+    grep -q "cxl-upstream" < <("$QEMU_BIN" -device help 2>&1) || die "QEMU lacks CXL switch support"
+    grep -q "i2c_mctp_cxl" < <("$QEMU_BIN" -device help 2>&1) || die "QEMU lacks i2c_mctp_cxl device (required for MCTP testing)"
 }
 
 build_libcxlmi() {

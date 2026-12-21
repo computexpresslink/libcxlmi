@@ -53,7 +53,7 @@ check_requirements() {
     command -v "$QEMU_BIN" &>/dev/null || die "QEMU not found: $QEMU_BIN"
     command -v meson &>/dev/null || die "meson not found"
     [ -f "$KERNEL" ] || die "Kernel not found: $KERNEL"
-    "$QEMU_BIN" -device help 2>&1 | grep -q "cxl-type3" || die "QEMU lacks CXL support"
+    grep -q "cxl-type3" < <("$QEMU_BIN" -device help 2>&1) || die "QEMU lacks CXL support"
 }
 
 build_libcxlmi() {
