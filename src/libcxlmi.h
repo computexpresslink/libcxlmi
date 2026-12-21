@@ -214,6 +214,84 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 			       unsigned int timeout_ms);
 
 /**
+ * cxlmi_endpoint_set_proxy_buffer - give a GAE endpoint memory to proxy
+ * commands through
+ * @ep: endpoint object, a switch Mailbox CCI operating as a GAE
+ * @va: the buffer, as this process reaches it, or NULL for none
+ * @bus_addr: the buffer, as the GAE reaches it: its bus address, a
+ *	multiple of 4
+ * @len: its size, at least CXLMI_PROXY_BUFFER_MIN bytes, or 0 for none
+ *
+ * A command sent through a %CXLMI_TUNNEL_HOP_GAE_PROXY hop goes to the
+ * G-FAM Device the hop names in a Proxy GFD Management Command (5809h),
+ * CXL r4.0 Section 7.7.14.10: the library writes its request, a CCI
+ * message, at the start of the buffer, and the GAE writes the GFD's
+ * response at CXLMI_PROXY_BUFFER_RSP_OFFSET. The buffer must be memory
+ * the GAE can read and write by DMA at @bus_addr, coherent with this
+ * process's view of it at @va, for as long as it is set: the library can
+ * neither get such memory nor check it. Each message is at most
+ * CXLMI_GAE_PROXY_MAX_MSG bytes, header included (Section 3.1.11.1). A
+ * buffer of CXLMI_PROXY_BUFFER_SIZE bytes has room for the largest
+ * response; a smaller one limits the responses the GFD may return.
+ *
+ * The counts of a list command, such as the Extent Count of 4904h or the
+ * Max Tags of 490Bh, are not brought down to what the room holds: the
+ * caller asks for no more than fits. With CXLMI_PROXY_BUFFER_SIZE, a 4904h
+ * response holds at most 24 extents, (400h - 0Ch - 18h) / 28h. A response
+ * the GFD makes longer than the room fails with -EPROTO, if the GFD does
+ * not refuse the command itself (CXL r4.0 does not say what it does).
+ *
+ * A proxied command is sent as follows, and fails as each step says:
+ *
+ * 1. Its request is checked to fit the buffer, and the response it needs
+ *    at least: if not, -E2BIG, and nothing is sent.
+ * 2. The request is written, the response header cleared, and 5809h sent.
+ *    A return code of 5809h, such as Invalid Input (a proxy thread to the
+ *    GFD is already outstanding) or Resources Exhausted, is returned as
+ *    it is: it is not retried.
+ * 3. Get Proxy Thread Status (580Ah) is sent until the thread is no longer
+ *    in progress, or until the endpoint's timeout, counted from the reply
+ *    to 5809h, has passed (0 waits for ever); the command then fails with
+ *    -ETIMEDOUT. The timeout is checked between polls, and each 580Ah may
+ *    take up to the timeout of its own, as may the 580Bh that follows: a
+ *    proxied command that times out can take two to three times as long.
+ * 4. The response is checked as one received from the GFD directly would
+ *    be: one that does not answer the request (its tag, opcode or
+ *    category), or whose length does not add up or is more than the room
+ *    given, fails with -EPROTO, as does none at all. The GFD's return code
+ *    is returned as for any command. Over the ioctl the tag of every
+ *    request is 0, so the check cannot tell a late response of an earlier
+ *    thread to the same opcode, whose 580Bh failed, from this command's.
+ *
+ * If the thread was started but not seen to complete, because of the
+ * timeout or a failed 580Ah, a Cancel Proxy Thread (580Bh) is sent before
+ * the command fails with that error: the GAE then discards the thread, so
+ * that it neither writes the buffer later nor refuses the next command to
+ * the GFD as a second outstanding thread. The GFD may or may not have run
+ * the command. If 580Bh fails too, which is logged, the GAE may still
+ * write the buffer until the thread completes.
+ *
+ * Commands to one endpoint are not to be sent concurrently, as for any
+ * endpoint; with a proxy buffer, its memory too is used by one at a time.
+ *
+ * Return: 0; or -EINVAL for no @ep, a @va without a @len or a @len without
+ * a @va, a @len that is less than CXLMI_PROXY_BUFFER_MIN, or a @va or
+ * @bus_addr that is not a multiple of 4. The buffer is then left as it was.
+ */
+int cxlmi_endpoint_set_proxy_buffer(struct cxlmi_endpoint *ep, void *va,
+				    uint64_t bus_addr, size_t len);
+
+/*
+ * The proxy buffer of cxlmi_endpoint_set_proxy_buffer(): the request at 0,
+ * the response at CXLMI_PROXY_BUFFER_RSP_OFFSET. At least a response
+ * header (12 bytes) must fit, and CXLMI_PROXY_BUFFER_SIZE fits the largest
+ * response.
+ */
+#define CXLMI_PROXY_BUFFER_RSP_OFFSET	0x400
+#define CXLMI_PROXY_BUFFER_MIN		(CXLMI_PROXY_BUFFER_RSP_OFFSET + 12)
+#define CXLMI_PROXY_BUFFER_SIZE		0x800
+
+/**
  * cxlmi_endpoint_get_mctp_addr - get the MCTP address of an endpoint
  * @ep: endpoint object
  * @net: MCTP network the endpoint was opened on (may be NULL)
@@ -642,8 +720,12 @@ const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
  *	port @id (0-255) of a PBR switch, to the component on its far end
  * @CXLMI_TUNNEL_HOP_PBR_PID: Fabric Crawl Out (5701h), Target Type 1h, to
  *	the component of a PBR fabric with PID @id (0-FFFh)
+ * @CXLMI_TUNNEL_HOP_GAE_PROXY: Proxy GFD Management Command (5809h), from a
+ *	host through the GAE of its switch, to the G-FAM Device with PID @id
+ *	(0-FFFh). It must be the only hop of the path, and the endpoint, the
+ *	GAE, must have a proxy buffer: see cxlmi_endpoint_set_proxy_buffer().
  *
- * CXL r4.0 Table 7-39 and Table 7-115.
+ * CXL r4.0 Table 7-39, Table 7-115 and Table 7-178.
  */
 enum cxlmi_tunnel_hop_type {
 	CXLMI_TUNNEL_HOP_NONE = 0,
@@ -652,6 +734,7 @@ enum cxlmi_tunnel_hop_type {
 	CXLMI_TUNNEL_HOP_LD_POOL = 3,
 	CXLMI_TUNNEL_HOP_PBR_PORT = 4,
 	CXLMI_TUNNEL_HOP_PBR_PID = 5,
+	CXLMI_TUNNEL_HOP_GAE_PROXY = 6,
 };
 
 /**
@@ -677,7 +760,8 @@ struct cxlmi_tunnel_hop {
  * the target of the last hop. Each hop wraps the command in a Tunnel
  * Management Command (5300h) or a Fabric Crawl Out (5701h), CXL r4.0
  * Sections 7.6.7.3.1 and 7.7.13.2, and each reply is unwrapped and
- * checked.
+ * checked. A %CXLMI_TUNNEL_HOP_GAE_PROXY hop is a path of its own, the
+ * only hop: see cxlmi_endpoint_set_proxy_buffer().
  *
  * The path ends at the first hop of type %CXLMI_TUNNEL_HOP_NONE, and the
  * hops after it must be 0. A zeroed struct, like a NULL one, sends the
@@ -2731,7 +2815,8 @@ int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
  * longer reports it in progress, and the GFD's response is then in the
  * response buffer, its return code in its header. Only one thread may be
  * outstanding for a PID. Sizes above CXLMI_GAE_PROXY_MAX_MSG are left to
- * the GAE.
+ * the GAE. To send a GFD command from a host without building the messages,
+ * see %CXLMI_TUNNEL_HOP_GAE_PROXY.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if a thread for
  * the PID is outstanding or the GMV does not enable the PID, or Resources

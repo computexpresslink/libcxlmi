@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
@@ -2383,6 +2384,485 @@ static void test_probe_gfd(void)
 	}
 }
 
+/*
+ * The proxy hop, CXLMI_TUNNEL_HOP_GAE_PROXY: a command to a GFD sent from a
+ * host through its GAE in Proxy GFD Management Command (5809h), CXL r4.0
+ * Section 7.7.14.10, its completion polled with Get Proxy Thread Status
+ * (580Ah), against the fake in GAE mode. The proxy buffer is memory of
+ * this process, its bus address its address plus FAKE_GAE_BUS_OFFSET: the
+ * fake GAE reads and writes it there.
+ */
+static uint8_t proxy_buf[0x1000] __attribute__((aligned(8)));
+
+static int proxy_set(struct cxlmi_endpoint *ep, size_t len)
+{
+	return cxlmi_endpoint_set_proxy_buffer(ep, proxy_buf,
+					       (uintptr_t)proxy_buf +
+					       FAKE_GAE_BUS_OFFSET, len);
+}
+
+static long ms_between(const struct timespec *a, const struct timespec *b)
+{
+	return (b->tv_sec - a->tv_sec) * 1000 +
+		(b->tv_nsec - a->tv_nsec) / 1000000;
+}
+
+/* the buffer's checks, and a path with the hop anywhere but alone */
+static void test_gae_proxy_args(struct env *e)
+{
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	struct cxlmi_tunnel_info paths[] = {
+		CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 1 },
+					 { CXLMI_TUNNEL_HOP_GAE_PROXY, 2 }),
+		CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_GAE_PROXY, 2 },
+					 { CXLMI_TUNNEL_HOP_LD, 1 }),
+		CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x1000 }),
+	};
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	size_t i;
+	int rc;
+
+	check(cxlmi_endpoint_set_proxy_buffer(NULL, proxy_buf,
+					      (uintptr_t)proxy_buf,
+					      sizeof(proxy_buf)) == -EINVAL,
+	      "proxy buffer: no endpoint");
+	check(cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0x1000,
+					      sizeof(proxy_buf)) == -EINVAL,
+	      "proxy buffer: a length without a buffer");
+	check(cxlmi_endpoint_set_proxy_buffer(ep, proxy_buf,
+					      (uintptr_t)proxy_buf, 0) ==
+	      -EINVAL, "proxy buffer: a buffer without a length");
+	check(proxy_set(ep, CXLMI_PROXY_BUFFER_MIN - 1) == -EINVAL,
+	      "proxy buffer: no room for a response header");
+	check(cxlmi_endpoint_set_proxy_buffer(ep, proxy_buf,
+					      (uintptr_t)proxy_buf + 2,
+					      0x800) == -EINVAL,
+	      "proxy buffer: a bus address not a multiple of 4");
+	check(cxlmi_endpoint_set_proxy_buffer(ep, proxy_buf + 1,
+					      (uintptr_t)proxy_buf, 0x800) ==
+	      -EINVAL, "proxy buffer: a buffer not a multiple of 4");
+	check(cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0) == 0,
+	      "proxy buffer: none");
+
+	/* no buffer: nothing sent */
+	fake_reset();
+	fake.gae = 1;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == -EINVAL && !fake.trace[0],
+	      "proxy hop, no buffer: rc=%d, trace %s", rc, fake.trace);
+
+	check(proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE) == 0, "proxy buffer");
+	for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+		fake_reset();
+		fake.gae = 1;
+		rc = cxlmi_cmd_memdev_identify_gfd(ep, &paths[i], &gfd);
+		check(rc == -EINVAL && !fake.trace[0],
+		      "proxy hop path %zu: rc=%d, trace %s", i, rc, fake.trace);
+	}
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+/*
+ * A GFD command through the proxy, over MCTP and over the ioctl: the
+ * request in the buffer, 5809h with its addresses and sizes, 580Ah until
+ * the thread is done, and the GFD's response taken from the buffer
+ */
+static void test_gae_proxy_success(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	struct cxlmi_endpoint *ioctl_ep = e->ep[T_IOCTL];
+	const uint8_t *req = proxy_buf;
+	int rc, hits, i, types_ok = 1;
+
+	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "proxy buffer");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = 2;
+	fake.inner_pl_len = sizeof(gfd);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	for (i = 0; i < fake.send_types; i++)
+		types_ok &= fake.send_type[i] == 0x07;
+	check(rc == 0 && types_ok && fake.send_types == 4 &&
+	      !strcmp(fake.trace,
+		      "send(5809) send(580a) send(580a) send(580a) ") &&
+	      fake.inner_opcode == 0x4900 && fake.inner_depth == 1 &&
+	      !fake.bad_request && !fake.gae_cancels,
+	      "mctp proxy Identify GFD: rc=%d, %d sent, trace %s, inner %04x at %d",
+	      rc, fake.send_types, fake.trace, fake.inner_opcode,
+	      fake.inner_depth);
+	check(fake.gae_pbr_id == 0x45 &&
+	      fake.gae_request_addr ==
+	      (uintptr_t)proxy_buf + FAKE_GAE_BUS_OFFSET &&
+	      fake.gae_request_size == 12 &&
+	      fake.gae_response_addr ==
+	      (uintptr_t)proxy_buf + FAKE_GAE_BUS_OFFSET +
+	      CXLMI_PROXY_BUFFER_RSP_OFFSET &&
+	      fake.gae_max_response_size == 12 + sizeof(gfd) &&
+	      fake.gae_polled == fake.gae_thread,
+	      "mctp proxy 5809h: PID %03x, request %u bytes, room %u, thread %04x polled %04x",
+	      fake.gae_pbr_id, fake.gae_request_size,
+	      fake.gae_max_response_size, fake.gae_thread, fake.gae_polled);
+	/* the request the GAE read: a CCI request for 4900h, no payload */
+	check(req[0] == 0 && req[3] == 0x00 && req[4] == 0x49 &&
+	      !req[5] && !req[6] && !req[7],
+	      "mctp proxy: the request in the buffer");
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+
+	/* over the ioctl: FM-API off, 5809h is not sent */
+	if (proxy_set(ioctl_ep, CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "ioctl proxy buffer");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = sizeof(gfd);
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_memdev_identify_gfd(ioctl_ep, &proxy, &gfd);
+	check(rc == -EOPNOTSUPP && fake.ioctl_hits == hits,
+	      "ioctl proxy, FM-API off: rc=%d, %d ioctls", rc,
+	      fake.ioctl_hits - hits);
+
+	if (cxlmi_endpoint_enable_fmapi(ioctl_ep)) {
+		check(false, "cannot enable FM-API on the ioctl endpoint");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = sizeof(gfd);
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_memdev_identify_gfd(ioctl_ep, &proxy, &gfd);
+	check(rc == 0 && fake.ioctl_hits == hits + 2 &&
+	      fake.gae_starts == 1 && fake.gae_polls == 1 &&
+	      fake.top_opcode == 0x580a && fake.inner_opcode == 0x4900 &&
+	      fake.inner_depth == 1 && !fake.bad_request,
+	      "ioctl proxy Identify GFD: rc=%d, %d ioctls, %d started, %d polls",
+	      rc, fake.ioctl_hits - hits, fake.gae_starts, fake.gae_polls);
+	cxlmi_endpoint_disable_fmapi(ioctl_ep);
+	cxlmi_endpoint_set_proxy_buffer(ioctl_ep, NULL, 0, 0);
+}
+
+/*
+ * Return codes: the GFD's, in the response in the buffer, as for any
+ * command; and 5809h's own, returned as they are, neither retried nor
+ * followed by a poll or a cancel
+ */
+static void test_gae_proxy_errors(struct env *e)
+{
+	static const uint16_t admission[] = { CXLMI_RET_INPUT,
+					      CXLMI_RET_RESOURCEEXHAUSTED };
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	size_t i;
+	int rc;
+
+	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "proxy buffer");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_rc = CXLMI_RET_INPUT;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == CXLMI_RET_INPUT &&
+	      !strcmp(fake.trace, "send(5809) send(580a) ") &&
+	      !fake.gae_cancels,
+	      "proxy, the GFD fails the command: rc=%d, trace %s", rc,
+	      fake.trace);
+
+	for (i = 0; i < sizeof(admission) / sizeof(admission[0]); i++) {
+		fake_reset();
+		fake.gae = 1;
+		fake.gae_rc = admission[i];
+		rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+		check(rc == admission[i] && !strcmp(fake.trace, "send(5809) ") &&
+		      fake.inner_opcode == -1,
+		      "proxy, 5809h fails with %04x: rc=%d, trace %s",
+		      admission[i], rc, fake.trace);
+	}
+
+	/* 580Ah fails: the thread is cancelled, and its error returned */
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = -1;
+	fake.gae_poll_rc = CXLMI_RET_INTERNAL;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == CXLMI_RET_INTERNAL &&
+	      !strcmp(fake.trace, "send(5809) send(580a) send(580b) ") &&
+	      fake.gae_cancelled == fake.gae_thread,
+	      "proxy, 580Ah fails: rc=%d, trace %s, cancelled %04x of %04x",
+	      rc, fake.trace, fake.gae_cancelled, fake.gae_thread);
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+/*
+ * A thread still in progress at the endpoint's timeout: -ETIMEDOUT, in
+ * about that time, and 580Bh, so the GAE neither writes the buffer later
+ * nor refuses the next command to the GFD
+ */
+static void test_gae_proxy_timeout(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	const uint8_t *rsp = proxy_buf + CXLMI_PROXY_BUFFER_RSP_OFFSET;
+	struct timespec t0, t1;
+	size_t len, i;
+	long ms;
+	int rc, zero = 1;
+
+	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE) ||
+	    cxlmi_endpoint_set_timeout(ep, 100)) {
+		check(false, "proxy buffer, timeout");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = -1;
+	fake.inner_pl_len = sizeof(gfd);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	ms = ms_between(&t0, &t1);
+	len = strlen(fake.trace);
+	for (i = 0; i < 12; i++)
+		zero &= !rsp[i];
+	check(rc == -ETIMEDOUT && ms >= 100 && ms < 1000 &&
+	      fake.gae_polls > 1 && len > 11 &&
+	      !strcmp(fake.trace + len - 11, "send(580b) ") &&
+	      !strncmp(fake.trace, "send(5809) send(580a) ", 22) &&
+	      fake.gae_cancels == 1 && fake.gae_cancelled == fake.gae_thread &&
+	      fake.gae_wrote == -1 && zero,
+	      "proxy timeout: rc=%d after %ld ms, %d polls, %d cancels, wrote %ld, trace %.60s",
+	      rc, ms, fake.gae_polls, fake.gae_cancels, fake.gae_wrote,
+	      fake.trace);
+
+	/* the thread is gone: the next command to the GFD runs */
+	fake.gae_busy = 0;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == 0 && fake.gae_starts == 2,
+	      "proxy after a cancelled thread: rc=%d, %d started", rc,
+	      fake.gae_starts);
+
+	/* 580Bh fails too: the timeout is what is returned */
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = -1;
+	fake.gae_cancel_rc = CXLMI_RET_INTERNAL;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == -ETIMEDOUT && fake.gae_cancels == 1,
+	      "proxy timeout, 580Bh fails: rc=%d, %d cancels", rc,
+	      fake.gae_cancels);
+
+	cxlmi_endpoint_set_timeout(ep, timeout);
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+/*
+ * A response in the buffer that does not answer the request, or does not
+ * add up, or none at all: -EPROTO, as a reply received directly; the
+ * thread is done, so nothing is cancelled
+ */
+static void test_gae_proxy_malformed(struct env *e)
+{
+	static const char *const what[] = {
+		"another tag", "another opcode", "a request", "nothing written",
+		"a payload past the room", "a short payload",
+	};
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	size_t i;
+	int rc;
+
+	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "proxy buffer");
+		return;
+	}
+	for (i = 0; i < sizeof(what) / sizeof(what[0]); i++) {
+		/* a stale response left from before must not be taken */
+		memset(proxy_buf + CXLMI_PROXY_BUFFER_RSP_OFFSET, 0, 0x400);
+		proxy_buf[CXLMI_PROXY_BUFFER_RSP_OFFSET] = 1;
+		fake_reset();
+		fake.gae = 1;
+		fake.inner_pl_len = sizeof(gfd);
+		switch (i) {
+		case 0: fake.gae_tag_xor = 0x40; break;
+		case 1: fake.gae_cmd_xor = 0x01; break;
+		case 2: fake.gae_as_request = 1; break;
+		case 3: fake.gae_write_len = 0; break;
+		case 4: fake.gae_pl_skew = 0x400; break;
+		default: fake.inner_pl_len = sizeof(gfd) - 4; break;
+		}
+		rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+		check(rc == -EPROTO && !fake.gae_cancels,
+		      "proxy response, %s: rc=%d, %d cancels", what[i], rc,
+		      fake.gae_cancels);
+	}
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+/*
+ * Each message is at most 400h bytes, header included (CXL r4.0 Section
+ * 3.1.11.1), and the response at most the room the buffer has: a request
+ * of 400h bytes is sent, one of 401h is not (-E2BIG); Maximum Response
+ * Size is the room the command needs, rounded up to DWORDs, within the
+ * buffer and 400h; a command that needs more than that is not sent.
+ * Request Size is the request's own length.
+ */
+static void test_gae_proxy_sizes(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	static uint8_t in[0x400], out[0x1000];
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	uint8_t *small;
+	size_t out_size;
+	int rc;
+
+	if (proxy_set(ep, sizeof(proxy_buf))) {
+		check(false, "proxy buffer");
+		return;
+	}
+
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0;
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 0x400 - 12,
+				       NULL, 0, NULL);
+	check(rc == 0 && fake.gae_request_size == 0x400 && !fake.bad_request,
+	      "proxy, a 400h-byte request: rc=%d, Request Size %x", rc,
+	      fake.gae_request_size);
+
+	fake_reset();
+	fake.gae = 1;
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 0x400 - 11,
+				       NULL, 0, NULL);
+	check(rc == -E2BIG && !fake.trace[0],
+	      "proxy, a 401h-byte request: rc=%d, trace %s", rc, fake.trace);
+
+	/* an odd request is sent as long as it is; its room rounded up */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x13;
+	out_size = 0x13;
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
+				       &out_size);
+	check(rc == 0 && out_size == 0x13 && fake.gae_request_size == 15 &&
+	      fake.gae_max_response_size == 0x20 && !fake.bad_request,
+	      "proxy, odd sizes: rc=%d, %zu bytes back, Request Size %u, Maximum Response Size %x",
+	      rc, out_size, fake.gae_request_size,
+	      fake.gae_max_response_size);
+
+	/*
+	 * the GAE may write the room rounded up, 20h bytes, one more than the
+	 * 1Fh the command has room for: not past it
+	 */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x14;
+	out_size = 0x13;
+	memset(out, 0x5a, 0x14);
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
+				       &out_size);
+	check(rc == -EPROTO && fake.gae_wrote == 0x20 && out[0x13] == 0x5a,
+	      "proxy, a response of the room rounded up: rc=%d, %ld written, %zu bytes back",
+	      rc, fake.gae_wrote, out_size);
+
+	/* room for more than 400h asked: 400h */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x400 - 12;
+	out_size = sizeof(out);
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, NULL, 0, out, 0,
+				       &out_size);
+	check(rc == 0 && out_size == 0x400 - 12 &&
+	      fake.gae_max_response_size == 0x400,
+	      "proxy, the largest response: rc=%d, %zu bytes, Maximum Response Size %x",
+	      rc, out_size, fake.gae_max_response_size);
+
+	/* a command that needs more than 400h */
+	fake_reset();
+	fake.gae = 1;
+	out_size = sizeof(out);
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, NULL, 0, out,
+				       0x400 - 11, &out_size);
+	check(rc == -E2BIG && !fake.trace[0],
+	      "proxy, a response of at least 401h: rc=%d, trace %s", rc,
+	      fake.trace);
+
+	/* a buffer with room for less than Identify GFD's A0h bytes */
+	proxy_set(ep, CXLMI_PROXY_BUFFER_RSP_OFFSET + 12 + sizeof(gfd) - 1);
+	fake_reset();
+	fake.gae = 1;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == -E2BIG && !fake.trace[0],
+	      "proxy, a buffer short of the response: rc=%d, trace %s", rc,
+	      fake.trace);
+
+	/* and with just the room: the room it has, in DWORDs */
+	proxy_set(ep, CXLMI_PROXY_BUFFER_RSP_OFFSET + 12 + sizeof(gfd) + 3);
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = sizeof(gfd);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == 0 && fake.gae_max_response_size == 12 + sizeof(gfd),
+	      "proxy, a buffer of just the room: rc=%d, Maximum Response Size %x",
+	      rc, fake.gae_max_response_size);
+
+	/*
+	 * a response that says it is longer than the room, of a command with
+	 * room for more: not read past the buffer, which is no longer than set
+	 */
+	small = malloc(CXLMI_PROXY_BUFFER_MIN + 0x14);
+	if (!small) {
+		check(false, "malloc");
+		return;
+	}
+	check(cxlmi_endpoint_set_proxy_buffer(ep, small,
+					      (uintptr_t)small +
+					      FAKE_GAE_BUS_OFFSET,
+					      CXLMI_PROXY_BUFFER_MIN + 0x14) == 0,
+	      "proxy, a small heap buffer");
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x10;
+	fake.gae_pl_skew = 0x300;
+	out_size = sizeof(out);
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, NULL, 0, out, 0,
+				       &out_size);
+	check(rc == -EPROTO && fake.gae_max_response_size == 0x20,
+	      "proxy, a response past a small room: rc=%d, Maximum Response Size %x",
+	      rc, fake.gae_max_response_size);
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+	free(small);
+
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+static void test_gae_proxy(struct env *e)
+{
+	test_gae_proxy_args(e);
+	test_gae_proxy_success(e);
+	test_gae_proxy_errors(e);
+	test_gae_proxy_timeout(e);
+	test_gae_proxy_malformed(e);
+	test_gae_proxy_sizes(e);
+}
+
 int main(void)
 {
 	struct env e;
@@ -2398,6 +2878,7 @@ int main(void)
 	test_tunnel_success(&e);
 	test_message_type(&e);
 	test_gfam_message_types(&e);
+	test_gae_proxy(&e);
 	test_transport_errno(&e);
 	test_transport_errno_passthrough(&e);
 	test_ioctl_retval_width(&e);

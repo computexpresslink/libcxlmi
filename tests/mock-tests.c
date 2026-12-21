@@ -3603,7 +3603,8 @@ static int send_through(struct cxlmi_tunnel_info *ti)
 /*
  * A path the library can't send is refused before anything is sent, on a
  * mock endpoint as on the others: an ID larger than its hop type's field,
- * an unknown type, or a hop past the end that is not 0.
+ * an unknown type, a hop past the end that is not 0, or a proxy hop that
+ * is not the only one, or with no proxy buffer.
  */
 static int test_mock_bad_tunnel_path(void)
 {
@@ -3622,7 +3623,18 @@ static int test_mock_bad_tunnel_path(void)
 		{ "PBR port 256", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PORT, 256 }), EINVAL },
 		{ "PID FFFh", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0xfff }), 0 },
 		{ "PID 1000h", CXLMI_TUNNEL_INITIALIZER({ CXLMI_TUNNEL_HOP_PBR_PID, 0x1000 }), EINVAL },
-		{ "type 6", CXLMI_TUNNEL_INITIALIZER({ 6, 0 }), EINVAL },
+		{ "type 7", CXLMI_TUNNEL_INITIALIZER({ 7, 0 }), EINVAL },
+		/* the proxy hop: valid with a proxy buffer, which there is not */
+		{ "proxy PID FFFh, no buffer", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0xfff }), EINVAL },
+		{ "proxy PID 1000h", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x1000 }), EINVAL },
+		{ "proxy, then a hop", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_GAE_PROXY, 1 },
+			{ CXLMI_TUNNEL_HOP_LD, 1 }), EINVAL },
+		{ "a hop, then proxy", CXLMI_TUNNEL_INITIALIZER(
+			{ CXLMI_TUNNEL_HOP_PBR_PID, 1 },
+			{ CXLMI_TUNNEL_HOP_GAE_PROXY, 1 }), EINVAL },
 		{ "hop after the end", CXLMI_TUNNEL_INITIALIZER(
 			{ CXLMI_TUNNEL_HOP_NONE, 0 },
 			{ CXLMI_TUNNEL_HOP_PORT, 1 }), EINVAL },

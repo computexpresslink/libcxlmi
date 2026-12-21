@@ -522,6 +522,11 @@ struct cxlmi_endpoint {
 
 	/* the application's, from cxlmi_endpoint_set_userdata(): never freed */
 	void *userdata;
+
+	/* the proxy buffer, from cxlmi_endpoint_set_proxy_buffer() */
+	void *proxy_va;
+	uint64_t proxy_bus_addr;
+	size_t proxy_len;
 };
 
 #if (LOG_FUNCNAME == 1)

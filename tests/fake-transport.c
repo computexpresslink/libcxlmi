@@ -146,6 +146,12 @@ static int held_peer = -1;
 
 static pid_t stream_pid = -1;
 
+/* GAE mode: the proxy thread outstanding, and its response */
+static int gae_pending, gae_busy_left;
+static uint8_t gae_csn;
+static uint8_t gae_rsp[FAKE_BUF];
+static size_t gae_rsp_len;
+
 void fake_wait(void)
 {
 	if (stream_pid > 0)
@@ -195,6 +201,9 @@ void fake_reset(void)
 	fake.inner_depth = -1;
 	fake.reply_len = -1;
 	fake.inner_pl_len = 18;	/* Identify (0001h) */
+	fake.gae_write_len = -1;
+	fake.gae_wrote = -1;
+	gae_pending = 0;
 }
 
 static void trace(const char *fmt, ...)
@@ -258,6 +267,12 @@ static void put16(uint8_t *p, uint16_t v)
 	p[1] = v >> 8;
 }
 
+static uint64_t get64(const uint8_t *p)
+{
+	return (uint64_t)get16(p) | (uint64_t)get16(p + 2) << 16 |
+		(uint64_t)get16(p + 4) << 32 | (uint64_t)get16(p + 6) << 48;
+}
+
 static uint32_t get_pl_len(const uint8_t *m)
 {
 	return m[5] | m[6] << 8 | (m[7] & 0x1f) << 16;
@@ -274,6 +289,125 @@ static void set_pl_len(uint8_t *m, uint32_t n)
  * Answer the CCI message @req of @req_len bytes into @rsp; return the
  * length of the reply.
  */
+static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
+		      int depth);
+
+/* the number of proxy threads the fake GAE has free */
+static uint16_t gae_available(void)
+{
+	return gae_pending ? 7 : 8;
+}
+
+/* write the outstanding thread's response, as fake.gae_* says */
+static void gae_complete(void)
+{
+	size_t n = gae_rsp_len;
+
+	if (n > fake.gae_max_response_size)
+		n = fake.gae_max_response_size;
+	if (fake.gae_write_len >= 0 && n > (size_t)fake.gae_write_len)
+		n = fake.gae_write_len;
+	memcpy((void *)(uintptr_t)(fake.gae_response_addr -
+				   FAKE_GAE_BUS_OFFSET), gae_rsp, n);
+	fake.gae_wrote = n;
+	gae_pending = 0;
+}
+
+/*
+ * Answer @req, a request of the GAE proxy commands (5809h-580Bh) whose
+ * header respond() has checked, into the payload of @rsp. Returns the
+ * return code, and the payload length in *@n.
+ */
+static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
+			    size_t *n)
+{
+	const uint8_t *p = req + CCI_HDR;
+	uint8_t *pl = rsp + CCI_HDR;
+	uint32_t len = get_pl_len(req);
+
+	*n = 0;
+	switch (req[3]) {
+	case 0x09:	/* Table 7-178 */
+		if (len != 0x16) {
+			fake.bad_request++;
+			return CXLMI_RET_PAYLOADLEN;
+		}
+		fake.gae_starts++;
+		fake.gae_pbr_id = get16(p);
+		fake.gae_request_addr = get64(p + 2);
+		fake.gae_request_size = get16(p + 0x0a);
+		fake.gae_response_addr = get64(p + 0x0c);
+		fake.gae_max_response_size = get16(p + 0x14);
+		if (fake.gae_pbr_id > 0xfff)
+			fake.bad_request++;
+		if (fake.gae_rc)
+			return fake.gae_rc;
+		if (gae_pending)
+			return CXLMI_RET_INPUT;
+		/* not a bus address: a pointer, say, sent as one */
+		if (fake.gae_request_addr < FAKE_GAE_BUS_OFFSET ||
+		    fake.gae_response_addr < FAKE_GAE_BUS_OFFSET) {
+			fake.bad_request++;
+			return CXLMI_RET_INPUT;
+		}
+		gae_rsp_len = respond((const uint8_t *)(uintptr_t)
+				      (fake.gae_request_addr -
+				       FAKE_GAE_BUS_OFFSET),
+				      fake.gae_request_size, gae_rsp,
+				      depth + 1);
+		gae_rsp[0] = fake.gae_as_request ? 0 : gae_rsp[0];
+		gae_rsp[1] ^= fake.gae_tag_xor;
+		gae_rsp[3] ^= fake.gae_cmd_xor;
+		set_pl_len(gae_rsp, get_pl_len(gae_rsp) + fake.gae_pl_skew);
+		gae_pending = 1;
+		gae_busy_left = fake.gae_busy;
+		gae_csn = (gae_csn + 1) & 7;
+		fake.gae_thread = (fake.gae_pbr_id & 0xfff) | gae_csn << 12;
+		/* Table 7-179 */
+		pl[0] = gae_csn;
+		put16(pl + 1, gae_available());
+		*n = 3;
+		return CXLMI_RET_SUCCESS;
+	case 0x0a:	/* Tables 7-180, 7-181 */
+		if (len != 2) {
+			fake.bad_request++;
+			return CXLMI_RET_PAYLOADLEN;
+		}
+		fake.gae_polls++;
+		fake.gae_polled = get16(p);
+		if (fake.gae_poll_rc)
+			return fake.gae_poll_rc;
+		pl[0] = 0;
+		if (gae_pending && fake.gae_polled == fake.gae_thread) {
+			if (gae_busy_left) {
+				pl[0] = 1;
+				if (gae_busy_left > 0)
+					gae_busy_left--;
+			} else {
+				gae_complete();
+			}
+		}
+		pl[1] = 0;
+		put16(pl + 2, gae_available());
+		*n = 4;
+		return CXLMI_RET_SUCCESS;
+	default:	/* 0x0b: Tables 7-182, 7-183 */
+		if (len != 2) {
+			fake.bad_request++;
+			return CXLMI_RET_PAYLOADLEN;
+		}
+		fake.gae_cancels++;
+		fake.gae_cancelled = get16(p);
+		if (fake.gae_cancel_rc)
+			return fake.gae_cancel_rc;
+		if (fake.gae_cancelled == fake.gae_thread)
+			gae_pending = 0;	/* its response discarded */
+		put16(pl, gae_available());
+		*n = 2;
+		return CXLMI_RET_SUCCESS;
+	}
+}
+
 static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		      int depth)
 {
@@ -300,6 +434,12 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	if ((req[0] & 0xf) != 0 || get16(req + 8) || get16(req + 10)) {
 		fake.bad_request++;
 		fake.bad_header_hits++;
+	}
+
+	if (fake.gae && depth == 0 && req[4] == 0x58 && req[3] >= 0x09 &&
+	    req[3] <= 0x0b) {
+		rc = gae_respond(req, rsp, depth, &n);
+		goto out;
 	}
 
 	if (((req[4] == 0x53 && req[3] == 0x00) ||

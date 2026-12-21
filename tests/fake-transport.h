@@ -27,6 +27,13 @@ struct fake_addr {
 #define FAKE_MAX_DEPTH 10
 
 /*
+ * The bus address of this process's memory, to the fake GAE: its address
+ * plus this, so that a test can tell the bus address the library sends
+ * from the pointer it writes through
+ */
+#define FAKE_GAE_BUS_OFFSET 0x1000000000000ULL
+
+/*
  * one Tunnel Management Command (5300h) or Fabric Crawl Out (5701h)
  * request, as received at some depth
  */
@@ -132,6 +139,43 @@ struct fake_cxl {
 	 * not, there is no /dev/cxl (ENOENT).
 	 */
 	const char *cxl_dir;
+
+	/*
+	 * GAE mode: the component answers Proxy GFD Management Command
+	 * (5809h), Get Proxy Thread Status (580Ah) and Cancel Proxy Thread
+	 * (580Bh) as a GAE does, CXL r4.0 Section 7.7.14.10-12, as the
+	 * request the library sends (depth 0). 5809h reads the CCI request at
+	 * its Request Address, FAKE_GAE_BUS_OFFSET above a pointer in this
+	 * process, and answers it as any command, at depth 1 (an address
+	 * below FAKE_GAE_BUS_OFFSET is a bad request, refused with Invalid
+	 * Input); that response is written at the Response
+	 * Address, at most Maximum Response Size bytes of it, when 580Ah first
+	 * reports the thread done, and is dropped by 580Bh. One thread is
+	 * outstanding at a time: a 5809h while it is fails with Invalid Input.
+	 */
+	int gae;
+	int gae_busy;		/* 580Ah reports In Progress this often; < 0 always */
+	uint16_t gae_rc;	/* if set, 5809h fails with this return code */
+	uint16_t gae_poll_rc;	/* if set, 580Ah fails with this */
+	uint16_t gae_cancel_rc;	/* if set, 580Bh fails with this */
+	long gae_write_len;	/* if >= 0, write at most this many bytes */
+	int gae_pl_skew;	/* added to the Payload Length written */
+	uint8_t gae_tag_xor;	/* xor'ed into the Message Tag written */
+	uint8_t gae_cmd_xor;	/* xor'ed into the Command written */
+	int gae_as_request;	/* write it with Message Category Request */
+	/* what the GAE saw */
+	int gae_starts;		/* 5809h */
+	int gae_polls;		/* 580Ah */
+	int gae_cancels;	/* 580Bh */
+	uint16_t gae_pbr_id;
+	uint64_t gae_request_addr;
+	uint16_t gae_request_size;
+	uint64_t gae_response_addr;
+	uint16_t gae_max_response_size;
+	uint16_t gae_thread;	/* the Thread Handle 5809h started */
+	uint16_t gae_polled;	/* that of the last 580Ah */
+	uint16_t gae_cancelled;	/* that of the last 580Bh */
+	long gae_wrote;		/* bytes of the response written, or -1 */
 
 	/* what the fake saw for the last command */
 	uint16_t top_opcode;

@@ -444,6 +444,7 @@ enum cxlmi_tunnel_hop_type {
 	CXLMI_TUNNEL_HOP_LD_POOL = 3,	/* 5300h, Target Type 1h: LD Pool CCI */
 	CXLMI_TUNNEL_HOP_PBR_PORT = 4,	/* 5701h, Target Type 0h: PBR switch port */
 	CXLMI_TUNNEL_HOP_PBR_PID = 5,	/* 5701h, Target Type 1h: PBR-ID */
+	CXLMI_TUNNEL_HOP_GAE_PROXY = 6,	/* 5809h: a GFD, from a host */
 };
 
 struct cxlmi_tunnel_hop {
@@ -460,6 +461,9 @@ DEFINE_CXLMI_TUNNEL_MLD(name, ld)
 DEFINE_CXLMI_TUNNEL_SWITCH(name, port)
 DEFINE_CXLMI_TUNNEL_SWITCH_MLD(name, port, ld)
 DEFINE_CXLMI_TUNNEL_MHD(name)
+
+int cxlmi_endpoint_set_proxy_buffer(struct cxlmi_endpoint *ep, void *va,
+				    uint64_t bus_addr, size_t len);
    ```
 
 ## Send LD CXL.io Configuration Request (5301h)

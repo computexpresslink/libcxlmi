@@ -182,7 +182,10 @@ or a Fabric Crawl Out (5701h), and the command runs at the target of the last
 hop. A hop goes out a switch port (`CXLMI_TUNNEL_HOP_PORT`), to an LD of an
 MLD (`CXLMI_TUNNEL_HOP_LD`), to the LD Pool CCI of a Multi-Headed Device
 (`CXLMI_TUNNEL_HOP_LD_POOL`), or across a PBR fabric, out a PBR switch port
-(`CXLMI_TUNNEL_HOP_PBR_PORT`) or to a PBR-ID (`CXLMI_TUNNEL_HOP_PBR_PID`). A
+(`CXLMI_TUNNEL_HOP_PBR_PORT`) or to a PBR-ID (`CXLMI_TUNNEL_HOP_PBR_PID`).
+From a host, a G-FAM Device is reached through the GAE of its switch, in a
+Proxy GFD Management Command (5809h): a path of the one hop
+`CXLMI_TUNNEL_HOP_GAE_PROXY` (example 7). A
 path is declared with `DEFINE_CXLMI_TUNNEL(name, hops...)`, whose hops may
 be variables, e.g. while crawling a fabric. The common paths have their own
 helpers: `DEFINE_CXLMI_TUNNEL_SWITCH()`, which needs the port
@@ -299,6 +302,45 @@ switch with PBR-ID `pid`:
 
 	   rc = cxlmi_cmd_identify(ep, &ti, &id);
 	   /* ... */
+   }
+   ```
+
+7. Commands to a G-FAM Device from a Host, through its GAE.
+
+A host has no Fabric Crawl Out: it reaches a GFD through the Global Memory
+Access Endpoint (GAE) of its switch, which carries the command to the GFD
+with PBR-ID `pid` (CXL r4.0 Section 3.1.11). The GAE reads the request from,
+and writes the response to, host memory: the endpoint needs a proxy buffer
+the GAE can reach by DMA, at a bus address the library cannot find out by
+itself. The request goes at its start, the response at
+`CXLMI_PROXY_BUFFER_RSP_OFFSET`, each at most `CXLMI_GAE_PROXY_MAX_MSG`
+(1024) bytes with its header; a command whose request, or least response,
+does not fit fails with `-E2BIG`.
+
+The library sends Proxy GFD Management Command (5809h), then Get Proxy
+Thread Status (580Ah) until the command is done, for at most the endpoint's
+timeout, and returns the GFD's response as for any command. It retries
+nothing: a 5809h refused, e.g. with Resources Exhausted when the GAE has no
+proxy thread free, returns that return code. At the timeout it cancels the
+thread (580Bh), so that the GAE writes nothing more to the buffer, and
+fails with `-ETIMEDOUT`; the GFD may or may not have run the command.
+
+   ```C
+   struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+   DEFINE_CXLMI_TUNNEL(ti, { CXLMI_TUNNEL_HOP_GAE_PROXY, pid });
+   void *buf;		/* CXLMI_PROXY_BUFFER_SIZE bytes of DMA-able memory */
+   uint64_t bus_addr;	/* its bus address, as the GAE reaches it */
+
+   /* the GAE is reached over its mailbox, or MCTP: an FM-API command set */
+   rc = cxlmi_endpoint_set_proxy_buffer(ep, buf, bus_addr,
+					CXLMI_PROXY_BUFFER_SIZE);
+   if (rc) {
+	   /* handle error */
+   }
+
+   rc = cxlmi_cmd_memdev_identify_gfd(ep, &ti, &gfd);
+   if (rc) {
+	   /* handle error */
    }
    ```
 

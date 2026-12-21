@@ -1185,7 +1185,13 @@ how it replies: the return code of the tunnelled command or of any hop, a
 wrong tag or Response
 Length, a short reply, a reply held back until the next command, replies to
 other requests that keep coming, the payload of the reply, or a failing ioctl
-or send. A case that runs
+or send. In GAE mode it also answers the proxy commands (5809h-580Bh) as a
+GAE: it reads the request of a `CXLMI_TUNNEL_HOP_GAE_PROXY` command from the
+proxy buffer, at its bus address less `FAKE_GAE_BUS_OFFSET`, answers it, and
+writes the response there when Get Proxy Thread Status first reports the
+thread done; a test sets how long the thread
+stays in progress, the return code of each proxy command, and what is wrong
+with the response written. A case that runs
 over both transports must give the same result on each.
 
 `tests/ioctl-tests.c`, against the same fake, covers which way an ioctl

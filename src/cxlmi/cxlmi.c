@@ -171,6 +171,23 @@ CXLMI_EXPORT int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
+CXLMI_EXPORT int cxlmi_endpoint_set_proxy_buffer(struct cxlmi_endpoint *ep,
+						 void *va, uint64_t bus_addr,
+						 size_t len)
+{
+	if (!ep || !va != !len)
+		return -EINVAL;
+	/* SeqLen counts DWORDs (CXL r4.0 Section 3.1.11.1) */
+	if (va && (len < CXLMI_PROXY_BUFFER_MIN || (uintptr_t)va % 4 ||
+		   bus_addr % 4))
+		return -EINVAL;
+
+	ep->proxy_va = va;
+	ep->proxy_bus_addr = va ? bus_addr : 0;
+	ep->proxy_len = len;
+	return 0;
+}
+
 CXLMI_EXPORT int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 					    unsigned int *net, uint8_t *eid)
 {
@@ -623,7 +640,8 @@ static long tunnel_hop_max_id(uint8_t type)
 	case CXLMI_TUNNEL_HOP_LD_POOL:
 		return 0;	/* no target ID */
 	case CXLMI_TUNNEL_HOP_PBR_PID:
-		return 0xfff;	/* PBR-ID, Bits[11:0] */
+	case CXLMI_TUNNEL_HOP_GAE_PROXY:
+		return 0xfff;	/* PBR-ID, Bits[11:0]; Table 7-178 */
 	default:
 		return -1;
 	}
@@ -646,11 +664,16 @@ static int tunnel_num_hops(const struct cxlmi_tunnel_info *ti)
 
 		if (max < 0 || h->id > max)
 			goto inval;
+		/* the proxy hop is a path of its own */
+		if (h->type == CXLMI_TUNNEL_HOP_GAE_PROXY && n)
+			goto inval;
 		n++;
 	}
 	for (i = n; i < CXLMI_TUNNEL_MAX_HOPS; i++)
 		if (ti->hops[i].type || ti->hops[i].id)
 			goto inval;
+	if (n > 1 && ti->hops[0].type == CXLMI_TUNNEL_HOP_GAE_PROXY)
+		goto inval;
 	return n;
 inval:
 	return -EINVAL;
@@ -1270,6 +1293,171 @@ static bool cxlmi_cmd_is_fmapi(int cmdset)
 	}
 }
 
+/* the room for the response in the proxy buffer, in DWORDs, at most 400h */
+static size_t proxy_rsp_room(const struct cxlmi_endpoint *ep)
+{
+	size_t room = ep->proxy_len - CXLMI_PROXY_BUFFER_RSP_OFFSET;
+
+	if (room > CXLMI_GAE_PROXY_MAX_MSG)
+		room = CXLMI_GAE_PROXY_MAX_MSG;
+	return room & ~(size_t)3;
+}
+
+/*
+ * The poll interval of Get Proxy Thread Status, in ms: short, as the GFD's
+ * command may take little more than its round trip, but not so short as to
+ * flood the GAE
+ */
+#define PROXY_POLL_MS	10
+
+/* Sleep PROXY_POLL_MS, or until @deadline if that is sooner */
+static void proxy_poll_wait(const struct timespec *deadline)
+{
+	struct timespec now, left, delay = {
+		.tv_nsec = PROXY_POLL_MS * 1000000L,
+	};
+
+	if (deadline && !clock_gettime(CLOCK_MONOTONIC, &now)) {
+		if (timespec_cmp(&now, deadline, >=))
+			return;
+		timespec_sub(deadline, &now, &left);
+		if (timespec_cmp(&left, &delay, <))
+			delay = left;
+	}
+	nanosleep(&delay, NULL);
+}
+
+/*
+ * Send @req_msg to the G-FAM Device with PID @pid through the endpoint, a
+ * GAE, in a Proxy GFD Management Command (5809h), and wait for it with Get
+ * Proxy Thread Status (580Ah), CXL r4.0 Section 7.7.14.10-11: see
+ * cxlmi_endpoint_set_proxy_buffer(). The GFD's response is checked and
+ * copied to @rsp_msg as a reply received directly is.
+ *
+ * Nothing is retried. If the thread was started but not seen to complete,
+ * it is cancelled (580Bh): without that, the GAE could write a late
+ * response into the buffer, which the next command, or the caller, uses
+ * by then, and would refuse the next command to the GFD (Invalid Input:
+ * "Only one proxy request may be outstanding per target PID").
+ */
+static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
+			  struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
+			  struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
+			  size_t rsp_msg_sz_min)
+{
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req start = { 0 };
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp started;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req status_req;
+	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp status;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req cancel_req;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp cancelled;
+	struct timespec deadline, now;
+	bool has_deadline = false;
+	uint8_t *buf = ep->proxy_va;
+	struct cxlmi_cci_msg *rsp;
+	size_t max, len;
+	int rc;
+
+	if (!buf) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Proxy to PID %03x: the endpoint has no proxy buffer\n",
+			  pid);
+		return -EINVAL;
+	}
+	if (req_msg_sz > CXLMI_GAE_PROXY_MAX_MSG) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Proxy to PID %03x: a %zu byte request, more than %u\n",
+			  pid, req_msg_sz, CXLMI_GAE_PROXY_MAX_MSG);
+		return -E2BIG;
+	}
+	/* the room the command asks for, in DWORDs, within the buffer's */
+	max = (rsp_msg_sz + 3) & ~(size_t)3;
+	if (max > proxy_rsp_room(ep))
+		max = proxy_rsp_room(ep);
+	if (rsp_msg_sz_min > max) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Proxy to PID %03x: a response of at least %zu bytes, room for %zu\n",
+			  pid, rsp_msg_sz_min, max);
+		return -E2BIG;
+	}
+
+	cxlmi_msg(ep->ctx, LOG_DEBUG, "proxy of opcode %02x%02x to PID %03x\n",
+		  req_msg->command_set, req_msg->command, pid);
+
+	/* the response cleared: one the GAE does not write is not taken */
+	rsp = (struct cxlmi_cci_msg *)(buf + CXLMI_PROXY_BUFFER_RSP_OFFSET);
+	memcpy(buf, req_msg, req_msg_sz);
+	memset(rsp, 0, max);
+	/* written before the GAE is told to read it */
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+
+	start.pbr_id = pid;
+	start.request_addr = ep->proxy_bus_addr;
+	start.request_size = req_msg_sz;
+	start.response_addr = ep->proxy_bus_addr +
+		CXLMI_PROXY_BUFFER_RSP_OFFSET;
+	start.max_response_size = max;
+	rc = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(ep, NULL, &start, &started);
+	if (rc)
+		return rc;
+
+	status_req.thread = CXLMI_GAE_PROXY_THREAD(pid, started.csn);
+	if (ep->timeout_ms && !clock_gettime(CLOCK_MONOTONIC, &deadline)) {
+		deadline.tv_sec += ep->timeout_ms / 1000;
+		deadline.tv_nsec += (long)(ep->timeout_ms % 1000) * 1000000;
+		if (deadline.tv_nsec >= nsec_per_sec) {
+			deadline.tv_nsec -= nsec_per_sec;
+			deadline.tv_sec += 1;
+		}
+		has_deadline = true;
+	}
+	while (1) {
+		rc = cxlmi_cmd_fmapi_get_proxy_thread_status(ep, NULL,
+							     &status_req,
+							     &status);
+		if (rc)
+			goto cancel;
+		if (!(status.in_progress & CXLMI_GAE_PROXY_IN_PROGRESS))
+			break;
+		if (has_deadline && !clock_gettime(CLOCK_MONOTONIC, &now) &&
+		    timespec_cmp(&now, &deadline, >=)) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Proxy thread %04x still in progress after %d ms\n",
+				  status_req.thread, ep->timeout_ms);
+			rc = -ETIMEDOUT;
+			goto cancel;
+		}
+		proxy_poll_wait(has_deadline ? &deadline : NULL);
+	}
+	/* read after the GAE is seen to be done with it */
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+
+	len = sizeof(*rsp) + cci_msg_pl_length(rsp);
+	if (len > max) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Proxied response of %zu bytes, more than the %zu of room\n",
+			  len, max);
+		return -EPROTO;
+	}
+	/* as a reply received into @rsp_msg_sz bytes */
+	if (len > rsp_msg_sz)
+		len = rsp_msg_sz;
+	memcpy(rsp_msg, rsp, len);
+	memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
+	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
+				     rsp_msg_sz_min == rsp_msg_sz,
+				     rsp_msg_sz_min);
+
+cancel:
+	cancel_req.thread = status_req.thread;
+	if (cxlmi_cmd_fmapi_cancel_proxy_thread(ep, NULL, &cancel_req,
+						&cancelled))
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Cancel Proxy Thread %04x failed: the GAE may still write the proxy buffer\n",
+			  status_req.thread);
+	return rc;
+}
+
 int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		 struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 		 struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
@@ -1293,6 +1481,11 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (hops && ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
 	    !cxlmi_endpoint_has_fmapi(ep))
 		return -EOPNOTSUPP;
+
+	/* commands of its own to the GAE, each of which goes through here */
+	if (hops == 1 && ti->hops[0].type == CXLMI_TUNNEL_HOP_GAE_PROXY)
+		return send_gae_proxy(ep, ti->hops[0].id, req_msg, req_msg_sz,
+				      rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_insert_delay(ep);
