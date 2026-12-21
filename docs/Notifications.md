@@ -258,8 +258,8 @@ On an MCTP endpoint, the listener needs:
 
 - Linux 6.17 or later, which has `connect()` on `AF_MCTP` sockets. Before
   it, `cxlmi_notify_enable()` fails with `EOPNOTSUPP`, having sent nothing.
-  The same errno is given for an ioctl endpoint; `cxlmi_endpoint_get_mctp_addr()`
-  tells the two apart, as it fails for an ioctl endpoint.
+  The same errno is given for an ioctl endpoint; `cxlmi_endpoint_get_transport()`
+  tells the two apart.
 - `CAP_NET_BIND_SERVICE`, else `EACCES`. Sending the acknowledgment, as
   every command, needs `CAP_NET_RAW`.
 - No other listener to the same endpoint on the same network and MCTP

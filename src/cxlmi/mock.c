@@ -17,9 +17,6 @@
 
 #include "private.h"
 
-/* Magic value to identify mock transport */
-#define CXLMI_MOCK_TRANSPORT_MAGIC 0x4D4F434B /* "MOCK" */
-
 struct cxlmi_mock_response {
 	struct list_node entry;
 	uint8_t command_set;
@@ -30,7 +27,6 @@ struct cxlmi_mock_response {
 };
 
 struct cxlmi_transport_mock {
-	uint32_t magic;
 	struct list_head responses;
 	/* Stats for testing */
 	unsigned int commands_sent;
@@ -58,15 +54,9 @@ struct cxlmi_transport_mock {
 	size_t ack_len;
 };
 
-bool cxlmi_is_mock_endpoint(struct cxlmi_endpoint *ep)
+bool cxlmi_is_mock_endpoint(const struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_transport_mock *mock;
-
-	if (!ep || !ep->transport_data)
-		return false;
-
-	mock = ep->transport_data;
-	return mock->magic == CXLMI_MOCK_TRANSPORT_MAGIC;
+	return ep && ep->transport == CXLMI_TRANSPORT_MOCK;
 }
 
 CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mock(struct cxlmi_ctx *ctx)
@@ -89,11 +79,11 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mock(struct cxlmi_ctx *ctx)
 		return NULL;
 	}
 
-	mock->magic = CXLMI_MOCK_TRANSPORT_MAGIC;
 	list_head_init(&mock->responses);
 
 	list_node_init(&ep->entry);
 	ep->ctx = ctx;
+	ep->transport = CXLMI_TRANSPORT_MOCK;
 	ep->transport_data = mock;
 	ep->timeout_ms = 5000;
 	ep->has_fmapi = true; /* Mock supports everything */
@@ -230,10 +220,10 @@ CXLMI_EXPORT int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
-int mock_get_mctp_addr(struct cxlmi_endpoint *ep, unsigned int *net,
+int mock_get_mctp_addr(const struct cxlmi_endpoint *ep, unsigned int *net,
 		       uint8_t *eid)
 {
-	struct cxlmi_transport_mock *mock = ep->transport_data;
+	const struct cxlmi_transport_mock *mock = ep->transport_data;
 
 	if (!mock->has_mctp_addr) {
 		errno = EINVAL;

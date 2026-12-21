@@ -3025,6 +3025,67 @@ static int test_mock_mctp_addr(void)
 	return 0;
 }
 
+/* A mock endpoint is reached over the mock transport, and has no device */
+static int test_mock_endpoint_getters(void)
+{
+	char *desc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_endpoint_get_transport(test_ep), CXLMI_TRANSPORT_MOCK,
+		  "transport");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_endpoint_get_devname(test_ep) == NULL,
+		    "a mock endpoint has a device name");
+	ASSERT_EQ(errno, EINVAL, "devname errno");
+
+	/*
+	 * the MCTP address in its description, once it has one; errno is
+	 * left as it was, for a log of the error it describes the endpoint in
+	 */
+	errno = EIO;
+	desc = cxlmi_endpoint_desc(test_ep);
+	ASSERT_TRUE(desc && !strcmp(desc, "mock endpoint"), "description");
+	ASSERT_EQ(errno, EIO, "description changed errno");
+	free(desc);
+	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 3, 0x42), 0, "set failed");
+	desc = cxlmi_endpoint_desc(test_ep);
+	ASSERT_TRUE(desc && !strcmp(desc, "mock: net 3 eid 66"),
+		    "description with an MCTP address");
+	free(desc);
+	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 4294967295u, 255), 0,
+		  "set failed");
+	desc = cxlmi_endpoint_desc(test_ep);
+	ASSERT_TRUE(desc && !strcmp(desc, "mock: net 4294967295 eid 255"),
+		    "description with the largest MCTP address");
+	free(desc);
+	teardown();
+	return 0;
+}
+
+/* No endpoint: -1, or NULL, with errno EINVAL */
+static int test_endpoint_getters_no_endpoint(void)
+{
+	errno = 0;
+	ASSERT_EQ(cxlmi_endpoint_get_transport(NULL), -1, "transport");
+	ASSERT_EQ(errno, EINVAL, "transport errno");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_endpoint_get_devname(NULL) == NULL, "devname");
+	ASSERT_EQ(errno, EINVAL, "devname errno");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_endpoint_desc(NULL) == NULL, "description");
+	ASSERT_EQ(errno, EINVAL, "description errno");
+	return 0;
+}
+
+/* The transport numbers are ABI */
+static int test_transport_values(void)
+{
+	ASSERT_EQ(CXLMI_TRANSPORT_IOCTL, 0, "ioctl");
+	ASSERT_EQ(CXLMI_TRANSPORT_MCTP, 1, "mctp");
+	ASSERT_EQ(CXLMI_TRANSPORT_MOCK, 2, "mock");
+	return 0;
+}
+
 /* A mock endpoint is not held to the MCTP transport's timeout limit */
 static int test_mock_timeout(void)
 {
@@ -17583,6 +17644,9 @@ int main(void)
 	RUN_TEST(test_mock_fmapi_toggle_return);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_mctp_addr);
+	RUN_TEST(test_mock_endpoint_getters);
+	RUN_TEST(test_endpoint_getters_no_endpoint);
+	RUN_TEST(test_transport_values);
 	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
 

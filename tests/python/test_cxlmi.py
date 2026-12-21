@@ -608,6 +608,57 @@ class TestFmapiToggle(unittest.TestCase):
         self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(None), -1)
 
 
+class TestEndpointGetters(unittest.TestCase):
+    """How an endpoint is reached, and its description"""
+
+    def setUp(self):
+        self.lib = cxlmi._libraries['libcxlmi.so']
+        self.lib.cxlmi_open_mock.restype = ctypes.POINTER(cxlmi.struct_cxlmi_endpoint)
+        self.lib.cxlmi_open_mock.argtypes = [ctypes.POINTER(cxlmi.struct_cxlmi_ctx)]
+        self.lib.cxlmi_mock_set_mctp_addr.argtypes = [
+            ctypes.POINTER(cxlmi.struct_cxlmi_endpoint), ctypes.c_uint,
+            ctypes.c_uint8]
+        self.libc = ctypes.CDLL(None)
+        self.libc.free.argtypes = [ctypes.c_void_p]
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = self.lib.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def desc(self, ep):
+        ptr = cxlmi.cxlmi_endpoint_desc(ep)
+        if not ptr:
+            return None
+        s = ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
+        self.libc.free(ctypes.cast(ptr, ctypes.c_void_p))
+        return s
+
+    def test_transport_values(self):
+        """The transport numbers are ABI"""
+        self.assertEqual(cxlmi.CXLMI_TRANSPORT_IOCTL, 0)
+        self.assertEqual(cxlmi.CXLMI_TRANSPORT_MCTP, 1)
+        self.assertEqual(cxlmi.CXLMI_TRANSPORT_MOCK, 2)
+
+    def test_mock(self):
+        """A mock endpoint: no device, described by its MCTP address"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(self.ep),
+                         cxlmi.CXLMI_TRANSPORT_MOCK)
+        self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(self.ep))
+        self.assertEqual(self.desc(self.ep), "mock endpoint")
+        self.assertEqual(self.lib.cxlmi_mock_set_mctp_addr(self.ep, 3, 0x42), 0)
+        self.assertEqual(self.desc(self.ep), "mock: net 3 eid 66")
+
+    def test_no_endpoint(self):
+        """-1, or NULL, for no endpoint"""
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(None), -1)
+        self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(None))
+        self.assertIsNone(self.desc(None))
+
+
 def run_tests():
     """Run all tests"""
     loader = unittest.TestLoader()
@@ -618,6 +669,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestTunneling))
     suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))
     suite.addTests(loader.loadTestsFromTestCase(TestEndpointIteration))
+    suite.addTests(loader.loadTestsFromTestCase(TestEndpointGetters))
     suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))
     suite.addTests(loader.loadTestsFromTestCase(TestGenericComponentCommands))
     suite.addTests(loader.loadTestsFromTestCase(TestMemdevCommands))

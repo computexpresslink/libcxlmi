@@ -52,6 +52,28 @@ respective housekeeping is done with the `cxlmi_close()` counterpart.
 Given a context, all tracked endpoints in the system can be reached with
 the (and related) `cxlmi_for_each_endpoint()` iterator.
 
+An endpoint tells how it is reached with `cxlmi_endpoint_get_transport()`:
+`CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`.
+`cxlmi_endpoint_get_devname()` gives the `/dev/cxl/` name of an ioctl
+endpoint, such as `mem0`, and `cxlmi_endpoint_get_mctp_addr()` the network
+and EID of an MCTP one. `cxlmi_endpoint_desc()` describes any endpoint, for
+logs and people, as `ioctl: mem0` or `mctp: net 1 eid 9`; the caller frees
+the string:
+
+   ```C
+   static void list_endpoints(struct cxlmi_ctx *ctx)
+   {
+	   struct cxlmi_endpoint *ep;
+
+	   cxlmi_for_each_endpoint(ctx, ep) {
+		   char *desc = cxlmi_endpoint_desc(ep);
+
+		   printf("%s\n", desc ? desc : "(no memory)");
+		   free(desc);
+	   }
+   }
+   ```
+
 While a library context can track different representations of CCIs for
 the same underlying CXL component, duplicates of each type is forbidden.
 This matches the component requirement of 1:1 MCTP and a primary Mailbox

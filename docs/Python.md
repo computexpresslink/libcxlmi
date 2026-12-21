@@ -345,6 +345,9 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_get_timeout(ep)` - Get timeout in milliseconds
 - `cxlmi.cxlmi_endpoint_set_timeout(ep, timeout_ms)` - Set timeout
 - `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
+- `cxlmi.cxlmi_endpoint_get_transport(ep)` - How the endpoint is reached: `cxlmi.CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`; -1 for no endpoint
+- `cxlmi.cxlmi_endpoint_get_devname(ep)` - A `POINTER(c_char)` to the `/dev/cxl/` name of an ioctl endpoint, such as "mem0"; NULL for any other (see [Memory Management](#memory-management))
+- `cxlmi.cxlmi_endpoint_desc(ep)` - A `POINTER(c_char)` to a description, such as "mctp: net 1 eid 9", that the caller must `free()` (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_has_fmapi(ep)` - Check FM-API support
 - `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set; 0 on success, -1 on failure
 - `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set; 0 on success, -1 on failure
@@ -642,6 +645,22 @@ msg = cxlmi.string_cast(ptr)
 - If a C function allocates memory that the caller must free (rare and always documented in the C API), the bindings
   will generally expose a matching free function. Only call the free function if the C API specifies the caller owns
   the memory.
+
+  `cxlmi_endpoint_desc()` returns a string the caller must `free()`, with no free function of libcxlmi's. Do not give
+  it a `ctypes.c_char_p` restype: ctypes then converts the result to `bytes` and the pointer, needed to free it, is
+  lost. Keep the `POINTER(c_char)` and free it with libc's `free()`:
+
+```python
+libc = ctypes.CDLL(None)
+libc.free.argtypes = [ctypes.c_void_p]
+
+ptr = cxlmi.cxlmi_endpoint_desc(ep)
+if ptr:
+    desc = ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
+    libc.free(ctypes.cast(ptr, ctypes.c_void_p))
+```
+
+  `cxlmi_endpoint_get_devname()` returns a string libcxlmi owns, valid until the endpoint is closed: do not free it.
 
 Summary: Python code allocates and passes ctypes structures and buffers; release C-owned opaque pointers with the
 library-provided free functions; keep manually-created buffers alive while using `.from_buffer()` views; and use the

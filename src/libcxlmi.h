@@ -180,6 +180,66 @@ int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 				 unsigned int *net, uint8_t *eid);
 
 /**
+ * enum cxlmi_transport - How an endpoint is reached
+ * @CXLMI_TRANSPORT_IOCTL: The primary mailbox of a Linux CXL memory device,
+ *	through the kernel's ioctl: opened with cxlmi_open() or cxlmi_scan().
+ * @CXLMI_TRANSPORT_MCTP: CXL over MCTP, on AF_MCTP sockets: opened with
+ *	cxlmi_open_mctp() or cxlmi_scan_mctp().
+ * @CXLMI_TRANSPORT_MOCK: A mock endpoint, opened with cxlmi_open_mock()
+ *	of <cxlmi/mock.h>.
+ */
+enum cxlmi_transport {
+	CXLMI_TRANSPORT_IOCTL = 0,
+	CXLMI_TRANSPORT_MCTP = 1,
+	CXLMI_TRANSPORT_MOCK = 2,
+};
+
+/**
+ * cxlmi_endpoint_get_transport - get how an endpoint is reached
+ * @ep: endpoint object
+ *
+ * A mock endpoint is %CXLMI_TRANSPORT_MOCK, also once
+ * cxlmi_mock_set_mctp_addr() has given it an MCTP address.
+ *
+ * Return: the &enum cxlmi_transport of @ep, or -1 with errno set to EINVAL
+ * for no @ep.
+ */
+int cxlmi_endpoint_get_transport(const struct cxlmi_endpoint *ep);
+
+/**
+ * cxlmi_endpoint_get_devname - get the device an ioctl endpoint was opened on
+ * @ep: endpoint object
+ *
+ * The name under /dev/cxl/ that cxlmi_open() was given, or that
+ * cxlmi_scan() found, such as "mem0". It is valid until @ep is closed.
+ *
+ * Return: the device name, or NULL with errno set to EINVAL for no @ep or
+ * an endpoint that is not %CXLMI_TRANSPORT_IOCTL.
+ */
+const char *cxlmi_endpoint_get_devname(const struct cxlmi_endpoint *ep);
+
+/**
+ * cxlmi_endpoint_desc - describe an endpoint, for people
+ * @ep: endpoint object
+ *
+ * The transport, then where the endpoint is on it:
+ *
+ * - "ioctl: <devname>", e.g. "ioctl: mem0"
+ * - "mctp: net <net> eid <eid>", e.g. "mctp: net 1 eid 9", in decimal, as
+ *   cxlmi_endpoint_get_mctp_addr() reports them
+ * - "mock: net <net> eid <eid>" for a mock endpoint that
+ *   cxlmi_mock_set_mctp_addr() gave an address, else "mock endpoint"
+ *
+ * The string is allocated during the call: the caller free()s it. errno is
+ * left as it was unless it fails, so that it can name the endpoint in a
+ * log of an error.
+ *
+ * Return: the description, or NULL with errno set: EINVAL for no @ep, or
+ * ENOMEM.
+ */
+char *cxlmi_endpoint_desc(const struct cxlmi_endpoint *ep);
+
+/**
  * cxlmi_endpoint_has_fmapi - determine whether or not the underlying
  * the library can send FM-API commands.
  * @ep: endpoint object
@@ -723,8 +783,7 @@ struct cxlmi_notify_config {
  * see struct cxlmi_notify_config), E2BIG (@cfg->size larger, with bytes
  * not 0), EBUSY (from the handler of @ep), EOPNOTSUPP (an ioctl
  * endpoint; or Linux before 6.17, whose AF_MCTP has no connect(): tell
- * them apart with cxlmi_endpoint_get_mctp_addr(), which fails for an ioctl
- * endpoint and succeeds for an MCTP one), EACCES (no
+ * them apart with cxlmi_endpoint_get_transport()), EACCES (no
  * CAP_NET_BIND_SERVICE), EADDRINUSE (another socket, in this or another
  * process, already listens to this endpoint on that type), EAFNOSUPPORT (no
  * AF_MCTP), ENOMEM/EMFILE, or that of the 0105h (e.g. ETIMEDOUT).

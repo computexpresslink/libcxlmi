@@ -17,6 +17,7 @@
 #include <time.h>
 
 #include <libcxlmi.h>
+#include <cxlmi/mock.h>
 
 #include "fake-transport.h"
 #include "test-common.h"
@@ -1300,6 +1301,74 @@ static void test_fmapi_toggle(struct env *e)
 	fclose(log);
 }
 
+/*
+ * Each endpoint tells how it is reached, the device of an ioctl one, and
+ * a description of where it is
+ */
+static void test_endpoint_getters(struct env *e)
+{
+	struct cxlmi_endpoint *ep;
+	const char *name;
+	char *desc;
+	int err, rc;
+
+	ep = e->ep[T_IOCTL];
+	rc = cxlmi_endpoint_get_transport(ep);
+	check(rc == CXLMI_TRANSPORT_IOCTL, "ioctl, transport %d", rc);
+	name = cxlmi_endpoint_get_devname(ep);
+	check(name && !strcmp(name, "fake0"), "ioctl, devname %s",
+	      name ? name : "(null)");
+	desc = cxlmi_endpoint_desc(ep);
+	check(desc && !strcmp(desc, "ioctl: fake0"), "ioctl, desc %s",
+	      desc ? desc : "(null)");
+	free(desc);
+
+	ep = e->ep[T_MCTP];
+	rc = cxlmi_endpoint_get_transport(ep);
+	check(rc == CXLMI_TRANSPORT_MCTP, "mctp, transport %d", rc);
+	errno = SENTINEL;
+	name = cxlmi_endpoint_get_devname(ep);
+	err = errno;
+	check(!name && err == EINVAL, "mctp, devname %s errno=%d",
+	      name ? name : "(null)", err);
+	desc = cxlmi_endpoint_desc(ep);
+	check(desc && !strcmp(desc, "mctp: net 1 eid 8"), "mctp, desc %s",
+	      desc ? desc : "(null)");
+	free(desc);
+}
+
+/*
+ * A mock endpoint and an MCTP one are told apart however the data of one
+ * reads as the other's: here an MCTP network that is the bytes "MOCK".
+ */
+static void test_mctp_beside_mock(void)
+{
+	struct cxlmi_ctx *ctx = cxlmi_new_ctx(stderr, LOG_ERR);
+	struct cxlmi_endpoint *mock, *ep;
+	int rc;
+
+	if (!ctx) {
+		check(false, "cannot create a context");
+		return;
+	}
+	cxlmi_set_probe_enabled(ctx, false);
+	mock = cxlmi_open_mock(ctx);
+	check(mock != NULL, "cannot open a mock endpoint");
+	ep = cxlmi_open_mctp(ctx, 0x4D4F434B, 0);
+	check(ep != NULL, "mctp beside a mock: not opened, errno=%d", errno);
+	if (ep) {
+		rc = cxlmi_endpoint_get_transport(ep);
+		check(rc == CXLMI_TRANSPORT_MCTP,
+		      "mctp beside a mock: transport %d", rc);
+	}
+	if (mock) {
+		rc = cxlmi_endpoint_get_transport(mock);
+		check(rc == CXLMI_TRANSPORT_MOCK,
+		      "mock beside mctp: transport %d", rc);
+	}
+	cxlmi_free_ctx(ctx);
+}
+
 int main(void)
 {
 	struct env e;
@@ -1339,8 +1408,11 @@ int main(void)
 	test_fmapi_toggle(&e);
 	test_logging(&e);
 	test_cxl_test_options(&e);
+	test_endpoint_getters(&e);
 
 	env_close(&e);
+
+	test_mctp_beside_mock();
 
 	env_open(&e, full_log(), 9);
 	test_transport_errno(&e);
