@@ -1089,7 +1089,7 @@ filesystem shared read-only over 9p, and `scripts/qemu-socket-guest.sh`
 runs the tests as init. No CXL device or `mctpd` is needed. The kernel
 needs, built in, `CONFIG_MCTP`, `CONFIG_TUN`, `CONFIG_NET_NS`, 9p over
 virtio, `CONFIG_DEVTMPFS`, `CONFIG_TMPFS` and `CONFIG_MAGIC_SYSRQ`; see
-`--help`. A test that is skipped in the guest fails the run.
+`--help`.
 
 ```
 $ ./scripts/qemu-socket-tests.sh --kernel bzImage
@@ -1112,6 +1112,41 @@ CXLMI-RESULT: mctp-loopback-tests PASS
 CXLMI-RESULT: PASS
 [*] PASSED
 ```
+
+A test that is skipped in the guest fails the run, unless the skip is
+expected: `--expect-skip <test>:<reason>` lets `<test>` skip for a reason
+that contains `<reason>`, and fails the run if it passes instead, as a
+kernel that lacks what the test needs is expected to. Before Linux 6.17:
+
+```bash
+./scripts/qemu-socket-tests.sh --kernel bzImage \
+    --expect-skip "mctp-notify-tests:older than Linux 6.17"
+```
+
+`--sanitize` builds libcxlmi with AddressSanitizer and
+UndefinedBehaviorSanitizer, with clang unless `CC` says otherwise, and
+`--accel kvm` fails at once if `/dev/kvm` cannot be used; without
+`--accel`, the script falls back to TCG.
+
+`scripts/build-test-kernel.sh` builds such a kernel, Linux 7.3 or 6.16,
+pinned by tag and commit: `x86_64_defconfig`, the kernel's own
+`kvm_guest.config`, and `scripts/kernel-vm.config`, the options above, all
+built in. It fails if one of those is not in the resulting configuration.
+It takes the sources from a git tree of yours, which it only reads, or
+else fetches the tag, and checks that it is the commit pinned; and it does
+nothing if the output directory has the bzImage of that release, fragment
+and script already:
+
+```bash
+./scripts/build-test-kernel.sh --version 7.3 --source ~/linux --out k73
+./scripts/qemu-socket-tests.sh --kernel k73/bzImage --accel kvm --sanitize
+```
+
+CI runs both, in the "Socket tests in a VM" jobs of the Test workflow: on
+Linux 7.3, where both tests must pass, and on Linux 6.16, where
+`mctp-notify-tests` must skip because the kernel is older than 6.17 and
+`mctp-loopback-tests` must pass, under KVM and with the sanitizers. The
+kernels are cached, keyed on the fragment and the build script.
 
 The send paths of both transports, direct and through paths of Tunnel
 Management Command (5300h) and Fabric Crawl Out (5701h) hops of up to
@@ -1302,6 +1337,10 @@ whatever else the build configuration enables. CI also runs the following, which
 - **Python bindings**: with `-Dpython=enabled`, `meson test` also runs
   `tests/python/test_cxlmi.py` as the `python-bindings` test. See
   [Python.md](Python.md#testing).
+- **Socket tests in a VM**: `scripts/build-test-kernel.sh` builds Linux 7.3
+  and 6.16, and `scripts/qemu-socket-tests.sh` runs `mctp-notify-tests` and
+  `mctp-loopback-tests` as root in a guest on each, with the sanitizers. See
+  [No MCTP/Transport Layer Testing](#no-mctptransport-layer-testing).
 - **32-bit builds**: the mock and tunnel tests are built and run for i686
   (`scripts/cross/i686-multilib.txt`) and for armhf under qemu-user
   (`scripts/cross/arm-linux-gnueabihf.txt` with `scripts/cross/qemu-arm.txt`).

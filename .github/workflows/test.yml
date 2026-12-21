@@ -138,3 +138,63 @@ jobs:
           lib=$(find "$RUNNER_TEMP/dest" -name libcxlmi.so)
           PYTHONPATH=$(dirname "$py") LD_LIBRARY_PATH=$(dirname "$lib") \
             python3 -c 'import cxlmi; c = cxlmi.cxlmi_new_ctx(None, 6); assert c; cxlmi.cxlmi_free_ctx(c)'
+
+  kernel-vm:
+    name: Socket tests in a VM (Linux ${{ matrix.kernel }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kernel: '7.3'
+            expect: ''
+          # Its AF_MCTP sockets cannot connect(), which the Event
+          # Notification listener needs
+          - kernel: '6.16'
+            expect: --expect-skip "mctp-notify-tests:older than Linux 6.17"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson clang qemu-system-x86 flex bison bc libelf-dev libssl-dev
+
+      # Restored and saved apart, so that a kernel is kept even when the
+      # tests then fail
+      - name: Restore the kernel
+        id: kernel
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/cxlmi-kernel/${{ matrix.kernel }}
+          key: kernel-vm-${{ matrix.kernel }}-${{ hashFiles('scripts/kernel-vm.config', 'scripts/build-test-kernel.sh') }}
+
+      # The script checks that the tag is the commit it pins, wherever from
+      - name: Build Linux ${{ matrix.kernel }}
+        run: scripts/build-test-kernel.sh --version ${{ matrix.kernel }} --out ~/.cache/cxlmi-kernel/${{ matrix.kernel }}
+        env:
+          KERNEL_GIT_URL: https://github.com/torvalds/linux.git
+
+      - name: Save the kernel
+        if: steps.kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/cxlmi-kernel/${{ matrix.kernel }}
+          key: ${{ steps.kernel.outputs.cache-primary-key }}
+
+      # mctp-notify-tests and mctp-loopback-tests, as root, built with
+      # AddressSanitizer and UndefinedBehaviorSanitizer
+      - name: Run the socket tests
+        run: >
+          scripts/qemu-socket-tests.sh
+          --kernel ~/.cache/cxlmi-kernel/${{ matrix.kernel }}/bzImage
+          --accel kvm --sanitize --timeout 300 ${{ matrix.expect }}
