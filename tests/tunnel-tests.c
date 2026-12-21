@@ -1507,6 +1507,21 @@ static void test_scan(void)
 	      "scan after a manual open logged: %s", buf);
 	cxlmi_free_ctx(ctx);
 
+	/* a /dev/cxl that cannot be read: -1, with the errno of opendir() */
+	snprintf(path, sizeof(path), "%s/%s", dir, files[0]);
+	fake.cxl_dir = path;
+	ctx = cxlmi_new_ctx(log, LOG_CRIT);
+	if (ctx) {
+		int err;
+
+		errno = SENTINEL;
+		rc = cxlmi_scan(ctx);
+		err = errno;
+		check(rc == -1 && err == ENOTDIR && !nr_endpoints(ctx),
+		      "scan, /dev/cxl not a directory: rc=%d errno=%d", rc, err);
+		cxlmi_free_ctx(ctx);
+	}
+
 	/* no /dev/cxl: no CXL devices */
 	fake.cxl_dir = NULL;
 	ctx = cxlmi_new_ctx(log, LOG_ERR);

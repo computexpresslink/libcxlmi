@@ -110,8 +110,9 @@ struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx, const char *devname);
  * This may be called again on the same context, eg. to pick up devices
  * that have appeared since: devices that are already open are left alone.
  *
- * Return: The number of opened ioctl endpoints after the scan, or -1
- * upon failure.
+ * Return: The number of ioctl endpoints opened by this scan, 0 if there
+ * is no /dev/cxl/, or -1 with errno set by opendir(3) if it cannot be read.
+ * A device that cannot be opened is skipped, and not counted.
  *
  * See &cxlmi_open
  */

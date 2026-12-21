@@ -337,7 +337,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 #### Endpoint Opening and Scanning
 - `cxlmi.cxlmi_open(ctx, devname)` - Open CXL device (e.g., "mem0")
 - `cxlmi.cxlmi_open_mctp(ctx, net, eid)` - Open MCTP endpoint
-- `cxlmi.cxlmi_scan(ctx)` - Scan /dev/cxl/ for ioctl endpoints
+- `cxlmi.cxlmi_scan(ctx)` - Scan /dev/cxl/ for ioctl endpoints; returns how many this scan opened, or -1
 - `cxlmi.cxlmi_scan_mctp(ctx)` - Scan for MCTP endpoints (requires D-Bus)
 - `cxlmi.cxlmi_close(ep)` - Close endpoint
 
@@ -369,7 +369,7 @@ cxlmi.cxlmi_set_probe_enabled(ctx, True)
 
 # Scan for ioctl endpoints in /dev/cxl/
 num_ioctl_eps = cxlmi.cxlmi_scan(ctx)
-print(f"Found {num_ioctl_eps} ioctl endpoints")
+print(f"Opened {num_ioctl_eps} ioctl endpoints")
 
 # Scan for MCTP endpoints
 num_mctp_eps = cxlmi.cxlmi_scan_mctp(ctx)
