@@ -1619,6 +1619,60 @@ int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
 
+/**
+ * cxlmi_cmd_memdev_gfd_dc_add_reference() - GFD Dynamic Capacity Add
+ *	Reference (4909h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Tag, of the sharable capacity the FM is to hold a reference on, so
+ *	that it is neither sanitized, freed nor reallocated while no extent
+ *	list maps it.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_gfd_dc_add_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req *in);
+
+/**
+ * cxlmi_cmd_memdev_gfd_dc_remove_reference() - GFD Dynamic Capacity Remove
+ *	Reference (490Ah).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Tag, of the sharable capacity whose reference the FM drops. With no
+ *	extent list left that maps it, the capacity is freed, and sanitized
+ *	if so set.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_gfd_dc_remove_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req *in);
+
+/**
+ * cxlmi_cmd_memdev_gfd_dc_list_tags() - GFD Dynamic Capacity List Tags
+ *	(490Bh).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Starting Index, the first tag to return, and Max Tags, the most to
+ *	return, 0 for the Generation Number and the total only.
+ * @ret: Generation Number, Total Number of Tags, num_tags_returned, and
+ *	the tags returned: each one's Tag and flags
+ *	(CXLMI_GFD_TAG_FM_HOLDS_REFERENCE). The response does not count the
+ *	tags it returns (Bytes 8h-Bh are Reserved): num_tags_returned is the
+ *	count its length gives. Reserved bits and bytes are returned as 0.
+ *	The caller allocates it with room for @in->max_tags tags.
+ *
+ * A Max Tags past what a response can carry is sent brought down to that.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
+ * the response is not as long as some number of whole tags.
+ */
+int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

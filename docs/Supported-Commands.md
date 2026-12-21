@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **80%** (132 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **82%** (135 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -53,7 +53,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## Memory Device Commands (~78% supported)
+## Memory Device Commands (~84% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -110,9 +110,9 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `4906h`        | [Set GFD DMP Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-dmp-configuration-4906h) |
 |                                       | ✅ `4907h`        | [GFD Dynamic Capacity Add](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-add-4907h) |
 |                                       | ✅ `4908h`        | [GFD Dynamic Capacity Release](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-release-4908h) |
-|                                       | `4909h`           | GFD Dynamic Capacity Add Reference       |
-|                                       | `490Ah`           | GFD Dynamic Capacity Remove Reference    |
-|                                       | `490Bh`           | GFD Dynamic Capacity List Tags           |
+|                                       | ✅ `4909h`        | [GFD Dynamic Capacity Add Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-add-reference-4909h) |
+|                                       | ✅ `490Ah`        | [GFD Dynamic Capacity Remove Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-remove-reference-490ah) |
+|                                       | ✅ `490Bh`        | [GFD Dynamic Capacity List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#gfd-dynamic-capacity-list-tags-490bh) |
 |                                       | `490Ch`           | Get GFD SAT Entry                        |
 |                                       | `490Dh`           | Set GFD SAT Entry                        |
 |                                       | `490Eh`           | Get GFD QoS Control                      |

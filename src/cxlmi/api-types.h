@@ -1229,6 +1229,49 @@ struct cxlmi_cmd_memdev_gfd_dc_release_req {
 #define CXLMI_GFD_REMOVAL_PRESCRIPTIVE		0x1
 #define CXLMI_GFD_RELEASE_SANITIZE		(1 << 5)
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.10 GFD Dynamic Capacity Add Reference
+ * (Opcode 4909h), Table 8-369
+ */
+struct cxlmi_cmd_memdev_gfd_dc_add_reference_req {
+	uint8_t tag[0x10];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.11 GFD Dynamic Capacity Remove Reference
+ * (Opcode 490Ah), Table 8-370
+ */
+struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req {
+	uint8_t tag[0x10];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.12 GFD Dynamic Capacity List Tags (Opcode
+ * 490Bh), Tables 8-371 to 8-373. Max Tags 0 asks for the Generation
+ * Number and the total only. The response has no count of the tags it
+ * returns, Bytes 8h-Bh being Reserved: the library puts there the count
+ * the response's length gives, num_tags_returned.
+ */
+struct cxlmi_cmd_memdev_gfd_dc_list_tags_req {
+	uint32_t start_idx;
+	uint32_t max_tags;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_gfd_tag_info {
+	uint8_t tag[0x10];
+	uint8_t flags;
+	uint8_t rsvd[3];
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp {
+	uint32_t generation_num;
+	uint32_t total_num_tags;
+	uint32_t num_tags_returned;
+	struct cxlmi_cmd_memdev_gfd_tag_info tags_list[];
+} __attribute__((packed));
+
+#define CXLMI_GFD_TAG_FM_HOLDS_REFERENCE	(1 << 0)
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

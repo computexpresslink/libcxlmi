@@ -163,6 +163,10 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_memdev_set_sld_qos_control_req)			\
 	X(0x4903, cxlmi_cmd_memdev_set_gfd_dc_region_config,		\
 	  cxlmi_cmd_memdev_set_gfd_dc_region_config_req)		\
+	X(0x4909, cxlmi_cmd_memdev_gfd_dc_add_reference,		\
+	  cxlmi_cmd_memdev_gfd_dc_add_reference_req)			\
+	X(0x490a, cxlmi_cmd_memdev_gfd_dc_remove_reference,		\
+	  cxlmi_cmd_memdev_gfd_dc_remove_reference_req)		\
 	X(0x5102, cxlmi_cmd_fmapi_phys_port_control,			\
 	  cxlmi_cmd_fmapi_phys_port_control_req)			\
 	X(0x5105, cxlmi_cmd_fmapi_set_domain_validation_sv,		\
@@ -563,6 +567,17 @@ VAR_RET(cxlmi_cmd_memdev_gfd_dc_release, cxlmi_cmd_memdev_gfd_dc_release_req,
 	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_gfd_dc_release)
 
+/* 490Bh: room for Max Tags tags */
+VAR_IN(cxlmi_cmd_memdev_gfd_dc_list_tags,
+       sizeof(struct cxlmi_cmd_memdev_gfd_dc_list_tags_req))
+VAR_FIX(cxlmi_cmd_memdev_gfd_dc_list_tags,
+	cxlmi_cmd_memdev_gfd_dc_list_tags_req, in->max_tags = FZ_P8(p, 0) % 65)
+VAR_RET(cxlmi_cmd_memdev_gfd_dc_list_tags,
+	cxlmi_cmd_memdev_gfd_dc_list_tags_req,
+	sizeof(struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp) +
+	in->max_tags * ELEM(cxlmi_cmd_memdev_gfd_dc_list_tags_rsp, tags_list))
+VAR_CALL(cxlmi_cmd_memdev_gfd_dc_list_tags)
+
 /* 5101h: Number of Ports port IDs in, as many blocks out */
 VAR_IN(cxlmi_cmd_fmapi_get_phys_port_state,
        sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) + p[0])
@@ -907,6 +922,7 @@ const struct fz_cmd fz_cmds[] = {
 	  call_cxlmi_cmd_memdev_set_gfd_dmp_config, NULL },
 	VAR(0x4907, cxlmi_cmd_memdev_gfd_dc_add),
 	VAR(0x4908, cxlmi_cmd_memdev_gfd_dc_release),
+	VAR(0x490b, cxlmi_cmd_memdev_gfd_dc_list_tags),
 	VAR(0x5101, cxlmi_cmd_fmapi_get_phys_port_state),
 	{ 0x5200, "cxlmi_cmd_fmapi_get_vcs_info",
 	  in_cxlmi_cmd_fmapi_get_vcs_info, fix_cxlmi_cmd_fmapi_get_vcs_info,

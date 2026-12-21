@@ -276,6 +276,9 @@ enum {
 	#define GFD_SET_DMP_CONFIG          0x6
 	#define GFD_DC_ADD                  0x7
 	#define GFD_DC_RELEASE              0x8
+	#define GFD_DC_ADD_REFERENCE        0x9
+	#define GFD_DC_REMOVE_REFERENCE     0xA
+	#define GFD_DC_LIST_TAGS            0xB
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1

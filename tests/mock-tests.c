@@ -20103,6 +20103,324 @@ static int test_endian_gfd_dc_add(void)
 }
 
 /*
+ * GFD Dynamic Capacity Add Reference (4909h) and Remove Reference
+ * (490Ah): the Tag of Tables 8-369 and 8-370 sent as given; the response
+ * is a header
+ */
+static int test_cmd_memdev_gfd_dc_reference(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req add;
+	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req rem;
+	uint8_t payload[32], cmd_set, cmd;
+	size_t payload_size;
+	int op, k, rc;
+
+	ASSERT_EQ(sizeof(add), 0x10, "the 4909h request is 10h bytes");
+	ASSERT_EQ(sizeof(rem), 0x10, "the 490Ah request is 10h bytes");
+	for (k = 0; k < 0x10; k++) {
+		add.tag[k] = 0x80 + k;
+		rem.tag[k] = 0x40 + k;
+	}
+	for (op = 0x09; op <= 0x0a; op++) {
+		payload_size = sizeof(payload);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
+					NULL, 0);
+		if (op == 0x09)
+			rc = cxlmi_cmd_memdev_gfd_dc_add_reference(test_ep, NULL,
+								   &add);
+		else
+			rc = cxlmi_cmd_memdev_gfd_dc_remove_reference(test_ep,
+								      NULL, &rem);
+		cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+		ASSERT_EQ(cmd, op, "command");
+		ASSERT_EQ(payload_size, 0x10, "request payload is 10h bytes");
+		for (k = 0; k < 0x10; k++)
+			ASSERT_EQ(payload[k], (op == 0x09 ? 0x80 : 0x40) + k, "Tag");
+	}
+	return 0;
+}
+
+/* A return code is returned as is */
+static int test_cmd_memdev_gfd_dc_reference_error(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req add = {0};
+	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req rem = {0};
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x09, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_memdev_gfd_dc_add_reference(test_ep, NULL, &add);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "4909h: expected Invalid Input");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0a, CXLMI_RET_BUSY, NULL, 0);
+	rc = cxlmi_cmd_memdev_gfd_dc_remove_reference(test_ep, NULL, &rem);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "490Ah: expected Busy");
+	return 0;
+}
+
+/* the fixed part of a List Tags response (Table 8-372), and a tag */
+#define GFD_TAGS_HDR_SZ 0x0c
+#define GFD_TAG_SZ 0x14
+#define GFD_TAGS_SZ(n) (GFD_TAGS_HDR_SZ + (n) * GFD_TAG_SZ)
+
+/*
+ * A GFD Dynamic Capacity List Tags response of @n tags, at @r: every
+ * reserved bit and byte set, the reserved u32 at 8h among them
+ */
+static size_t gfd_tags_rsp(uint8_t *r, int n)
+{
+	int i, k;
+
+	memset(r, 0xff, GFD_TAGS_SZ(n));
+	write_le32(&r[0], 0x01020304);		/* Generation Number */
+	write_le32(&r[4], 0x00000a0b);		/* Total Number of Tags */
+	for (i = 0; i < n; i++) {
+		uint8_t *t = &r[GFD_TAGS_SZ(i)];
+
+		for (k = 0; k < 0x10; k++)
+			t[k] = 0x10 * (i + 1) + k;
+		t[0x10] = 0xfe | (i & 1);	/* bits 7:1 reserved */
+	}
+	return GFD_TAGS_SZ(n);
+}
+
+/* the decoded response of gfd_tags_rsp() with @n tags */
+static int gfd_tags_check(const struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret,
+			  uint32_t n)
+{
+	uint32_t i;
+	int k;
+
+	ASSERT_TRUE(ret->generation_num == 0x01020304, "Generation Number");
+	ASSERT_TRUE(ret->total_num_tags == 0x0a0b, "Total Number of Tags");
+	ASSERT_TRUE(ret->num_tags_returned == n,
+		    "the count of tags the length gives");
+	for (i = 0; i < n; i++) {
+		const struct cxlmi_cmd_memdev_gfd_tag_info *t = &ret->tags_list[i];
+
+		for (k = 0; k < 0x10; k++)
+			ASSERT_EQ(t->tag[k], 0x10 * (i + 1) + k, "Tag");
+		ASSERT_EQ(t->flags, i & 1, "Flags bits 7:1 must be cleared");
+		ASSERT_EQ(t->rsvd[0] | t->rsvd[1] | t->rsvd[2], 0,
+			  "bytes 11h-13h must be cleared");
+	}
+	return 0;
+}
+
+/*
+ * GFD Dynamic Capacity List Tags (490Bh): the request of Table 8-371,
+ * and the response of Tables 8-372 and 8-373 decoded, the count of tags
+ * given by its length
+ */
+static int test_cmd_memdev_gfd_dc_list_tags(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req;
+	uint8_t rsp[GFD_TAGS_SZ(2)], ret_buf[GFD_TAGS_SZ(3)];
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret = (void *)ret_buf;
+	uint8_t payload[16], cmd_set, cmd;
+	size_t payload_size = sizeof(payload), len, i;
+	int rc;
+
+	req.start_idx = 0x01020304;
+	req.max_tags = 3;
+	len = gfd_tags_rsp(rsp, 2);
+
+	ASSERT_EQ(sizeof(req), 8, "the request is 8 bytes");
+	ASSERT_EQ(sizeof(*ret), GFD_TAGS_HDR_SZ, "the response header is 0Ch");
+	ASSERT_EQ(sizeof(ret->tags_list[0]), GFD_TAG_SZ, "a tag is 14h");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x0b, "command should be 0Bh");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_TRUE(read_le32(&payload[0]) == 0x01020304, "Starting Index");
+	ASSERT_TRUE(read_le32(&payload[4]) == 3, "Max Tags");
+	if (gfd_tags_check(ret, 2))
+		return 1;
+	for (i = 0; i < GFD_TAG_SZ; i++)
+		ASSERT_EQ(((uint8_t *)&ret->tags_list[2])[i], 0x5a,
+			  "wrote past the tags returned");
+	return 0;
+}
+
+/* Max Tags 0: the Generation Number and the total, no tag */
+static int test_cmd_memdev_gfd_dc_list_tags_zero(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t rsp[GFD_TAGS_SZ(0)], ret_buf[GFD_TAGS_SZ(0)];
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload), len;
+	int rc;
+
+	len = gfd_tags_rsp(rsp, 0);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+					       (void *)ret_buf);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(read_le32(&payload[4]) == 0, "Max Tags 0 sent");
+	return gfd_tags_check((void *)ret_buf, 0);
+}
+
+/*
+ * The count is the response's length, whatever the reserved u32 at 8h
+ * holds: 0, 1 and 4 tags in room for 4
+ */
+static int test_cmd_memdev_gfd_dc_list_tags_count(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t rsp[GFD_TAGS_SZ(4)], ret_buf[GFD_TAGS_SZ(4)];
+	static const int ns[] = { 0, 1, 4 };
+	size_t i, len;
+	int rc;
+
+	req.max_tags = 4;
+	for (i = 0; i < sizeof(ns) / sizeof(ns[0]); i++) {
+		len = gfd_tags_rsp(rsp, ns[i]);
+		write_le32(&rsp[8], 2);		/* not the count */
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b,
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+						       (void *)ret_buf);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		if (gfd_tags_check((void *)ret_buf, ns[i]))
+			return 1;
+	}
+	return 0;
+}
+
+/* A response with part of a tag at its end, or cut in its header */
+static int test_cmd_memdev_gfd_dc_list_tags_remainder(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t rsp[GFD_TAGS_SZ(2)], ret_buf[GFD_TAGS_SZ(2)];
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret = (void *)ret_buf;
+	static const size_t lens[] = { GFD_TAGS_HDR_SZ + 0x13,
+				       GFD_TAGS_SZ(1) + 1, GFD_TAGS_HDR_SZ - 1 };
+	size_t i;
+	int rc;
+
+	req.max_tags = 2;
+	gfd_tags_rsp(rsp, 2);
+	for (i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b,
+					CXLMI_RET_SUCCESS, rsp, lens[i]);
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req, ret);
+		teardown();
+		ASSERT_EQ(rc, -EPROTO, "a response not of whole tags");
+		ASSERT_EQ(ret->num_tags_returned, 0, "tags reported");
+	}
+	return 0;
+}
+
+/*
+ * More tags than asked for: the strict mock refuses the reply, the other
+ * cuts it to the room asked for, whose tags are returned
+ */
+static int test_cmd_memdev_gfd_dc_list_tags_long(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t rsp[GFD_TAGS_SZ(3)], ret_buf[GFD_TAGS_SZ(2)];
+	size_t len;
+	int rc;
+
+	req.max_tags = 2;
+	len = gfd_tags_rsp(rsp, 3);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+					       (void *)ret_buf);
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+
+	cxlmi_mock_set_strict(test_ep, false);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+					       (void *)ret_buf);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+	return gfd_tags_check((void *)ret_buf, 2);
+}
+
+/* A Max Tags past what a response carries is sent brought down */
+static int test_cmd_memdev_gfd_dc_list_tags_huge_count(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t rsp[GFD_TAGS_SZ(2)], ret_buf[GFD_TAGS_SZ(2)];
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload), len;
+	int rc;
+
+	/* times the size of a tag, this does not fit in 32 bits */
+	req.max_tags = 0xffffffff;
+	len = gfd_tags_rsp(rsp, 2);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+					       (void *)ret_buf);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(read_le32(&payload[4]) ==
+		    (0xfffff - GFD_TAGS_HDR_SZ) / GFD_TAG_SZ,
+		    "Max Tags sent brought down");
+	return gfd_tags_check((void *)ret_buf, 2);
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_gfd_dc_list_tags_error(void)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t ret_buf[GFD_TAGS_SZ(1)];
+	size_t i;
+	int rc;
+
+	req.max_tags = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_UNSUPPORTED,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
+					       (void *)ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
  * command set this file covers.
@@ -20365,6 +20683,15 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_gfd_dc_release_bad_policy);
 	RUN_TEST(test_cmd_memdev_gfd_dc_release_error);
 	RUN_TEST(test_cmd_memdev_gfd_dc_too_many_extents);
+	RUN_TEST(test_cmd_memdev_gfd_dc_reference);
+	RUN_TEST(test_cmd_memdev_gfd_dc_reference_error);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_zero);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_count);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_remainder);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_long);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_huge_count);
+	RUN_TEST(test_cmd_memdev_gfd_dc_list_tags_error);
 	RUN_TEST(test_gfd_tunnel_routing);
 	RUN_TEST(test_gfam_fmapi_gate);
 

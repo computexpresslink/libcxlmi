@@ -815,6 +815,9 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_set_gfd_dmp_config()` - Set GFD DMP configuration
 - `cxlmi_cmd_memdev_gfd_dc_add()` - GFD dynamic capacity add
 - `cxlmi_cmd_memdev_gfd_dc_release()` - GFD dynamic capacity release
+- `cxlmi_cmd_memdev_gfd_dc_add_reference()` - GFD dynamic capacity add reference
+- `cxlmi_cmd_memdev_gfd_dc_remove_reference()` - GFD dynamic capacity remove reference
+- `cxlmi_cmd_memdev_gfd_dc_list_tags()` - GFD dynamic capacity list tags
 
 #### FM-API Commands
 - `cxlmi_cmd_fmapi_identify_sw_device()` - Identify switch device

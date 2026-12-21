@@ -55,6 +55,9 @@ command set, as per the latest specification.
    * [Set GFD DMP Configuration (4906h)](#set-gfd-dmp-configuration-4906h)
    * [GFD Dynamic Capacity Add (4907h)](#gfd-dynamic-capacity-add-4907h)
    * [GFD Dynamic Capacity Release (4908h)](#gfd-dynamic-capacity-release-4908h)
+   * [GFD Dynamic Capacity Add Reference (4909h)](#gfd-dynamic-capacity-add-reference-4909h)
+   * [GFD Dynamic Capacity Remove Reference (490Ah)](#gfd-dynamic-capacity-remove-reference-490ah)
+   * [GFD Dynamic Capacity List Tags (490Bh)](#gfd-dynamic-capacity-list-tags-490bh)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -1268,4 +1271,77 @@ int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+   ```
+
+## GFD Dynamic Capacity Add Reference (4909h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dc_add_reference_req {
+	uint8_t tag[0x10];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_gfd_dc_add_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req *in);
+   ```
+
+## GFD Dynamic Capacity Remove Reference (490Ah)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req {
+	uint8_t tag[0x10];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_gfd_dc_remove_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req *in);
+   ```
+
+## GFD Dynamic Capacity List Tags (490Bh)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_dc_list_tags_req {
+	uint32_t start_idx;
+	uint32_t max_tags;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_tag_info {
+	uint8_t tag[0x10];
+	uint8_t flags;
+	uint8_t rsvd[3];
+};
+
+struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp {
+	uint32_t generation_num;
+	uint32_t total_num_tags;
+	uint32_t num_tags_returned;
+	struct cxlmi_cmd_memdev_gfd_tag_info tags_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret);
    ```

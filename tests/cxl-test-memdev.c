@@ -1350,6 +1350,36 @@ static void test_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep)
 	}
 }
 
+/* the Generation Number and the total of the tags, and no tag */
+static void test_gfd_dc_list_tags(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(ep, get_tunnel_info(), &req,
+					       &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("gfd_dc_list_tags", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("gfd_dc_list_tags", rc_str(rc));
+		return;
+	}
+	if (rsp.num_tags_returned) {
+		TEST_FAIL("gfd_dc_list_tags",
+			  "tags returned when none were asked for");
+		return;
+	}
+
+	TEST_PASS("gfd_dc_list_tags");
+	if (verbose) {
+		printf("           generation_num: %u\n", rsp.generation_num);
+		printf("           total_num_tags: %u\n", rsp.total_num_tags);
+	}
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1360,6 +1390,7 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 	test_get_gfd_status(ep);
 	test_get_gfd_dc_region_config(ep, &id);
 	test_get_gfd_dc_region_ext_list(ep);
+	test_gfd_dc_list_tags(ep);
 	test_get_gfd_dmp_config(ep, &id);
 }
 

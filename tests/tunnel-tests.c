@@ -399,6 +399,54 @@ static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
 	      "mctp 4904h through PID 45h, port 3, a cut reply: rc=%d", rc);
 }
 
+/*
+ * 490Bh does not count the tags it returns: the count is its length, as
+ * the reply header gives it over MCTP, and the kernel's out.size over the
+ * ioctl. A length that is not of whole tags is refused.
+ */
+static void test_gfam_list_tags_length(struct env *e)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
+	uint8_t buf[0x0c + 4 * 0x14];
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret = (void *)buf;
+	uint8_t pl[0x0c + 4 * 0x14];
+	int t, rc;
+
+	memset(pl, 0, sizeof(pl));
+	pl[0x04] = 9;			/* Total Number of Tags */
+	pl[0x08] = 4;			/* Reserved: not the count */
+	pl[0x0c + 0x14 + 0x10] = 1;	/* second tag: FM Holds Reference */
+	req.max_tags = 4;
+
+	for (t = 0; t < T_NR; t++) {
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = 0x0c + 2 * 0x14;
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[t], NULL, &req, ret);
+		check(rc == 0 && ret->num_tags_returned == 2 &&
+		      ret->total_num_tags == 9 &&
+		      ret->tags_list[1].flags == CXLMI_GFD_TAG_FM_HOLDS_REFERENCE,
+		      "%s 490Bh, 2 tags of 4: rc=%d, %u returned", tname[t], rc,
+		      ret->num_tags_returned);
+
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = 0x0c + 0x14 + 0x13;
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[t], NULL, &req, ret);
+		check(rc == -EPROTO && ret->num_tags_returned == 0,
+		      "%s 490Bh, a reply of 1 tag and part of another: rc=%d",
+		      tname[t], rc);
+
+		/* over the ioctl, too little data is not refused before */
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = 0x0b;
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[t], NULL, &req, ret);
+		check(rc == -EPROTO, "%s 490Bh, a reply cut in its header: rc=%d",
+		      tname[t], rc);
+	}
+}
+
 static void test_gfam_message_types(struct env *e)
 {
 	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
@@ -429,6 +477,7 @@ static void test_gfam_message_types(struct env *e)
 	      fake.inner_opcode);
 
 	test_gfam_two_hops(ep);
+	test_gfam_list_tags_length(e);
 }
 
 /*

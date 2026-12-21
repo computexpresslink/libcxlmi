@@ -3223,6 +3223,121 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	return gfd_extent_list_parse(ep, rsp, count, ret);
 }
 
+/* CXL r4.0 Table 8-373 10h: FM Holds Reference is bit 0 */
+#define CXLMI_GFD_TAG_FLAGS_MASK	CXLMI_GFD_TAG_FM_HOLDS_REFERENCE
+
+/* 4909h and 490Ah, which take a Tag and return nothing */
+static int gfd_dc_reference(struct cxlmi_endpoint *ep,
+			    struct cxlmi_tunnel_info *ti, uint8_t cmd,
+			    const uint8_t *tag)
+{
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+
+	req_sz = sizeof(*req) + 0x10;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, 0x10, GFD_MANAGEMENT, cmd);
+	memcpy(req->payload, tag, 0x10);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req *in)
+{
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
+
+	return gfd_dc_reference(ep, ti, GFD_DC_ADD_REFERENCE, in->tag);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_remove_reference(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req *in)
+{
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
+
+	return gfd_dc_reference(ep, ti, GFD_DC_REMOVE_REFERENCE, in->tag);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *req_pl;
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *rsp_pl;
+	struct cxlmi_cmd_memdev_gfd_tag_info *src, *dst;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, count, n;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x0c);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->tags_list[0]) != 0x14);
+
+	/* a count past what a response carries is sent brought down */
+	count = in->max_tags;
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->tags_list[0]), &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_DC_LIST_TAGS);
+	req_pl = (struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *)req->payload;
+	req_pl->start_idx = cpu_to_le32(in->start_idx);
+	req_pl->max_tags = cpu_to_le32(count);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	/*
+	 * The response does not count its tags (8h is Reserved): its length
+	 * does. No receive path returns more than the buffer, sized for
+	 * count, so the length is the check of the count; the ioctl does
+	 * return less than the header.
+	 */
+	rsp_pl = (struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) % sizeof(*src)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "a %zu byte GFD tag list is not of whole tags\n",
+			  pl_len);
+		ret->num_tags_returned = 0;
+		return -EPROTO;
+	}
+	n = (pl_len - sizeof(*rsp_pl)) / sizeof(*src);
+
+	ret->generation_num = le32_to_cpu(rsp_pl->generation_num);
+	ret->total_num_tags = le32_to_cpu(rsp_pl->total_num_tags);
+	ret->num_tags_returned = n;
+	for (i = 0; i < n; i++) {
+		src = &rsp_pl->tags_list[i];
+		dst = &ret->tags_list[i];
+		memset(dst, 0, sizeof(*dst));
+		memcpy(dst->tag, src->tag, sizeof(dst->tag));
+		dst->flags = src->flags & CXLMI_GFD_TAG_FLAGS_MASK;
+	}
+
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)
