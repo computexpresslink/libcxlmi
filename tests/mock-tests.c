@@ -3137,6 +3137,34 @@ static int test_open_scan_no_context(void)
 	return 0;
 }
 
+/*
+ * Userdata is the application's: NULL until it sets some, given back as
+ * it was set, and never freed by the library
+ */
+static int test_endpoint_userdata(void)
+{
+	int a, b;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_TRUE(cxlmi_endpoint_get_userdata(test_ep) == NULL,
+		    "userdata before any was set");
+	cxlmi_endpoint_set_userdata(test_ep, &a);
+	ASSERT_TRUE(cxlmi_endpoint_get_userdata(test_ep) == &a, "userdata");
+	cxlmi_endpoint_set_userdata(test_ep, &b);
+	ASSERT_TRUE(cxlmi_endpoint_get_userdata(test_ep) == &b,
+		    "userdata set again");
+	/* a pointer to the stack: freeing it would be caught */
+	teardown();
+
+	/* no endpoint: nothing set, nothing to get */
+	cxlmi_endpoint_set_userdata(NULL, &a);
+	errno = 0;
+	ASSERT_TRUE(cxlmi_endpoint_get_userdata(NULL) == NULL,
+		    "userdata of no endpoint");
+	ASSERT_EQ(errno, EINVAL, "errno");
+	return 0;
+}
+
 /* A mock endpoint is not held to the MCTP transport's timeout limit */
 static int test_mock_timeout(void)
 {
@@ -17700,6 +17728,7 @@ int main(void)
 	RUN_TEST(test_transport_values);
 	RUN_TEST(test_scan_mctp_without_dbus);
 	RUN_TEST(test_open_scan_no_context);
+	RUN_TEST(test_endpoint_userdata);
 	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
 

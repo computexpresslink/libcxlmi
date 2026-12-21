@@ -257,6 +257,23 @@ CXLMI_EXPORT char *cxlmi_endpoint_desc(const struct cxlmi_endpoint *ep)
 	return s;
 }
 
+CXLMI_EXPORT void cxlmi_endpoint_set_userdata(struct cxlmi_endpoint *ep,
+					     void *data)
+{
+	if (ep)
+		ep->userdata = data;
+}
+
+CXLMI_EXPORT void *cxlmi_endpoint_get_userdata(const struct cxlmi_endpoint *ep)
+{
+	if (!ep) {
+		errno = EINVAL;
+		return NULL;
+	}
+
+	return ep->userdata;
+}
+
 CXLMI_EXPORT unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep)
 {
 	if (!ep) {

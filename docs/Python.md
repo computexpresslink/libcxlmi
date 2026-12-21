@@ -348,6 +348,8 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_get_transport(ep)` - How the endpoint is reached: `cxlmi.CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`; -1 for no endpoint
 - `cxlmi.cxlmi_endpoint_get_devname(ep)` - A `POINTER(c_char)` to the `/dev/cxl/` name of an ioctl endpoint, such as "mem0"; NULL for any other (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_desc(ep)` - A `POINTER(c_char)` to a description, such as "mctp: net 1 eid 9", that the caller must `free()` (see [Memory Management](#memory-management))
+- `cxlmi.cxlmi_endpoint_set_userdata(ep, data)` - Keep a pointer with the endpoint; the library never frees it, and Python must keep what it points to alive while it is set
+- `cxlmi.cxlmi_endpoint_get_userdata(ep)` - The pointer last set, or None
 - `cxlmi.cxlmi_endpoint_has_fmapi(ep)` - Check FM-API support
 - `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set; 0 on success, -1 on failure
 - `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set; 0 on success, -1 on failure

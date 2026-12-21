@@ -74,6 +74,20 @@ the string:
    }
    ```
 
+An application keeps its own state for an endpoint with
+`cxlmi_endpoint_set_userdata()`, and finds it with
+`cxlmi_endpoint_get_userdata()`. libcxlmi never frees it: `cxlmi_close()`
+and `cxlmi_free_ctx()` drop the pointer, so release what it points to
+first:
+
+   ```C
+   struct cxlmi_endpoint *ep;
+
+   cxlmi_for_each_endpoint(ctx, ep)
+	   free(cxlmi_endpoint_get_userdata(ep));
+   cxlmi_free_ctx(ctx);
+   ```
+
 While a library context can track different representations of CCIs for
 the same underlying CXL component, duplicates of each type is forbidden.
 This matches the component requirement of 1:1 MCTP and a primary Mailbox

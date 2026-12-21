@@ -208,7 +208,11 @@ typedef void (*cxlmi_notify_handler_t)(struct cxlmi_endpoint *ep,
 bitmask in host order, with any reserved bits as received; `n->payload` and
 `n->payload_len` are the whole payload, 2 bytes, or more from a component
 that appends fields (Section 8.2.10). `userdata` is what
-`cxlmi_notify_process()` was given.
+`cxlmi_notify_process()` was given. The application's state for `ep` itself
+is better kept with `cxlmi_endpoint_set_userdata()`, and found in the
+handler with `cxlmi_endpoint_get_userdata(ep)`; `cxlmi_endpoint_desc(ep)`
+names it in a log. Neither sends anything, and both may be called from
+the handler.
 
 The notification is acknowledged before the handler is called, and the
 handler returns nothing. The handler is where the logs get read and cleared,

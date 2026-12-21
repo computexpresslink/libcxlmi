@@ -1338,6 +1338,18 @@ static void test_endpoint_getters(struct env *e)
 	check(desc && !strcmp(desc, "mctp: net 1 eid 8"), "mctp, desc %s",
 	      desc ? desc : "(null)");
 	free(desc);
+
+	/* each endpoint has its own userdata */
+	for (int t = 0; t < T_NR; t++) {
+		check(!cxlmi_endpoint_get_userdata(e->ep[t]),
+		      "%s, userdata before any was set", tname[t]);
+		cxlmi_endpoint_set_userdata(e->ep[t], (void *)&tname[t]);
+	}
+	for (int t = 0; t < T_NR; t++) {
+		check(cxlmi_endpoint_get_userdata(e->ep[t]) == &tname[t],
+		      "%s, userdata", tname[t]);
+		cxlmi_endpoint_set_userdata(e->ep[t], NULL);
+	}
 }
 
 /*

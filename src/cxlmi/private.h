@@ -430,6 +430,9 @@ struct cxlmi_endpoint {
 
 	/* the Event Notification listener, once cxlmi_notify_enable() opens it */
 	struct cxlmi_notify *notify;
+
+	/* the application's, from cxlmi_endpoint_set_userdata(): never freed */
+	void *userdata;
 };
 
 #if (LOG_FUNCNAME == 1)

@@ -249,6 +249,31 @@ const char *cxlmi_endpoint_get_devname(const struct cxlmi_endpoint *ep);
 char *cxlmi_endpoint_desc(const struct cxlmi_endpoint *ep);
 
 /**
+ * cxlmi_endpoint_set_userdata - attach application data to an endpoint
+ * @ep: endpoint object
+ * @data: the application's data, or NULL
+ *
+ * Keeps @data with @ep, for cxlmi_endpoint_get_userdata(), such as the
+ * application's own state for the endpoint: an endpoint found with
+ * cxlmi_for_each_endpoint(), or given to a &cxlmi_notify_handler_t, then
+ * leads to it. Setting it again replaces it. With no @ep it does nothing.
+ *
+ * libcxlmi never reads, writes or frees @data. cxlmi_close() and
+ * cxlmi_free_ctx() drop it with the endpoint: release it first, e.g. for
+ * each endpoint of cxlmi_for_each_endpoint() before cxlmi_free_ctx().
+ */
+void cxlmi_endpoint_set_userdata(struct cxlmi_endpoint *ep, void *data);
+
+/**
+ * cxlmi_endpoint_get_userdata - get the application data of an endpoint
+ * @ep: endpoint object
+ *
+ * Return: what cxlmi_endpoint_set_userdata() last set, NULL if it was not
+ * called; or NULL with errno set to EINVAL for no @ep.
+ */
+void *cxlmi_endpoint_get_userdata(const struct cxlmi_endpoint *ep);
+
+/**
  * cxlmi_endpoint_has_fmapi - determine whether or not the underlying
  * the library can send FM-API commands.
  * @ep: endpoint object

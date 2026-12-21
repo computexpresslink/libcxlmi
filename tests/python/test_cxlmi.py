@@ -657,6 +657,20 @@ class TestEndpointGetters(unittest.TestCase):
         self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(None), -1)
         self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(None))
         self.assertIsNone(self.desc(None))
+        cxlmi.cxlmi_endpoint_set_userdata(None, None)
+        self.assertFalse(cxlmi.cxlmi_endpoint_get_userdata(None))
+
+    def test_userdata(self):
+        """Userdata is given back as it was set"""
+        self.assertFalse(cxlmi.cxlmi_endpoint_get_userdata(self.ep))
+        data = ctypes.c_int(42)
+        cxlmi.cxlmi_endpoint_set_userdata(self.ep, ctypes.byref(data))
+        ptr = cxlmi.cxlmi_endpoint_get_userdata(self.ep)
+        self.assertEqual(ctypes.cast(ptr, ctypes.c_void_p).value,
+                         ctypes.addressof(data))
+        self.assertEqual(ctypes.cast(ptr, ctypes.POINTER(ctypes.c_int))[0], 42)
+        cxlmi.cxlmi_endpoint_set_userdata(self.ep, None)
+        self.assertFalse(cxlmi.cxlmi_endpoint_get_userdata(self.ep))
 
 
 def run_tests():
