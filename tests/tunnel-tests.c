@@ -547,6 +547,8 @@ static void test_gfam_message_types(struct env *e)
 	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
 		{ CXLMI_TUNNEL_HOP_PBR_PID, 0x123 });
 	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_cmd_get_gam_buffer_rsp gam;
+	struct cxlmi_cmd_set_gam_buffer_req set_gam = { 0 };
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
 	int rc;
 
@@ -570,6 +572,26 @@ static void test_gfam_message_types(struct env *e)
 	      "mctp Identify GFD through PID 123h: rc=%d, %d sent, type %02xh, trace %s, inner %04x",
 	      rc, fake.send_types, fake.send_type[0], fake.trace,
 	      fake.inner_opcode);
+
+	/*
+	 * 0109h and 010Ah, to a GAE: Events commands (01h), not FM-API, so
+	 * type 08h
+	 */
+	fake_reset();
+	fake.inner_pl_len = sizeof(gam);
+	rc = cxlmi_cmd_get_gam_buffer(ep, NULL, &gam);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(0109) ") && fake.inner_depth == 0,
+	      "mctp direct Get GAM Buffer: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	fake_reset();
+	fake.inner_pl_len = 0;
+	rc = cxlmi_cmd_set_gam_buffer(ep, NULL, &set_gam);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(010a) ") && fake.inner_depth == 0,
+	      "mctp direct Set GAM Buffer: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
 
 	test_gfam_two_hops(ep);
 	test_gfam_list_tags_length(e);

@@ -16,6 +16,8 @@ command set, as per the latest specification.
    * [Get MCTP Event Interrupt Policy (0104h)](#get-mctp-event-interrupt-policy-0104h)
    * [Set MCTP Event Interrupt Policy (0105h)](#set-mctp-event-interrupt-policy-0105h)
    * [Event Notification (0106h)](#event-notification-0106h)
+   * [Get GAM Buffer (0109h)](#get-gam-buffer-0109h)
+   * [Set GAM Buffer (010Ah)](#set-gam-buffer-010ah)
 * [Firmware Update (02h)](#firmware-update-02h)
    * [Get FW Info (0200h)](#get-fw-info-0200h)
    * [Transfer FW (0201h)](#transfer-fw-0201h)
@@ -339,6 +341,42 @@ Command name:
 int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
+   ```
+
+## Get GAM Buffer (0109h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_get_gam_buffer_rsp {
+	uint64_t gam_buffer;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_get_gam_buffer(struct cxlmi_endpoint *ep,
+			     struct cxlmi_tunnel_info *ti,
+			     struct cxlmi_cmd_get_gam_buffer_rsp *ret);
+   ```
+
+## Set GAM Buffer (010Ah)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_set_gam_buffer_req {
+	uint64_t gam_buffer;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_set_gam_buffer(struct cxlmi_endpoint *ep,
+			     struct cxlmi_tunnel_info *ti,
+			     struct cxlmi_cmd_set_gam_buffer_req *in);
    ```
 
 # Firmware Update (02h)

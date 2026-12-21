@@ -199,6 +199,8 @@ enum {
 	#define GET_MCTP_EVENT_IRQ_POL 0x4
 	#define SET_MCTP_EVENT_IRQ_POL 0x5
 	#define NOTIFICATION           0x6
+	#define GET_GAM_BUFFER         0x9
+	#define SET_GAM_BUFFER         0xa
     FIRMWARE_UPDATE = 0x02,
 	#define GET_INFO      0x0
 	#define TRANSFER      0x1

@@ -747,6 +747,8 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_get_mctp_event_interrupt_policy()` - Get MCTP event interrupt policy
 - `cxlmi_cmd_set_mctp_event_interrupt_policy()` - Set MCTP event interrupt policy
 - `cxlmi_cmd_event_notification()` - Event notification
+- `cxlmi_cmd_get_gam_buffer()` - Get the GAM Buffer of a GAE
+- `cxlmi_cmd_set_gam_buffer()` - Set the GAM Buffer of a GAE
 - `cxlmi_notify_enable()`, `cxlmi_notify_get_fd()`, `cxlmi_notify_process()`,
   `cxlmi_notify_disable()`, `cxlmi_notify_get_enabled()` - receive Event
   Notifications; see [Event Notifications](#event-notifications)

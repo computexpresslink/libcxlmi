@@ -1,10 +1,10 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **98%** (161 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **99%** (163 of 165) across all CCI commands listed in the specification.
 
 ---
 
-## Generic Component Commands (~88% supported)
+## Generic Component Commands (~94% supported)
 
 | Command Set         | Combined Opcode   | Command Name                               |
 | :------------------ | :---------------- | :----------------------------------------- |
@@ -24,8 +24,8 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                     | ✅ `0106h`        | [Event Notification](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#event-notification-0106h) |
 |                     | `0107h`           | GFD Enhanced Event Notification            |
 |                     | `0108h`           | GFD to GAE Enhanced Event Notification   |
-|                     | `0109h`           | Get GAM Buffer                             |
-|                     | `010Ah`           | Set GAM Buffer                             |
+|                     | ✅ `0109h`        | [Get GAM Buffer](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#get-gam-buffer-0109h) |
+|                     | ✅ `010Ah`        | [Set GAM Buffer](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#set-gam-buffer-010ah) |
 | **Firmware Update** |                   |                                            |
 |                     | ✅ `0200h`        | [Get FW Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#get-fw-info-0200h)          |
 |                     | ✅ `0201h`        | [Transfer FW](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Generic-Component-Commands.md#transfer-fw-0201h)          |

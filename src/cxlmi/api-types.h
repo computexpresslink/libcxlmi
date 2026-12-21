@@ -214,6 +214,26 @@ struct cxlmi_cmd_event_notification_req {
 	uint16_t event;
 } __attribute__((packed));
 
+/*
+ * CXL r4.0 Section 8.2.10.2.11: Get GAM Buffer (Opcode 0109h), Table 8-242.
+ * Valid (bit 0), Buffer Overflow (bit 1), GAM Buffer Address[51:5] and the
+ * Head Index (bits 63:56): CXLMI_GAM_BUFFER_*. Bits 4:2 and 55:52 are
+ * reserved.
+ */
+struct cxlmi_cmd_get_gam_buffer_rsp {
+	uint64_t gam_buffer;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.2.12: Set GAM Buffer (Opcode 010Ah), Table 8-243.
+ * Valid (bit 0), Clear Overflow (bit 1), GAM Buffer Address[51:5] and the
+ * Tail Index (bits 63:56): CXLMI_GAM_BUFFER_*. Bits 4:2 and 55:52 are
+ * reserved.
+ */
+struct cxlmi_cmd_set_gam_buffer_req {
+	uint64_t gam_buffer;
+} __attribute__((packed));
+
 /* CXL r3.1 Section 8.2.9.3.1: Get FW Info (Opcode 0200h) */
 struct cxlmi_cmd_get_fw_info_rsp {
 	uint8_t slots_supported;

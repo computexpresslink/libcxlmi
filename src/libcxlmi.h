@@ -929,6 +929,63 @@ int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
 
+/*
+ * The GAM Buffer value of Get and Set GAM Buffer, CXL r4.0 Tables 8-242 and
+ * 8-243: Valid; Buffer Overflow (Get) or Clear Overflow (Set); GAM Buffer
+ * Address[51:5]; and the Head Index (Get) or Tail Index (Set) in bits
+ * 63:56. Each entry of the buffer is CXLMI_GAM_ENTRY_SIZE bytes.
+ */
+#define CXLMI_GAM_BUFFER_VALID		(1ULL << 0)
+#define CXLMI_GAM_BUFFER_OVERFLOW	(1ULL << 1)	/* Get */
+#define CXLMI_GAM_BUFFER_CLEAR_OVERFLOW	(1ULL << 1)	/* Set */
+#define CXLMI_GAM_BUFFER_ADDR_MASK	0x000fffffffffffe0ULL	/* bits 51:5 */
+#define CXLMI_GAM_BUFFER_INDEX_SHIFT	56	/* Get: Head; Set: Tail */
+#define CXLMI_GAM_BUFFER_INDEX(v)	\
+	((uint8_t)((v) >> CXLMI_GAM_BUFFER_INDEX_SHIFT))
+#define CXLMI_GAM_ENTRY_SIZE		0x20
+
+/**
+ * cxlmi_cmd_get_gam_buffer() - Get GAM Buffer (0109h).
+ * @ep: endpoint, a GAE: a switch Mailbox CCI, or its MCTP CCI
+ * @ti: tunnel information, or NULL
+ * @ret: the GAM Buffer value, CXLMI_GAM_BUFFER_*: Valid, Buffer Overflow,
+ *	the GAM Buffer Address and the Head Index, the index at which the GAE
+ *	writes the next entry. Reserved bits are returned as 0.
+ *
+ * The GAM Buffer is a circular buffer in host memory, of
+ * CXLMI_GAM_ENTRY_SIZE-byte entries, into which the GAE writes the payload
+ * of each GFD Async Message (GAM) VDM it receives, CXL r4.0 Sections
+ * 3.1.11.6 and 7.7.2.7 (the text of Section 8.2.10.2.11 cites Section
+ * 3.1.11.7 and Table 8-240 for them). An entry is the payload of GFD to
+ * GAE Enhanced Event Notification, Table 8-241, little-endian. The buffer
+ * is empty when the Head Index equals the Tail Index; the specification
+ * does not say how many entries it has.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_get_gam_buffer(struct cxlmi_endpoint *ep,
+			     struct cxlmi_tunnel_info *ti,
+			     struct cxlmi_cmd_get_gam_buffer_rsp *ret);
+
+/**
+ * cxlmi_cmd_set_gam_buffer() - Set GAM Buffer (010Ah).
+ * @ep: endpoint, a GAE: a switch Mailbox CCI, or its MCTP CCI
+ * @ti: tunnel information, or NULL
+ * @in: the GAM Buffer value, CXLMI_GAM_BUFFER_*: Valid, Clear Overflow,
+ *	the GAM Buffer Address, a bus address the GAE writes to, and the
+ *	Tail Index, the index up to which the host has read entries.
+ *	Reserved bits are sent as 0.
+ *
+ * Sets where the GAE writes GAM entries, and moves the Tail Index past the
+ * entries read, CXL r4.0 Section 7.7.2.7: an entry is not overwritten
+ * until the Tail Index has moved past it. See cxlmi_cmd_get_gam_buffer().
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_set_gam_buffer(struct cxlmi_endpoint *ep,
+			     struct cxlmi_tunnel_info *ti,
+			     struct cxlmi_cmd_set_gam_buffer_req *in);
+
 /**
  * enum cxlmi_notify_flags - Options of cxlmi_notify_enable()
  * @CXLMI_NOTIFY_FMAPI_TYPE: Also listen on MCTP message type 07h (CXL

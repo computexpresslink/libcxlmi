@@ -23401,11 +23401,175 @@ static int test_endian_proxy_gfd_mgmt_cmd(void)
 }
 
 /*
+ * Get GAM Buffer (0109h): an Events command (01h) with no input and the
+ * 8-byte output of CXL r4.0 Table 8-242: Valid, Buffer Overflow, the
+ * address bits 51:5 and the Head Index kept, reserved bits 4:2 and 55:52
+ * cleared
+ */
+static int test_cmd_get_gam_buffer(void)
+{
+	struct cxlmi_cmd_get_gam_buffer_rsp ret;
+	uint8_t rsp[8], payload[8], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	uint64_t v = CXLMI_GAM_BUFFER_VALID | 0x123456789a0ULL |
+		     (0x7fULL << CXLMI_GAM_BUFFER_INDEX_SHIFT);
+	int rc, i;
+
+	for (i = 0; i < 8; i++)
+		rsp[i] = (uint8_t)(v >> (8 * i));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_get_gam_buffer(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x01, "command set should be 01h");
+	ASSERT_EQ(cmd, 0x09, "command should be 09h");
+	ASSERT_EQ(payload_size, 0, "no input payload");
+	ASSERT_TRUE(ret.gam_buffer == v, "the value as the GAE gave it");
+	ASSERT_TRUE(ret.gam_buffer & CXLMI_GAM_BUFFER_VALID, "Valid");
+	ASSERT_TRUE(!(ret.gam_buffer & CXLMI_GAM_BUFFER_OVERFLOW),
+		    "no Buffer Overflow");
+	ASSERT_TRUE((ret.gam_buffer & CXLMI_GAM_BUFFER_ADDR_MASK) ==
+		    0x123456789a0ULL, "GAM Buffer Address[51:5]");
+	ASSERT_EQ(CXLMI_GAM_BUFFER_INDEX(ret.gam_buffer), 0x7f, "Head Index");
+	return 0;
+}
+
+/* every bit set on the wire: the reserved bits 4:2 and 55:52 come back 0 */
+static int test_cmd_get_gam_buffer_masks(void)
+{
+	struct cxlmi_cmd_get_gam_buffer_rsp ret;
+	uint8_t rsp[8];
+	int rc;
+
+	memset(rsp, 0xff, sizeof(rsp));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_get_gam_buffer(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret.gam_buffer == 0xff0fffffffffffe3ULL,
+		    "bits 4:2 and 55:52 are reserved");
+	ASSERT_TRUE(ret.gam_buffer & CXLMI_GAM_BUFFER_OVERFLOW,
+		    "Buffer Overflow");
+	ASSERT_EQ(CXLMI_GAM_BUFFER_INDEX(ret.gam_buffer), 0xff, "Head Index");
+	return 0;
+}
+
+/* a return code passes through, the output untouched; a short reply */
+static int test_cmd_get_gam_buffer_error(void)
+{
+	struct cxlmi_cmd_get_gam_buffer_rsp ret;
+	uint8_t rsp[7] = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	memset(&ret, 0x5a, sizeof(ret));
+	cxlmi_mock_set_response(test_ep, 0x01, 0x09, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_get_gam_buffer(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "the return code");
+	ASSERT_TRUE(ret.gam_buffer == 0x5a5a5a5a5a5a5a5aULL,
+		    "output written for a failed command");
+
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x09, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_get_gam_buffer(test_ep, NULL, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a reply short of 8 bytes");
+	return 0;
+}
+
+/*
+ * Set GAM Buffer (010Ah): the 8-byte input of CXL r4.0 Table 8-243,
+ * little-endian, and no output
+ */
+static int test_cmd_set_gam_buffer(void)
+{
+	struct cxlmi_cmd_set_gam_buffer_req req = {
+		.gam_buffer = CXLMI_GAM_BUFFER_VALID |
+			      CXLMI_GAM_BUFFER_CLEAR_OVERFLOW |
+			      0xfedcba98760ULL |
+			      (0x81ULL << CXLMI_GAM_BUFFER_INDEX_SHIFT),
+	};
+	uint8_t payload[16], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x0a, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_set_gam_buffer(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, 0x01, "command set should be 01h");
+	ASSERT_EQ(cmd, 0x0a, "command should be 0Ah");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_TRUE(read_le64(payload) == 0x81000fedcba98763ULL,
+		    "Valid, Clear Overflow, address and Tail Index");
+	return 0;
+}
+
+/* every bit set by the caller: the reserved bits 4:2 and 55:52 sent as 0 */
+static int test_cmd_set_gam_buffer_masks(void)
+{
+	struct cxlmi_cmd_set_gam_buffer_req req = { .gam_buffer = ~0ULL };
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x0a, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_set_gam_buffer(test_ep, NULL, &req);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_TRUE(read_le64(payload) == 0xff0fffffffffffe3ULL,
+		    "bits 4:2 and 55:52 are reserved");
+	ASSERT_TRUE(req.gam_buffer == ~0ULL, "the caller's input changed");
+	return 0;
+}
+
+/* a return code of 010Ah passes through */
+static int test_cmd_set_gam_buffer_error(void)
+{
+	struct cxlmi_cmd_set_gam_buffer_req req = { 0 };
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x0a, CXLMI_RET_INTERNAL, NULL,
+				0);
+	rc = cxlmi_cmd_set_gam_buffer(test_ep, NULL, &req);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_INTERNAL, "the return code");
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
- * 8-308, Table 8-215): an endpoint without FM-API sends them. The GAE
- * commands (58h) and the GAE Management commands (59h) are (Table 8-397):
- * it does not. One row per command set this file covers, and in 58h one
- * for the FAST/IDT commands too.
+ * 8-308, Table 8-215): an endpoint without FM-API sends them, and so are
+ * the GAM Buffer commands a GAE takes (01h). The GAE commands (58h) and
+ * the GAE Management commands (59h) are (Table 8-397): it does not. One
+ * row per command set this file covers, and in 58h one for the FAST/IDT
+ * commands too.
  */
 static int test_gfam_fmapi_gate(void)
 {
@@ -23414,7 +23578,8 @@ static int test_gfam_fmapi_gate(void)
 	struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
 	struct cxlmi_cmd_fmapi_set_fast_idt_config_req fast_idt = { 0 };
 	struct cxlmi_cmd_fmapi_identify_vcs_gae_req vcs_gae_req = { 0 };
-	uint8_t rsp[IDENTIFY_GFD_SZ];
+	struct cxlmi_cmd_get_gam_buffer_rsp gam_buffer;
+	uint8_t rsp[IDENTIFY_GFD_SZ], gam[8];
 	unsigned int sent, before;
 	int rc;
 
@@ -23430,6 +23595,16 @@ static int test_gfam_fmapi_gate(void)
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4900h without FM-API");
 	ASSERT_EQ(sent, before + 1, "4900h sent without FM-API");
+
+	/* 01h: Get GAM Buffer */
+	before = sent;
+	memset(gam, 0, sizeof(gam));
+	cxlmi_mock_set_response(test_ep, 0x01, 0x09, CXLMI_RET_SUCCESS, gam,
+				sizeof(gam));
+	rc = cxlmi_cmd_get_gam_buffer(test_ep, NULL, &gam_buffer);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "0109h without FM-API");
+	ASSERT_EQ(sent, before + 1, "0109h sent without FM-API");
 
 	/* 58h: Identify GAE */
 	before = sent;
@@ -23550,6 +23725,12 @@ int main(void)
 	RUN_TEST(test_endpoint_userdata);
 	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
+	RUN_TEST(test_cmd_get_gam_buffer);
+	RUN_TEST(test_cmd_get_gam_buffer_masks);
+	RUN_TEST(test_cmd_get_gam_buffer_error);
+	RUN_TEST(test_cmd_set_gam_buffer);
+	RUN_TEST(test_cmd_set_gam_buffer_masks);
+	RUN_TEST(test_cmd_set_gam_buffer_error);
 
 	TEST_SUITE("Firmware Update Commands");
 	RUN_TEST(test_cmd_get_fw_info);

@@ -1101,6 +1101,35 @@ static void test_event_notification(struct cxlmi_endpoint *ep)
 	TEST_PASS("event_notification");
 }
 
+/*
+ * Get GAM Buffer (0109h), which only a GAE takes: read only. Set GAM Buffer
+ * needs host memory the GAE can write, and is left to cxl-test-gfam.
+ */
+static void test_get_gam_buffer(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_get_gam_buffer_rsp rsp = {0};
+	int rc;
+
+	rc = cxlmi_cmd_get_gam_buffer(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gam_buffer", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gam_buffer", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gam_buffer");
+	if (verbose)
+		printf("           valid: %d, overflow: %d, address: 0x%" PRIx64
+		       ", head index: %u\n",
+		       !!(rsp.gam_buffer & CXLMI_GAM_BUFFER_VALID),
+		       !!(rsp.gam_buffer & CXLMI_GAM_BUFFER_OVERFLOW),
+		       (uint64_t)(rsp.gam_buffer & CXLMI_GAM_BUFFER_ADDR_MASK),
+		       CXLMI_GAM_BUFFER_INDEX(rsp.gam_buffer));
+}
+
 static void test_get_log(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_get_supported_logs_rsp *gsl;
@@ -1185,6 +1214,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_mctp_event_interrupt_policy(ep);
 	test_set_mctp_event_interrupt_policy(ep);
 	test_event_notification(ep);
+	test_get_gam_buffer(ep);
 
 	/* Firmware */
 	test_get_fw_info(ep);

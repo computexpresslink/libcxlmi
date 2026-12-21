@@ -39,6 +39,7 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_get_event_interrupt_policy_rsp)			\
 	X(0x0104, cxlmi_cmd_get_mctp_event_interrupt_policy,		\
 	  cxlmi_cmd_get_mctp_event_interrupt_policy_rsp)		\
+	X(0x0109, cxlmi_cmd_get_gam_buffer, cxlmi_cmd_get_gam_buffer_rsp) \
 	X(0x0200, cxlmi_cmd_get_fw_info, cxlmi_cmd_get_fw_info_rsp)	\
 	X(0x0300, cxlmi_cmd_get_timestamp, cxlmi_cmd_get_timestamp_rsp) \
 	X(0x0700, cxlmi_cmd_identify_pbr_component,			\
@@ -160,6 +161,7 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_set_mctp_event_interrupt_policy_req)		\
 	X(0x0106, cxlmi_cmd_event_notification,			\
 	  cxlmi_cmd_event_notification_req)				\
+	X(0x010a, cxlmi_cmd_set_gam_buffer, cxlmi_cmd_set_gam_buffer_req) \
 	X(0x0202, cxlmi_cmd_activate_fw, cxlmi_cmd_activate_fw_req)	\
 	X(0x0301, cxlmi_cmd_set_timestamp, cxlmi_cmd_set_timestamp_req) \
 	X(0x0403, cxlmi_cmd_clear_log, cxlmi_cmd_clear_log_req)	\

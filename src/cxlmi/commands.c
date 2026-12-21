@@ -519,6 +519,72 @@ CXLMI_EXPORT int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * The bits of a GAM Buffer value, Tables 8-242 and 8-243: Valid, Buffer
+ * Overflow or Clear Overflow, the address bits 51:5 and the index bits
+ * 63:56; not the reserved bits 4:2 and 55:52
+ */
+#define GAM_BUFFER_DEFINED	0xff0fffffffffffe3ULL
+
+CXLMI_EXPORT int cxlmi_cmd_get_gam_buffer(struct cxlmi_endpoint *ep,
+					  struct cxlmi_tunnel_info *ti,
+					  struct cxlmi_cmd_get_gam_buffer_rsp *ret)
+{
+	struct cxlmi_cmd_get_gam_buffer_rsp *rsp_pl;
+	struct cxlmi_cci_msg req;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	ssize_t rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+	CXLMI_BUILD_BUG_ON(GAM_BUFFER_DEFINED !=
+			   (CXLMI_GAM_BUFFER_VALID | CXLMI_GAM_BUFFER_OVERFLOW |
+			    CXLMI_GAM_BUFFER_ADDR_MASK |
+			    0xffULL << CXLMI_GAM_BUFFER_INDEX_SHIFT));
+
+	arm_cci_request(ep, &req, 0, EVENTS, GET_GAM_BUFFER);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_get_gam_buffer_rsp *)rsp->payload;
+	ret->gam_buffer = le64_to_cpu(rsp_pl->gam_buffer) & GAM_BUFFER_DEFINED;
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_set_gam_buffer(struct cxlmi_endpoint *ep,
+					  struct cxlmi_tunnel_info *ti,
+					  struct cxlmi_cmd_set_gam_buffer_req *in)
+{
+	struct cxlmi_cmd_set_gam_buffer_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz;
+	int rc = 0;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
+	req_sz = sizeof(*req) + sizeof(*in);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*in), EVENTS, SET_GAM_BUFFER);
+
+	req_pl = (struct cxlmi_cmd_set_gam_buffer_req *)req->payload;
+	req_pl->gam_buffer = cpu_to_le64(in->gam_buffer & GAM_BUFFER_DEFINED);
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 				       struct cxlmi_tunnel_info *ti,
 				       struct cxlmi_cmd_get_fw_info_rsp *ret)
