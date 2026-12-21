@@ -1820,6 +1820,53 @@ static void test_probe(struct env *e)
 	cxlmi_free_ctx(ctx);
 }
 
+/*
+ * A GFD (Component Type 04h) is a type CXL defines, without FM-API: the
+ * probe says it found one, and not that it is unsupported, as it does for
+ * a reserved type.
+ */
+static void test_probe_gfd(void)
+{
+	static const struct {
+		uint8_t type;
+		const char *want, *not;
+	} cases[] = {
+		{ 0x04, "detected a GFD", "unsupported" },
+		{ 0x12, "unsupported", "GFD" },
+	};
+	struct cxlmi_endpoint *ep;
+	struct cxlmi_ctx *ctx;
+	char buf[1024];
+	FILE *log;
+	size_t i, n;
+	int rc;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		log = tmpfile();
+		ctx = log ? cxlmi_new_ctx(log, LOG_INFO) : NULL;
+		if (!ctx) {
+			check(false, "cannot create a context");
+			if (log)
+				fclose(log);
+			return;
+		}
+		cxlmi_set_probe_enabled(ctx, false);
+		ep = cxlmi_open_mctp(ctx, 1, 42);
+		fake_reset();
+		fake.inner_pl = identify_pl(cases[i].type);
+		rc = ep ? cxlmi_endpoint_probe(ep) : -1;
+		rewind(log);
+		n = fread(buf, 1, sizeof(buf) - 1, log);
+		buf[n] = '\0';
+		check(rc == 0 && !cxlmi_endpoint_has_fmapi(ep) &&
+		      strstr(buf, cases[i].want) && !strstr(buf, cases[i].not),
+		      "probe, Component Type %02xh: rc=%d, FM-API %s, log: %s",
+		      cases[i].type, rc, ep ? onoff(ep) : "-", buf);
+		cxlmi_free_ctx(ctx);
+		fclose(log);
+	}
+}
+
 int main(void)
 {
 	struct env e;
@@ -1859,6 +1906,7 @@ int main(void)
 	test_fmapi_toggle(&e);
 	test_probe_open_failed();
 	test_probe(&e);
+	test_probe_gfd();
 	test_logging(&e);
 	test_cxl_test_options(&e);
 	test_endpoint_getters(&e);

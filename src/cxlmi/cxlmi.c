@@ -1174,6 +1174,14 @@ static int endpoint_probe_identify(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_INFO,
 			  "detected a CXL Type3 device (SLD or MLD FM-owned LD)\n");
 		break;
+	case 0x04:
+		/*
+		 * No FM-API command set has a GFD column (Table 8-397): the
+		 * FM manages a GFD through a PBR switch (Fabric Crawl Out,
+		 * Section 7.7.13.2).
+		 */
+		cxlmi_msg(ep->ctx, LOG_INFO, "detected a GFD\n");
+		return 0;
 	default:
 		cxlmi_msg(ep->ctx, LOG_WARNING,
 			  "mctp probe found unsupported CXL component\n");
