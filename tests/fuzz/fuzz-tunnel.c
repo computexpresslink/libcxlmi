@@ -434,7 +434,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 	if (fz_call_prepare(&f, &c)) {
 		input = &f;
-		fz_call_run(ep, hops ? &ti : NULL, &c);
+		/*
+		 * The ioctl never fails with EPERM here: -EPERM, which is -1,
+		 * would be a failure the library did not take from errno
+		 */
+		if (fz_call_run(ep, hops ? &ti : NULL, &c) == -EPERM)
+			abort();
 		input = NULL;
 	}
 	fz_call_free(&c);

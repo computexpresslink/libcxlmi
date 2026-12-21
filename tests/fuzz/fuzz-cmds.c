@@ -921,10 +921,17 @@ bool fz_call_prepare(struct fz *f, struct fz_call *c)
 	return true;
 }
 
+int fz_rc(int rc)
+{
+	if (rc < -4095 || rc > 0xffff)
+		abort();
+	return rc;
+}
+
 int fz_call_run(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		struct fz_call *c)
 {
-	int rc = c->cmd->call(ep, ti, c->in, c->ret, c->p);
+	int rc = fz_rc(c->cmd->call(ep, ti, c->in, c->ret, c->p));
 
 	if (!rc && c->cmd->check)
 		c->cmd->check(c->in, c->ret, c->p);

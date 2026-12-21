@@ -578,6 +578,10 @@ static int open_fake(void)
 	int fd;
 
 	fake.open_hits++;
+	if (fake.open_errno) {
+		errno = fake.open_errno;
+		return -1;
+	}
 	fd = real("/dev/null", O_RDWR);
 	if (fd >= 0 && fake_add(fd, -1, FAKE_IOCTL)) {
 		close(fd);
@@ -959,6 +963,28 @@ static ssize_t fake_recv_request(int fd, void *buf, size_t len, int flags,
 	return msg_len < len ? msg_len : len;
 }
 
+/*
+ * recvfrom() of a reply on a fake MCTP socket that is not a listener, if
+ * fake.reply_recv_errno says it fails: the reply is dropped, so that the
+ * next command does not read it, and -1 is returned with that errno.
+ */
+static bool fake_recv_reply_fails(int fd)
+{
+	ssize_t (*real_recv)(int, void *, size_t, int);
+	uint8_t drop[FAKE_BUF];
+	int i = fake_slot(fd);
+
+	if (i < 0 || fds[i].kind != FAKE_MCTP || fds[i].bound ||
+	    !fake.reply_recv_errno)
+		return false;
+	real_recv = (ssize_t (*)(int, void *, size_t, int))
+		dlsym(RTLD_NEXT, "recv");
+	if (real_recv(fd, drop, sizeof(drop), MSG_DONTWAIT) < 0)
+		abort();
+	errno = fake.reply_recv_errno;
+	return true;
+}
+
 ssize_t recvfrom(int fd, void *buf, size_t len, int flags,
 		 __SOCKADDR_ARG addr, socklen_t *addrlen)
 {
@@ -967,6 +993,8 @@ ssize_t recvfrom(int fd, void *buf, size_t len, int flags,
 
 	if (i >= 0 && fds[i].kind == FAKE_MCTP && fds[i].bound)
 		return fake_recv_request(fd, buf, len, flags, &addr, addrlen);
+	if (fake_recv_reply_fails(fd))
+		return -1;
 	if (!real)
 		real = (__typeof__(recvfrom) *)dlsym(RTLD_NEXT, "recvfrom");
 	return real(fd, buf, len, flags, addr, addrlen);
@@ -986,6 +1014,8 @@ ssize_t __recvfrom_chk(int fd, void *buf, size_t len, size_t buflen,
 			abort();
 		return fake_recv_request(fd, buf, len, flags, &addr, addrlen);
 	}
+	if (fake_recv_reply_fails(fd))
+		return -1;
 	if (!real)
 		real = (__typeof__(__recvfrom_chk) *)dlsym(RTLD_NEXT,
 							   "__recvfrom_chk");

@@ -403,6 +403,8 @@ static void test_recv_error(void)
 	check(!fake_notify(NET, EID, 8, 0x08 | 1, m, note(m, 0x70, 0x0001)),
 	      "notify");
 	fake.recv_errno = EIO;
+	/* the value the library looks for itself: it is not read */
+	errno = EAGAIN;
 	rc = cxlmi_notify_process(ep, NULL);
 	check(rc == -EIO && !seen.calls,
 	      "EIO: %d, %u calls", rc, seen.calls);

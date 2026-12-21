@@ -116,8 +116,16 @@ struct fz_call {
 	size_t in_size, ret_size;
 };
 
+/*
+ * What an int function of the library returns: 0, a CXL return code
+ * (16 bits) or a negative errno (-1 to -4095), never anything else.
+ * Returns @rc, or aborts.
+ */
+int fz_rc(int rc);
+
 /* Returns false if a buffer cannot be allocated */
 bool fz_call_prepare(struct fz *f, struct fz_call *c);
+/* The command's result, checked with fz_rc() */
 int fz_call_run(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		struct fz_call *c);
 void fz_call_free(struct fz_call *c);

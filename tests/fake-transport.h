@@ -65,6 +65,7 @@ struct fake_cxl {
 	int query_hits;		/* CXL_MEM_QUERY_COMMANDS on a fake fd */
 
 	/* script, cleared by fake_reset() */
+	int open_errno;		/* open() of a /dev/cxl/ node fails with this */
 	int ioctl_errno;	/* the ioctl fails with this errno */
 	/*
 	 * The kernel's named commands: CXL_MEM_QUERY_COMMANDS lists the
@@ -95,6 +96,8 @@ struct fake_cxl {
 	int ack_errno;		/* sendto() on a fake listener fails */
 	int recv_errno;		/* recvfrom() on a fake listener fails ... */
 	int recv_nth;		/* ... the nth since fake_reset(), or all if 0 */
+	/* recvfrom() of a reply on a fake MCTP socket drops it, and fails */
+	int reply_recv_errno;
 	/* if > 0, sendto() sends only this many bytes, and gets no reply */
 	size_t sendto_short;
 	/* the 5300h at this depth fails with this return code, no payload */

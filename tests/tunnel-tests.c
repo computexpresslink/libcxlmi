@@ -301,6 +301,68 @@ static void test_tunnel_success(struct env *e)
 	}
 }
 
+/*
+ * The errno a transport fails with is returned, negated, whatever it is:
+ * EPERM too, which is -1. Before each command errno is set to another
+ * value, which a library that read errno, or returned -1 for any failure,
+ * would return or be taken to return. Over MCTP, either sendto() fails or,
+ * the request sent, recvfrom() of the reply.
+ */
+static void test_transport_errno_passthrough(struct env *e)
+{
+	static const struct {
+		int err, preset;
+	} errs[] = {
+		{ EPERM, EINVAL },
+		{ EINVAL, EPERM },
+		{ EACCES, EPERM },
+	};
+	struct cxlmi_cmd_identify_rsp id;
+	size_t i, k;
+	int t, rc;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti;
+			const char *name = "direct";
+
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				name = tunnels[i].name;
+			}
+			for (k = 0; k < sizeof(errs) / sizeof(errs[0]); k++) {
+				fake_reset();
+				if (t == T_IOCTL)
+					fake.ioctl_errno = errs[k].err;
+				else
+					fake.sendto_errno = errs[k].err;
+				memset(&id, 0, sizeof(id));
+				errno = errs[k].preset;
+				rc = cxlmi_cmd_identify(e->ep[t],
+						i < NR_TUNNELS ? &ti : NULL,
+						&id);
+				check(rc == -errs[k].err,
+				      "%s %s, send fails with %s: rc=%d",
+				      tname[t], name, strerror(errs[k].err),
+				      rc);
+				if (t != T_MCTP)
+					continue;
+
+				fake_reset();
+				fake.reply_recv_errno = errs[k].err;
+				errno = errs[k].preset;
+				rc = cxlmi_cmd_identify(e->ep[t],
+						i < NR_TUNNELS ? &ti : NULL,
+						&id);
+				check(rc == -errs[k].err,
+				      "%s %s, receive fails with %s: rc=%d",
+				      tname[t], name, strerror(errs[k].err),
+				      rc);
+			}
+		}
+	}
+}
+
 /* the ioctl failing, or the MCTP socket refusing the request */
 static void test_transport_errno(struct env *e)
 {
@@ -1557,6 +1619,53 @@ static void test_open_twice(struct env *e)
 }
 
 /*
+ * The functions that return a pointer report an error in errno, which the
+ * library's own logging must not change, here at LOG_DEBUG to a log whose
+ * every write fails: an endpoint that is open (EEXIST), and a device node
+ * whose open() fails (ENOENT).
+ */
+static void test_pointer_errno_logged(void)
+{
+	FILE *log = full_log();
+	struct cxlmi_ctx *ctx = cxlmi_new_ctx(log, LOG_DEBUG);
+	struct cxlmi_endpoint *ep, *ep2;
+	int err;
+
+	if (!ctx) {
+		check(false, "cannot create a context");
+		fclose(log);
+		return;
+	}
+	cxlmi_set_probe_enabled(ctx, false);
+	fake_reset();
+	ep = cxlmi_open(ctx, "fake0");
+	check(ep != NULL, "full log, open: errno=%d", errno);
+	errno = SENTINEL;
+	ep2 = cxlmi_open(ctx, "fake0");
+	err = errno;
+	check(!ep2 && err == EEXIST, "full log, ioctl, open twice: errno=%d",
+	      err);
+
+	ep = cxlmi_open_mctp(ctx, 1, 50);
+	check(ep != NULL, "full log, open_mctp: errno=%d", errno);
+	errno = SENTINEL;
+	ep2 = cxlmi_open_mctp(ctx, 1, 50);
+	err = errno;
+	check(!ep2 && err == EEXIST, "full log, mctp, open twice: errno=%d",
+	      err);
+
+	fake.open_errno = ENOENT;
+	errno = SENTINEL;
+	ep2 = cxlmi_open(ctx, "fake1");
+	err = errno;
+	check(!ep2 && err == ENOENT, "full log, open() fails: errno=%d", err);
+	fake_reset();
+
+	cxlmi_free_ctx(ctx);
+	fclose(log);
+}
+
+/*
  * cxlmi_scan() opens each character device in /dev/cxl that is not
  * open, and returns how many it opened. A rescan opens what has
  * appeared since, and leaves alone, without a word, what is open.
@@ -1979,6 +2088,7 @@ int main(void)
 	test_variable_length(&e);
 	test_tunnel_success(&e);
 	test_transport_errno(&e);
+	test_transport_errno_passthrough(&e);
 	test_ioctl_retval_width(&e);
 	test_short_send(&e);
 	test_wrong_tag(&e);
@@ -2016,8 +2126,11 @@ int main(void)
 	test_mctp_beside_mock();
 	test_scan();
 
+	test_pointer_errno_logged();
+
 	env_open(&e, full_log(), 9);
 	test_transport_errno(&e);
+	test_transport_errno_passthrough(&e);
 	test_short_send(&e);
 	test_wrong_tag(&e);
 	env_close(&e);

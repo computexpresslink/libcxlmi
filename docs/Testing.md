@@ -1419,7 +1419,10 @@ input payload, and the replies, each a control byte (reply, malformed reply
 or no reply, a return code, a payload length in or out of the command's
 range), a return code, a length and the payload. The table gives each
 command's output buffer exactly the room `libcxlmi.h` asks for, so a parser
-that writes one byte too many is caught.
+that writes one byte too many is caught. Every result is 0, a 16-bit CXL
+return code or a negative errno from -1 to -4095, or the target aborts; and
+`fuzz-tunnel`, whose ioctl never fails with EPERM, aborts on `-EPERM` (-1),
+which only a failure that did not come from errno could give.
 
 The library itself is built with `-fsanitize=fuzzer-no-link` for libFuzzer
 to see its branches, so the targets need their own build, with clang and a

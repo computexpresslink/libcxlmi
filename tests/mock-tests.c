@@ -17293,6 +17293,146 @@ static int test_mock_handler_delay_timeout(void)
 	return 0;
 }
 
+/*
+ * A command's result is the value it returns: errno is not consulted.
+ * Before each command errno is set to a value that a library which read
+ * it, or returned -1 for any failure, would return or be taken to return
+ * instead. Nothing is said of errno after the command. Run with a log at
+ * @lvl to @log.
+ */
+static int errno_cases(FILE *log, int lvl, const char *logname)
+{
+	struct cxlmi_cmd_identify_rsp id_pl = { .vendor_id = 0x1234 }, id;
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
+	struct cxlmi_tunnel_info bad_path = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_PORT, 256 });
+	struct cxlmi_cmd_fmapi_get_ld_allocations_req ld_req = {
+		.ld_allocation_list_limit = 2,
+	};
+	_Alignas(8) uint8_t ld_ret[sizeof(struct cxlmi_cmd_fmapi_get_ld_allocations_rsp) +
+				   2 * sizeof(struct cxlmi_cmd_fmapi_ld_allocations_list)];
+	/* Number of LDs 2, List Length 200, room for 2 entries */
+	uint8_t ld_over[4 + 2 * 16] = { 2, 0, 0, 200 };
+	/* List Length 2, one entry */
+	uint8_t ld_short[4 + 16] = { 2, 0, 0, 2 };
+	unsigned int calls;
+	int bad = 0;
+
+#define ERRNO_CASE(preset, call, want, what) do {			\
+	int rc_;							\
+									\
+	errno = (preset);						\
+	rc_ = (call);							\
+	if (rc_ != (want)) {						\
+		fprintf(stderr, "\n    %s, %s: got %d, expected %d "	\
+			"(errno was %d)\n", logname, what, rc_, (want),	\
+			(preset));					\
+		bad = 1;						\
+	}								\
+} while (0)
+
+	memset(&hd, 0, sizeof(hd));
+	test_ctx = cxlmi_new_ctx(log, lvl);
+	if (!test_ctx)
+		return 1;
+	test_ep = cxlmi_open_mock(test_ctx);
+	if (!test_ep ||
+	    cxlmi_mock_set_handler(test_ep, test_handler, &hd)) {
+		teardown();
+		return 1;
+	}
+
+	/* a path the library can't send: nothing is sent */
+	hd.answer.action = CXLMI_MOCK_PASS;
+	calls = hd.calls;
+	ERRNO_CASE(EPROTO, cxlmi_cmd_identify(test_ep, &bad_path, &id),
+		   -EINVAL, "bad tunnel path");
+	if (hd.calls != calls) {
+		fprintf(stderr, "\n    %s, bad tunnel path: sent\n", logname);
+		bad = 1;
+	}
+
+	/* an FM-API command with FM-API disabled */
+	cxlmi_endpoint_disable_fmapi(test_ep);
+	ERRNO_CASE(EINVAL, cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw),
+		   -EOPNOTSUPP, "FM-API off");
+	cxlmi_endpoint_enable_fmapi(test_ep);
+
+	/* a reply with another tag */
+	hd.answer.action = CXLMI_MOCK_BAD;
+	hd.answer.bad = CXLMI_MOCK_BAD_TAG;
+	hd.answer.rc = CXLMI_RET_SUCCESS;
+	hd.answer.payload = &id_pl;
+	hd.answer.payload_size = sizeof(id_pl);
+	ERRNO_CASE(ETIMEDOUT, cxlmi_cmd_identify(test_ep, NULL, &id),
+		   -EPROTO, "malformed reply");
+
+	/* no reply */
+	hd.answer.action = CXLMI_MOCK_LOST;
+	hd.answer.err = 0;
+	ERRNO_CASE(EPROTO, cxlmi_cmd_identify(test_ep, NULL, &id),
+		   -ETIMEDOUT, "lost");
+	hd.answer.err = EHOSTUNREACH;
+	ERRNO_CASE(ETIMEDOUT, cxlmi_cmd_identify(test_ep, NULL, &id),
+		   -EHOSTUNREACH, "lost, with an errno");
+	hd.answer.err = 0;
+
+	/* 5401h listing more entries than were asked for, or fewer than it says */
+	hd.answer.action = CXLMI_MOCK_REPLY;
+	hd.answer.payload = ld_over;
+	hd.answer.payload_size = sizeof(ld_over);
+	ERRNO_CASE(EPROTO, cxlmi_cmd_fmapi_get_ld_allocations(test_ep, NULL,
+							     &ld_req,
+							     (void *)ld_ret),
+		   -EOVERFLOW, "5401h over-count");
+	hd.answer.payload = ld_short;
+	hd.answer.payload_size = sizeof(ld_short);
+	ERRNO_CASE(EOVERFLOW, cxlmi_cmd_fmapi_get_ld_allocations(test_ep, NULL,
+								 &ld_req,
+								 (void *)ld_ret),
+		   -EPROTO, "5401h short");
+
+	/* a CXL return code, and success */
+	hd.answer.rc = CXLMI_RET_RETRY;
+	hd.answer.payload = NULL;
+	hd.answer.payload_size = 0;
+	ERRNO_CASE(EIO, cxlmi_cmd_identify(test_ep, NULL, &id),
+		   CXLMI_RET_RETRY, "Retry Required");
+	hd.answer.rc = CXLMI_RET_SUCCESS;
+	hd.answer.payload = &id_pl;
+	hd.answer.payload_size = sizeof(id_pl);
+	ERRNO_CASE(EIO, cxlmi_cmd_identify(test_ep, NULL, &id), 0, "success");
+	if (id.vendor_id != 0x1234) {
+		fprintf(stderr, "\n    %s, success: not the reply\n", logname);
+		bad = 1;
+	}
+#undef ERRNO_CASE
+
+	teardown();
+	return bad;
+}
+
+static int test_errno_not_consulted(void)
+{
+	return errno_cases(stderr, LOG_CRIT, "log at LOG_CRIT");
+}
+
+/*
+ * The same, logging every step to a file whose every write fails (and sets
+ * errno ENOSPC): the library's own logging changes nothing returned.
+ */
+static int test_errno_not_consulted_full_log(void)
+{
+	FILE *log = fopen("/dev/full", "w");
+	int rc;
+
+	ASSERT_TRUE(log != NULL, "/dev/full");
+	setvbuf(log, NULL, _IONBF, 0);
+	rc = errno_cases(log, LOG_DEBUG, "/dev/full at LOG_DEBUG");
+	fclose(log);
+	return rc;
+}
+
 /* ============================================================
  * Event Notifications (cxlmi_notify_*)
  * ============================================================ */
@@ -17462,8 +17602,12 @@ static void note_nested(struct cxlmi_endpoint *ep)
 	nh.get_records_rc = cxlmi_cmd_get_event_records(ep, NULL, &get,
 							(void *)evbuf);
 	nh.clear_records_rc = cxlmi_cmd_clear_event_records(ep, NULL, &clr);
+	/* errno, which is not read, says something else each time */
+	errno = EINVAL;
 	nh.process_rc = cxlmi_notify_process(ep, NULL);
+	errno = EINVAL;
 	nh.enable_rc = cxlmi_notify_enable(ep, &cfg);
+	errno = EINVAL;
 	nh.disable_rc = cxlmi_notify_disable(ep);
 	nh.get_enabled_rc = cxlmi_notify_get_enabled(ep,
 						     &nh.get_enabled_events);
@@ -18218,6 +18362,8 @@ int main(void)
 	RUN_TEST(test_mock_handler_unknown);
 	RUN_TEST(test_mock_handler_delay);
 	RUN_TEST(test_mock_handler_delay_timeout);
+	RUN_TEST(test_errno_not_consulted);
+	RUN_TEST(test_errno_not_consulted_full_log);
 
 	TEST_SUITE("Event Notifications");
 	RUN_TEST(test_notify_invalid);

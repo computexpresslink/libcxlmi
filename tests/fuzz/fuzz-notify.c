@@ -68,7 +68,7 @@ static void handler(struct cxlmi_endpoint *ep,
 		     sizeof(ret->records[0]));
 	if (!ret)
 		return;
-	cxlmi_cmd_get_event_records(ep, NULL, &req, ret);
+	fz_rc(cxlmi_cmd_get_event_records(ep, NULL, &req, ret));
 	free(ret);
 }
 
@@ -116,7 +116,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	get_records = flags & 2;
 	cfg.events = events_of(fz_u16(&f));
 
-	if (cxlmi_notify_enable(ep, &cfg)) {
+	if (fz_rc(cxlmi_notify_enable(ep, &cfg))) {
 		/* the 0105h failed: the listener is not open */
 		if (cxlmi_notify_get_fd(ep) >= 0)
 			abort();
@@ -135,24 +135,24 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			size_t len = fz_u16(&f) % (MSG_MAX + 1);
 
 			fz_copy(&f, msg, len);
-			if (cxlmi_mock_inject_request(ep, type, tag, msg,
-						      len) == -EAGAIN)
-				cxlmi_notify_process(ep, NULL);
+			if (fz_rc(cxlmi_mock_inject_request(ep, type, tag, msg,
+							   len)) == -EAGAIN)
+				fz_rc(cxlmi_notify_process(ep, NULL));
 			break;
 		}
 		case 2:
-			cxlmi_notify_process(ep, NULL);
+			fz_rc(cxlmi_notify_process(ep, NULL));
 			break;
 		case 3:
-			cxlmi_notify_get_enabled(ep, &events);
+			fz_rc(cxlmi_notify_get_enabled(ep, &events));
 			cfg.events = events_of(op / 5);
-			cxlmi_notify_enable(ep, &cfg);
+			fz_rc(cxlmi_notify_enable(ep, &cfg));
 			break;
 		}
 	}
 
-	cxlmi_notify_process(ep, NULL);
-	cxlmi_notify_disable(ep);
+	fz_rc(cxlmi_notify_process(ep, NULL));
+	fz_rc(cxlmi_notify_disable(ep));
 out:
 	fz_mock_input = NULL;
 	cxlmi_close(ep);
