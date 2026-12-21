@@ -69,7 +69,7 @@ struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
  * D-Bus, to find MCTP endpoints that report support for CXL over MCTP.
  *
  * This requires libcxlmi to be compiled with D-Bus support; if not, this
- * will return -1.
+ * will return -1 with errno set to EOPNOTSUPP.
  *
  * Both the OpenBMC D-Bus names (mctpd up to v1.1) and the Code Construct
  * ones (mctpd v2.0 and later) are tried, starting with the one selected by

@@ -338,7 +338,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_open(ctx, devname)` - Open CXL device (e.g., "mem0")
 - `cxlmi.cxlmi_open_mctp(ctx, net, eid)` - Open MCTP endpoint
 - `cxlmi.cxlmi_scan(ctx)` - Scan /dev/cxl/ for ioctl endpoints; returns how many this scan opened, or -1
-- `cxlmi.cxlmi_scan_mctp(ctx)` - Scan for MCTP endpoints (requires D-Bus)
+- `cxlmi.cxlmi_scan_mctp(ctx)` - Scan for MCTP endpoints (requires D-Bus: without it, -1 with errno `EOPNOTSUPP`)
 - `cxlmi.cxlmi_close(ep)` - Close endpoint
 
 #### Endpoint Configuration

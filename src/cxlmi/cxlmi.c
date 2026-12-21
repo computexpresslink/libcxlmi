@@ -1618,6 +1618,8 @@ out:
 
 CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 {
+	/* there is no mctpd to ask */
+	errno = EOPNOTSUPP;
 	return -1;
 }
 

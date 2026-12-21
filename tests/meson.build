@@ -9,9 +9,11 @@ executable(
     include_directories: [inc]
 )
 
+# mock-tests checks what cxlmi_scan_mctp() does in a build without D-Bus
 mock_tests = executable(
     'mock-tests',
     ['mock-tests.c'],
+    c_args: ['-DTEST_HAVE_DBUS=@0@'.format(libdbus_dep.found() ? 1 : 0)],
     dependencies: libcxlmi_dep,
     include_directories: [inc]
 )

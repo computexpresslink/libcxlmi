@@ -3086,6 +3086,29 @@ static int test_transport_values(void)
 	return 0;
 }
 
+/*
+ * Built without D-Bus, cxlmi_scan_mctp() cannot ask mctpd: -1, with errno
+ * EOPNOTSUPP, having opened nothing. With D-Bus, scan-mctp-tests runs it.
+ */
+static int test_scan_mctp_without_dbus(void)
+{
+#if TEST_HAVE_DBUS
+	printf("(built with D-Bus) ");
+#else
+	struct cxlmi_ctx *ctx = cxlmi_new_ctx(stderr, LOG_ERR);
+	int rc;
+
+	ASSERT_TRUE(ctx != NULL, "failed to create context");
+	errno = 0;
+	rc = cxlmi_scan_mctp(ctx);
+	ASSERT_EQ(rc, -1, "scan without D-Bus");
+	ASSERT_EQ(errno, EOPNOTSUPP, "errno");
+	ASSERT_TRUE(cxlmi_first_endpoint(ctx) == NULL, "opened an endpoint");
+	cxlmi_free_ctx(ctx);
+#endif
+	return 0;
+}
+
 /* A mock endpoint is not held to the MCTP transport's timeout limit */
 static int test_mock_timeout(void)
 {
@@ -17647,6 +17670,7 @@ int main(void)
 	RUN_TEST(test_mock_endpoint_getters);
 	RUN_TEST(test_endpoint_getters_no_endpoint);
 	RUN_TEST(test_transport_values);
+	RUN_TEST(test_scan_mctp_without_dbus);
 	RUN_TEST(test_mock_timeout);
 	RUN_TEST(test_cmd_event_notification);
 

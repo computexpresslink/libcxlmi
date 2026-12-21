@@ -595,7 +595,7 @@ meson setup -Dlibdbus=enabled -Dmctpd=(openbmc | codeconstruct) build
 mctpd has used two sets of D-Bus names: the OpenBMC ones (`xyz.openbmc_project.MCTP`) up to v1.1, and its
 own (`au.com.codeconstruct.MCTP1`) as of [mctpd v2](https://codeconstruct.com.au/docs/mctp-utils-v2-0-release/).
 A scan works with either: the `mctpd` option only selects which one is tried first, "openbmc" (the default)
-or "codeconstruct".
+or "codeconstruct". Without D-Bus support, `cxlmi_scan_mctp()` fails with `errno` set to `EOPNOTSUPP`.
 
 To build the Python bindings (see [Python.md](docs/Python.md) for their requirements):
 ```
