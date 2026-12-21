@@ -21504,13 +21504,461 @@ static int test_endian_gdt_config(void)
 }
 
 /*
+ * The Global Memory Access Endpoint (GAE) command set (58h), CXL r4.0
+ * Section 7.7.14 and Table 8-397: a host's commands to its GAE.
+ */
+#define GAE_SET 0x58
+
+/* An Identify GAE result (Table 7-159) with room for @n vPPBs */
+#define GAE_ID_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_identify_gae_rsp) + \
+	 (n) * sizeof(struct cxlmi_cmd_fmapi_gae_vppb_info))
+
+/*
+ * An Identify GAE response (Table 7-159) of @n vPPB entries reporting
+ * @count, every reserved bit and byte set; returns its length
+ */
+static size_t identify_gae_rsp(uint8_t *r, unsigned int n, uint8_t count)
+{
+	unsigned int i;
+
+	write_le16(&r[0], 0xffff);	/* bit 15 reserved */
+	write_le16(&r[2], 0x1234);	/* Total Number of Supported Threads */
+	write_le16(&r[4], 0x0567);	/* Number of Available Threads */
+	r[6] = 1;			/* Start vPPB Instance */
+	r[7] = count;			/* Number of vPPBs */
+	for (i = 0; i < n; i++) {
+		write_le16(&r[8 + 4 * i], 0x100 * (i + 1));
+		r[8 + 4 * i + 2] = 0xff;
+		r[8 + 4 * i + 3] = 0xff;
+	}
+	return 8 + 4 * n;
+}
+
+/*
+ * Identify GAE (5800h): the 2-byte request of Table 7-158, and the
+ * response of Tables 7-159 and 7-160 decoded, bit 15 of the PID support
+ * word and the reserved bytes of each entry cleared.
+ */
+static int test_cmd_fmapi_identify_gae(void)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .start_vppb = 1,
+							.num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(3)], rsp[GAE_ID_SZ(2)], payload[16];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	len = identify_gae_rsp(rsp, 2, 2);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x00, "command should be 00h");
+	ASSERT_EQ(payload_size, 2, "request payload is 2 bytes");
+	ASSERT_EQ(payload[0], 1, "Start vPPB Instance at 0h");
+	ASSERT_EQ(payload[1], 2, "Number of vPPBs at 1h");
+
+	ASSERT_EQ(ret->pid_support, 0x7fff, "bit 15 not cleared");
+	ASSERT_EQ(ret->pid_support & CXLMI_GAE_ENABLED_PIDS_MASK, 0xfff,
+		  "Total Number of Supported Enabled PIDs");
+	ASSERT_TRUE(ret->pid_support & CXLMI_GAE_EGRESS_VENDPREFIXL0_SUPPORTED,
+		    "bit 12");
+	ASSERT_TRUE(ret->pid_support & CXLMI_GAE_INGRESS_VENDPREFIXL0_SUPPORTED,
+		    "bit 13");
+	ASSERT_TRUE(ret->pid_support & CXLMI_GAE_GFAM_GIM_CONFIG_SUPPORTED,
+		    "bit 14");
+	ASSERT_EQ(ret->total_threads, 0x1234, "Total Number of Supported Threads");
+	ASSERT_EQ(ret->available_threads, 0x0567, "Number of Available Threads");
+	ASSERT_EQ(ret->start_vppb, 1, "Start vPPB Instance");
+	ASSERT_EQ(ret->num_vppbs, 2, "Number of vPPBs");
+	for (i = 0; i < 2; i++) {
+		ASSERT_EQ(ret->vppb_list[i].num_fast_segments, 0x100 * (i + 1),
+			  "Number of FAST Segments");
+		ASSERT_EQ(ret->vppb_list[i].rsvd[0], 0, "reserved byte 2h");
+		ASSERT_EQ(ret->vppb_list[i].rsvd[1], 0, "reserved byte 3h");
+	}
+	for (i = GAE_ID_SZ(2); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the vPPBs returned");
+	return 0;
+}
+
+/* Invalid Input passes through, the output untouched */
+static int test_cmd_fmapi_identify_gae_error(void)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 1 };
+	uint8_t ret_buf[GAE_ID_SZ(1)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t i;
+	int rc;
+
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_INPUT, NULL, 0);
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* More vPPBs reported than asked for, while the bytes fit */
+static int test_cmd_fmapi_identify_gae_too_many(void)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(3)], rsp[GAE_ID_SZ(2)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	len = identify_gae_rsp(rsp, 2, 3);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EOVERFLOW, "more vPPBs than requested");
+	ASSERT_EQ(ret->num_vppbs, 0, "vPPBs reported");
+	for (i = GAE_ID_SZ(0); i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "vPPBs written for a refused reply");
+	return 0;
+}
+
+/* Fewer vPPB entries than the reply reports */
+static int test_cmd_fmapi_identify_gae_short(void)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(2)], rsp[GAE_ID_SZ(2)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t len;
+	int rc;
+
+	len = identify_gae_rsp(rsp, 2, 2);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				len - 1);
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, -EPROTO, "vPPBs missing from the response");
+	ASSERT_EQ(ret->num_vppbs, 0, "vPPBs reported");
+	return 0;
+}
+
+/*
+ * A reply longer than the room asked for: refused by the strict mock,
+ * clamped by the other, the vPPBs it reports within the room
+ */
+static int test_cmd_fmapi_identify_gae_long(void)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 2 };
+	uint8_t ret_buf[GAE_ID_SZ(2)], rsp[GAE_ID_SZ(3)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)ret_buf;
+	size_t len;
+	int rc;
+
+	len = identify_gae_rsp(rsp, 3, 2);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+
+	cxlmi_mock_set_strict(test_ep, false);
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+	ASSERT_EQ(ret->num_vppbs, 2, "Number of vPPBs");
+	ASSERT_EQ(ret->vppb_list[1].num_fast_segments, 0x200, "second vPPB");
+	return 0;
+}
+
+/*
+ * The two byte vectors of the GAE set, the response of Table 7-162 or
+ * 7-165: Get PID Interrupt Vector (5801h) and Get PID Access Vectors
+ * (5802h). A result with room for @n bytes.
+ */
+#define GAE_VEC_SZ(n) \
+	(sizeof(struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp) + (n))
+
+static const uint8_t gae_vec_ops[] = { 0x01, 0x02 };
+
+/* Send 58h command @op for @count bytes from @start into @ret */
+static int gae_vec_cmd(uint8_t op, uint32_t start, uint32_t count,
+		       uint8_t flags, void *ret)
+{
+	if (op == 0x01) {
+		struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req req = {
+			.start_byte = start, .num_bytes = count, .flags = flags,
+		};
+
+		return cxlmi_cmd_fmapi_get_pid_interrupt_vector(test_ep, NULL,
+								&req, ret);
+	} else {
+		struct cxlmi_cmd_fmapi_get_pid_access_vectors_req req = {
+			.start_byte = start, .num_bytes = count,
+		};
+
+		return cxlmi_cmd_fmapi_get_pid_access_vectors(test_ep, NULL,
+							      &req, ret);
+	}
+}
+
+/* A Number of Bytes of @count, then @n bytes A0h, A1h, ...; its length */
+static size_t gae_vec_rsp(uint8_t *r, uint32_t count, unsigned int n)
+{
+	unsigned int i;
+
+	write_le32(&r[0], count);
+	for (i = 0; i < n; i++)
+		r[4 + i] = 0xa0 + i;
+	return 4 + n;
+}
+
+/*
+ * Get PID Interrupt Vector (5801h): the 9-byte request of Table 7-161,
+ * the reserved bits 7:1 of byte 8h cleared; and the Vector Data of Table
+ * 7-162 at 4h
+ */
+static int test_cmd_fmapi_get_pid_interrupt_vector(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(8)], rsp[GAE_VEC_SZ(6)], payload[16];
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *ret =
+		(void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	len = gae_vec_rsp(rsp, 6, 6);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x01, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = gae_vec_cmd(0x01, 0x01020304, 8, 0xff, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x01, "command should be 01h");
+	ASSERT_EQ(payload_size, 9, "request payload is 9 bytes");
+	ASSERT_EQ(read_le32(&payload[0]), 0x01020304, "Start Byte at 0h");
+	ASSERT_EQ(read_le32(&payload[4]), 8, "Number of Bytes at 4h");
+	ASSERT_EQ(payload[8], CXLMI_GAE_PID_IRQ_CLEAR_ON_READ,
+		  "Clear on Read, bits 7:1 reserved");
+
+	ASSERT_EQ(ret->num_bytes, 6, "Number of Bytes");
+	for (i = 0; i < 6; i++)
+		ASSERT_EQ(ret->vector_data[i], 0xa0 + i, "Vector Data");
+	ASSERT_EQ(ret->vector_data[6], 0x5a, "wrote past the bytes returned");
+	return 0;
+}
+
+/*
+ * Get PID Access Vectors (5802h): Table 7-164 prints Number of Bytes at
+ * 1h (D11); the request is 8 bytes, Number of Bytes at 4h
+ */
+static int test_cmd_fmapi_get_pid_access_vectors_d11(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(4)], rsp[GAE_VEC_SZ(4)], payload[16];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t payload_size = sizeof(payload), len, i;
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	len = gae_vec_rsp(rsp, 4, 4);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GAE_SET, 0x02, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = gae_vec_cmd(0x02, CXLMI_GAE_VTV_OFFSET + 0x1fc, 4, 0, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GAE_SET, "command set should be 58h");
+	ASSERT_EQ(cmd, 0x02, "command should be 02h");
+	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
+	ASSERT_EQ(read_le32(&payload[0]), 0x3fc, "Start Byte at 0h");
+	ASSERT_EQ(read_le32(&payload[4]), 4, "Number of Bytes at 4h, not 1h");
+
+	ASSERT_EQ(ret->num_bytes, 4, "Number of Bytes");
+	for (i = 0; i < 4; i++)
+		ASSERT_EQ(ret->vector_data[i], 0xa0 + i, "Vector Data");
+	return 0;
+}
+
+/* Invalid Input passes through, the output untouched */
+static int test_cmd_fmapi_gae_vector_error(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(1)];
+	size_t i, k;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_vec_ops); i++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
+					CXLMI_RET_INPUT, NULL, 0);
+		rc = gae_vec_cmd(gae_vec_ops[i], 0x400, 1, 0, ret_buf);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+		for (k = 0; k < sizeof(ret_buf); k++)
+			ASSERT_EQ(ret_buf[k], 0x5a,
+				  "output written for a failed command");
+	}
+	return 0;
+}
+
+/*
+ * More bytes reported than asked for, one more or several, while they fit:
+ * the buffer untouched
+ */
+static int test_cmd_fmapi_gae_vector_too_many(void)
+{
+	static const uint32_t reported[] = { 5, 8 };
+	uint8_t ret_buf[GAE_VEC_SZ(8)], rsp[GAE_VEC_SZ(4)];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t len, i, j, k;
+	int rc;
+
+	for (j = 0; j < sizeof(reported) / sizeof(reported[0]); j++) {
+		len = gae_vec_rsp(rsp, reported[j], 4);
+		for (i = 0; i < sizeof(gae_vec_ops); i++) {
+			memset(ret_buf, 0x5a, sizeof(ret_buf));
+			ASSERT_EQ(setup(), 0, "setup failed");
+			cxlmi_mock_set_response(test_ep, GAE_SET,
+						gae_vec_ops[i],
+						CXLMI_RET_SUCCESS, rsp, len);
+			rc = gae_vec_cmd(gae_vec_ops[i], 0, 4, 0, ret);
+			teardown();
+
+			ASSERT_EQ(rc, -EOVERFLOW, "more bytes than requested");
+			ASSERT_EQ(ret->num_bytes, 0, "bytes reported");
+			for (k = GAE_VEC_SZ(0); k < sizeof(ret_buf); k++)
+				ASSERT_EQ(ret_buf[k], 0x5a,
+					  "bytes written for a refused reply");
+		}
+	}
+	return 0;
+}
+
+/* Fewer bytes than the reply reports */
+static int test_cmd_fmapi_gae_vector_short(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(8)], rsp[GAE_VEC_SZ(8)];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	len = gae_vec_rsp(rsp, 8, 7);
+	for (i = 0; i < sizeof(gae_vec_ops); i++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = gae_vec_cmd(gae_vec_ops[i], 0, 8, 0, ret);
+		teardown();
+
+		ASSERT_EQ(rc, -EPROTO, "bytes missing from the response");
+		ASSERT_EQ(ret->num_bytes, 0, "bytes reported");
+	}
+	return 0;
+}
+
+/*
+ * A reply longer than the room asked for: refused by the strict mock,
+ * clamped by the other
+ */
+static int test_cmd_fmapi_gae_vector_long(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(4)], rsp[GAE_VEC_SZ(6)];
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret =
+		(void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	len = gae_vec_rsp(rsp, 4, 6);
+	for (i = 0; i < sizeof(gae_vec_ops); i++) {
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = gae_vec_cmd(gae_vec_ops[i], 0, 4, 0, ret);
+		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+
+		cxlmi_mock_set_strict(test_ep, false);
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
+					CXLMI_RET_SUCCESS, rsp, len);
+		rc = gae_vec_cmd(gae_vec_ops[i], 0, 4, 0, ret);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+		ASSERT_EQ(ret->num_bytes, 4, "Number of Bytes");
+		ASSERT_EQ(ret->vector_data[3], 0xa3, "Vector Data");
+	}
+	return 0;
+}
+
+/*
+ * 0xffffffff bytes do not fit in one CCI message: no more are asked for
+ * than do, 0xfffff - 4
+ */
+static int test_cmd_fmapi_gae_vector_huge_count(void)
+{
+	uint8_t ret_buf[GAE_VEC_SZ(1)], payload[16];
+	size_t payload_size, i;
+	int rc;
+
+	for (i = 0; i < sizeof(gae_vec_ops); i++) {
+		payload_size = sizeof(payload);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
+					CXLMI_RET_INPUT, NULL, 0);
+		rc = gae_vec_cmd(gae_vec_ops[i], 0, 0xffffffff, 0, ret_buf);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
+		ASSERT_EQ(read_le32(&payload[4]), 0xfffff - 4,
+			  "Number of Bytes not limited to one message");
+	}
+	return 0;
+}
+
+/*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
- * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
- * command set this file covers.
+ * 8-308, Table 8-215): an endpoint without FM-API sends them. The GAE
+ * commands (58h) are (Table 8-397): it does not. One row per command set
+ * this file covers.
  */
 static int test_gfam_fmapi_gate(void)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
+	struct cxlmi_cmd_fmapi_identify_gae_req gae_req = { 0 };
+	struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
 	uint8_t rsp[IDENTIFY_GFD_SZ];
 	unsigned int sent, before;
 	int rc;
@@ -21527,6 +21975,13 @@ static int test_gfam_fmapi_gate(void)
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4900h without FM-API");
 	ASSERT_EQ(sent, before + 1, "4900h sent without FM-API");
+
+	/* 58h: Identify GAE */
+	before = sent;
+	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &gae_req, &gae);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(rc, -EOPNOTSUPP, "5800h without FM-API");
+	ASSERT_EQ(sent, before, "5800h sent without FM-API");
 
 	teardown();
 	return 0;
@@ -21961,6 +22416,20 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_error);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_bad_op);
+
+	TEST_SUITE("FM-API GAE Commands");
+	RUN_TEST(test_cmd_fmapi_identify_gae);
+	RUN_TEST(test_cmd_fmapi_identify_gae_error);
+	RUN_TEST(test_cmd_fmapi_identify_gae_too_many);
+	RUN_TEST(test_cmd_fmapi_identify_gae_short);
+	RUN_TEST(test_cmd_fmapi_identify_gae_long);
+	RUN_TEST(test_cmd_fmapi_get_pid_interrupt_vector);
+	RUN_TEST(test_cmd_fmapi_get_pid_access_vectors_d11);
+	RUN_TEST(test_cmd_fmapi_gae_vector_error);
+	RUN_TEST(test_cmd_fmapi_gae_vector_too_many);
+	RUN_TEST(test_cmd_fmapi_gae_vector_short);
+	RUN_TEST(test_cmd_fmapi_gae_vector_long);
+	RUN_TEST(test_cmd_fmapi_gae_vector_huge_count);
 
 	TEST_SUITE("Error Code Handling");
 	RUN_TEST(test_error_code_busy);

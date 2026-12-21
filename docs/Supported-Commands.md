@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **87%** (144 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **89%** (147 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -125,7 +125,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## FM-API Commands (~78% supported)
+## FM-API Commands (~82% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -196,9 +196,9 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `5715h`        | [Get VCS LDST Access Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-vcs-ldst-access-vector-5715h) |
 |                                       | ✅ `5716h`        | [Configure VCS LDST Access](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#configure-vcs-ldst-access-5716h) |
 | **Global Access Endpoint (GAE)** |                   |                                            |
-|                                       | `5800h`           | Identify GAE                             |
-|                                       | `5801h`           | Get PID Interrupt Vector                 |
-|                                       | `5802h`           | Get PID Access Vectors                   |
+|                                       | ✅ `5800h`        | [Identify GAE](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-gae-5800h) |
+|                                       | ✅ `5801h`        | [Get PID Interrupt Vector](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-interrupt-vector-5801h) |
+|                                       | ✅ `5802h`        | [Get PID Access Vectors](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-pid-access-vectors-5802h) |
 |                                       | `5803h`           | Get FAST/IDT Capabilities                |
 |                                       | `5804h`           | Set FAST/IDT Configuration               |
 |                                       | `5805h`           | Get FAST Segment Entries                 |

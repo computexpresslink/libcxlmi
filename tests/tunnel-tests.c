@@ -447,6 +447,56 @@ static void test_gfam_list_tags_length(struct env *e)
 	}
 }
 
+/*
+ * The GAE command set (58h) is of the FM API (CXL r4.0 Table 8-397): over
+ * MCTP, Identify GAE goes out as 07h; over the ioctl, it is sent once the
+ * endpoint has FM-API, and not before.
+ */
+static void test_gae_message_types(struct env *e)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = { .num_vppbs = 1 };
+	uint8_t buf[sizeof(struct cxlmi_cmd_fmapi_identify_gae_rsp) +
+		    sizeof(struct cxlmi_cmd_fmapi_gae_vppb_info)];
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret = (void *)buf;
+	struct cxlmi_endpoint *ioctl_ep = e->ep[T_IOCTL];
+	/* one vPPB, of 300h FAST segments */
+	static const uint8_t pl[] = { 0, 0, 0, 0, 0, 0, 0, 1, 0, 3, 0, 0 };
+	int rc, hits;
+
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	rc = cxlmi_cmd_fmapi_identify_gae(e->ep[T_MCTP], NULL, &req, ret);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x07 &&
+	      !strcmp(fake.trace, "send(5800) ") && fake.inner_depth == 0,
+	      "mctp direct Identify GAE: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	fake_reset();
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_fmapi_identify_gae(ioctl_ep, NULL, &req, ret);
+	check(rc == -EOPNOTSUPP && fake.ioctl_hits == hits,
+	      "ioctl Identify GAE, FM-API off: rc=%d, %d ioctls", rc,
+	      fake.ioctl_hits - hits);
+
+	if (cxlmi_endpoint_enable_fmapi(ioctl_ep)) {
+		check(false, "cannot enable FM-API on the ioctl endpoint");
+		return;
+	}
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	hits = fake.ioctl_hits;
+	rc = cxlmi_cmd_fmapi_identify_gae(ioctl_ep, NULL, &req, ret);
+	check(rc == 0 && fake.ioctl_hits == hits + 1 &&
+	      fake.top_opcode == 0x5800 && fake.inner_depth == 0 &&
+	      ret->num_vppbs == 1 &&
+	      ret->vppb_list[0].num_fast_segments == 0x300,
+	      "ioctl Identify GAE, FM-API on: rc=%d, opcode %04x, %u vPPBs",
+	      rc, fake.top_opcode, ret->num_vppbs);
+	cxlmi_endpoint_disable_fmapi(ioctl_ep);
+}
+
 static void test_gfam_message_types(struct env *e)
 {
 	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
@@ -478,6 +528,7 @@ static void test_gfam_message_types(struct env *e)
 
 	test_gfam_two_hops(ep);
 	test_gfam_list_tags_length(e);
+	test_gae_message_types(e);
 }
 
 /*
@@ -2250,6 +2301,8 @@ static void test_probe_gfd(void)
 		      cases[i].type, rc, ep ? onoff(ep) : "-", buf);
 		/* a GFD's own commands go out on the CCI socket, as 08h */
 		if (ep && cases[i].type == 0x04) {
+			struct cxlmi_cmd_fmapi_identify_gae_req gae_req = { 0 };
+			struct cxlmi_cmd_fmapi_identify_gae_rsp gae;
 			struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
 
 			fake_reset();
@@ -2260,6 +2313,15 @@ static void test_probe_gfd(void)
 			      fake.inner_opcode == 0x4900,
 			      "a GFD, FM-API off, Identify GFD: rc=%d, %d sent, type %02xh",
 			      rc, fake.send_types, fake.send_type[0]);
+
+			/* the GAE set is FM-API: not sent */
+			fake_reset();
+			rc = cxlmi_cmd_fmapi_identify_gae(ep, NULL, &gae_req,
+							  &gae);
+			check(rc == -EOPNOTSUPP && fake.send_types == 0 &&
+			      !fake.trace[0],
+			      "a GFD, FM-API off, Identify GAE: rc=%d, %d sent, trace %s",
+			      rc, fake.send_types, fake.trace);
 		}
 		cxlmi_free_ctx(ctx);
 		fclose(log);

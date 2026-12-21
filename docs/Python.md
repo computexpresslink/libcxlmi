@@ -887,6 +887,9 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_fmapi_get_ldst_access_vector()` - Get LDST access vector
 - `cxlmi_cmd_fmapi_get_vcs_ldst_access_vector()` - Get VCS LDST access vector
 - `cxlmi_cmd_fmapi_configure_vcs_ldst_access()` - Configure VCS LDST access
+- `cxlmi_cmd_fmapi_identify_gae()` - Identify GAE
+- `cxlmi_cmd_fmapi_get_pid_interrupt_vector()` - Get PID interrupt vector
+- `cxlmi_cmd_fmapi_get_pid_access_vectors()` - Get PID access vectors (GMV, VTV)
 
 ## Compatibility
 

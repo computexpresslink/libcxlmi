@@ -2389,4 +2389,80 @@ struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req {
 	uint16_t pid_operation; /* PID bits 11:0, Operation bits 14:12 */
 } __attribute__((packed));
 
+
+/*
+ * CXL r4.0 Section 7.7.14.1 Identify GAE (Opcode 5800h), Table 7-158.
+ * vPPB Instance 0 is the GAE; 1 and above are the DSP vPPBs.
+ */
+struct cxlmi_cmd_fmapi_identify_gae_req {
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+} __attribute__((packed));
+
+/* CXL r4.0 Table 7-160, vPPB Global Memory Support Info */
+struct cxlmi_cmd_fmapi_gae_vppb_info {
+	uint16_t num_fast_segments;
+	uint8_t rsvd[2];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 7-159: the response of Identify GAE (5800h) and of
+ * Identify VCS GAE (5900h). pid_support is the Total Number of Supported
+ * Enabled PIDs (bits 11:0, CXLMI_GAE_ENABLED_PIDS_MASK) and the
+ * CXLMI_GAE_*_SUPPORTED bits 14:12.
+ */
+struct cxlmi_cmd_fmapi_identify_gae_rsp {
+	uint16_t pid_support;
+	uint16_t total_threads;
+	uint16_t available_threads;
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+	struct cxlmi_cmd_fmapi_gae_vppb_info vppb_list[];
+} __attribute__((packed));
+
+#define CXLMI_GAE_ENABLED_PIDS_MASK			0x0fff
+#define CXLMI_GAE_EGRESS_VENDPREFIXL0_SUPPORTED		(1 << 12)
+#define CXLMI_GAE_INGRESS_VENDPREFIXL0_SUPPORTED	(1 << 13)
+#define CXLMI_GAE_GFAM_GIM_CONFIG_SUPPORTED		(1 << 14)
+
+/*
+ * CXL r4.0 Section 7.7.14.2 Get PID Interrupt Vector (Opcode 5801h),
+ * Tables 7-161 to 7-163. The vector is 200h bytes, bit n for PID n.
+ */
+struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+	uint8_t flags;
+} __attribute__((packed));
+
+#define CXLMI_GAE_PID_IRQ_CLEAR_ON_READ	(1 << 0)
+#define CXLMI_GAE_PID_VECTOR_SIZE	0x200
+
+struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 7.7.14.3 Get PID Access Vectors (Opcode 5802h), Tables
+ * 7-164 to 7-166. Table 7-164 prints Number of Bytes at 1h, over Start
+ * Byte: it is at 4h, as in 5714h and 5801h. The PID Access Vector is the
+ * GFD Mapping Vector (GMV) at 000h-1FFh and the VendPrefixL0 Target Vector
+ * (VTV) at 200h-3FFh.
+ */
+struct cxlmi_cmd_fmapi_get_pid_access_vectors_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+} __attribute__((packed));
+
+/* CXL r4.0 Table 7-165: also the response of 5901h */
+struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+} __attribute__((packed));
+
+#define CXLMI_GAE_GMV_OFFSET			0x000
+#define CXLMI_GAE_VTV_OFFSET			0x200
+#define CXLMI_GAE_PID_ACCESS_VECTORS_SIZE	0x400
+
 #endif

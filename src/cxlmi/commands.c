@@ -6774,22 +6774,38 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint 
 }
 
 /*
- * Send a Get (VCS) LDST Access Vector request, armed for at most @count
- * bytes of Vector Data, and copy the excerpt of Table 7-154 to @ret.
+ * The response of Get (VCS) LDST Access Vector (CXL r4.0 Table 7-154), Get
+ * PID Interrupt Vector (Table 7-162) and Get (VCS) PID Access Vectors
+ * (Table 7-165): a u32 Number of Bytes, then that many bytes of the vector.
+ * Each command has a struct of its own with this layout.
  */
-static int get_ldst_access_vector(struct cxlmi_endpoint *ep,
-				  struct cxlmi_tunnel_info *ti,
-				  struct cxlmi_cci_msg *req, size_t req_sz,
-				  uint32_t count,
-				  struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret)
+struct byte_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t data[];
+} __attribute__((packed));
+
+#define BYTE_VECTOR_RSP_CHECK(ret, member)				\
+	CXLMI_BUILD_BUG_ON(sizeof(*(ret)) != sizeof(struct byte_vector_rsp) || \
+			   offsetof(__typeof__(*(ret)), member) !=	\
+			   offsetof(struct byte_vector_rsp, data))
+
+/*
+ * Send a request for an excerpt of a byte vector, armed for at most @count
+ * bytes of it, and copy the response to @ret, a struct with the layout of
+ * struct byte_vector_rsp. @what names the vector in logs.
+ */
+static int get_byte_vector(struct cxlmi_endpoint *ep,
+			   struct cxlmi_tunnel_info *ti,
+			   struct cxlmi_cci_msg *req, size_t req_sz,
+			   uint32_t count, const char *what, void *ret_buf)
 {
-	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *rsp_pl;
+	struct byte_vector_rsp *rsp_pl, *ret = ret_buf;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t rsp_sz, rsp_sz_min, pl_len;
-	uint32_t num_bytes;
+	uint32_t n;
 	int rc;
 
-	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl) != 4);
 
 	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
 	rsp_sz = rsp_sz_min + count;
@@ -6801,29 +6817,29 @@ static int get_ldst_access_vector(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
-	rsp_pl = (struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *)rsp->payload;
+	rsp_pl = (struct byte_vector_rsp *)rsp->payload;
 	pl_len = cci_msg_pl_length(rsp);
-	num_bytes = le32_to_cpu(rsp_pl->num_bytes);
+	n = le32_to_cpu(rsp_pl->num_bytes);
 
 	/* neither the response nor the caller has room for more */
-	if (num_bytes > count) {
+	if (n > count) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "%u LDST Access Vector bytes returned, %u requested\n",
-			  num_bytes, count);
+			  "%u %s bytes returned, %u requested\n",
+			  n, what, count);
 		ret->num_bytes = 0;
 		return -EOVERFLOW;
 	}
 
-	if (pl_len < sizeof(*rsp_pl) || pl_len - sizeof(*rsp_pl) < num_bytes) {
+	if (pl_len < sizeof(*rsp_pl) || pl_len - sizeof(*rsp_pl) < n) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "%u LDST Access Vector bytes reported in a %zu byte reply\n",
-			  num_bytes, pl_len);
+			  "%u %s bytes reported in a %zu byte reply\n",
+			  n, what, pl_len);
 		ret->num_bytes = 0;
 		return -EPROTO;
 	}
 
-	ret->num_bytes = num_bytes;
-	memcpy(ret->vector_data, rsp_pl->vector_data, num_bytes);
+	ret->num_bytes = n;
+	memcpy(ret->data, rsp_pl->data, n);
 
 	return rc;
 }
@@ -6839,6 +6855,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *e
 	uint32_t count;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	BYTE_VECTOR_RSP_CHECK(ret, vector_data);
 
 	/* a 32-bit Number of Bytes may not fit: ask for no more than does */
 	count = in->num_bytes;
@@ -6854,7 +6871,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *e
 	req_pl->start_byte = cpu_to_le32(in->start_byte);
 	req_pl->num_bytes = cpu_to_le32(count);
 
-	return get_ldst_access_vector(ep, ti, req, req_sz, count, ret);
+	return get_byte_vector(ep, ti, req, req_sz, count, "LDST Access Vector",
+			       ret);
 }
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
@@ -6868,6 +6886,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoin
 	uint32_t count;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x0c);
+	BYTE_VECTOR_RSP_CHECK(ret, vector_data);
 
 	/* a 32-bit Number of Bytes may not fit: ask for no more than does */
 	count = in->num_bytes;
@@ -6885,7 +6904,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoin
 	req_pl->start_byte = cpu_to_le32(in->start_byte);
 	req_pl->num_bytes = cpu_to_le32(count);
 
-	return get_ldst_access_vector(ep, ti, req, req_sz, count, ret);
+	return get_byte_vector(ep, ti, req, req_sz, count, "LDST Access Vector",
+			       ret);
 }
 
 /*
@@ -6929,6 +6949,160 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint
 					    operation << CXLMI_LDST_ACCESS_OP_SHIFT);
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
+/* CXL r4.0 Table 7-159: bit 15 of the PID support word is reserved */
+#define CXLMI_GAE_PID_SUPPORT_MASK	0x7fff
+
+/*
+ * Send an Identify (VCS) GAE request, armed for at most @count vPPBs, and
+ * copy the response of CXL r4.0 Table 7-159 to @ret
+ */
+static int identify_gae(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
+			struct cxlmi_cci_msg *req, size_t req_sz, uint8_t count,
+			struct cxlmi_cmd_fmapi_identify_gae_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t rsp_sz, rsp_sz_min, pl_len;
+	uint32_t i, num_vppbs;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->vppb_list[0]) != 4);
+
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp_sz = rsp_sz_min + (size_t)count * sizeof(rsp_pl->vppb_list[0]);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_identify_gae_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	num_vppbs = rsp_pl->num_vppbs;
+
+	/* neither the response nor the caller has room for more */
+	if (num_vppbs > count) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "%u vPPBs returned, %u requested\n",
+			  num_vppbs, count);
+		ret->num_vppbs = 0;
+		return -EOVERFLOW;
+	}
+
+	if (pl_len < sizeof(*rsp_pl) ||
+	    (pl_len - sizeof(*rsp_pl)) / sizeof(rsp_pl->vppb_list[0]) < num_vppbs) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u vPPBs reported in a %zu byte reply\n",
+			  num_vppbs, pl_len);
+		ret->num_vppbs = 0;
+		return -EPROTO;
+	}
+
+	ret->pid_support = le16_to_cpu(rsp_pl->pid_support) &
+			   CXLMI_GAE_PID_SUPPORT_MASK;
+	ret->total_threads = le16_to_cpu(rsp_pl->total_threads);
+	ret->available_threads = le16_to_cpu(rsp_pl->available_threads);
+	ret->start_vppb = rsp_pl->start_vppb;
+	ret->num_vppbs = num_vppbs;
+	for (i = 0; i < num_vppbs; i++) {
+		ret->vppb_list[i].num_fast_segments =
+			le16_to_cpu(rsp_pl->vppb_list[i].num_fast_segments);
+		memset(ret->vppb_list[i].rsvd, 0, sizeof(ret->vppb_list[i].rsvd));
+	}
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_IDENTIFY);
+	req_pl = (struct cxlmi_cmd_fmapi_identify_gae_req *)req->payload;
+	req_pl->start_vppb = in->start_vppb;
+	req_pl->num_vppbs = in->num_vppbs;
+
+	return identify_gae(ep, ti, req, req_sz, in->num_vppbs, ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_interrupt_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+	uint32_t count;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 9);
+	BYTE_VECTOR_RSP_CHECK(ret, vector_data);
+
+	/* a 32-bit Number of Bytes may not fit: ask for no more than does */
+	count = in->num_bytes;
+	cci_rsp_size(sizeof(*ret), sizeof(ret->vector_data[0]), &count);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_GET_PID_IRQ_VECTOR);
+	req_pl = (struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *)req->payload;
+	req_pl->start_byte = cpu_to_le32(in->start_byte);
+	req_pl->num_bytes = cpu_to_le32(count);
+	req_pl->flags = in->flags & CXLMI_GAE_PID_IRQ_CLEAR_ON_READ;
+
+	return get_byte_vector(ep, ti, req, req_sz, count,
+			       "PID Interrupt Vector", ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret)
+{
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	size_t req_sz;
+	uint32_t count;
+
+	/* Number of Bytes at 4h: Table 7-164 prints it at 1h */
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+	BYTE_VECTOR_RSP_CHECK(ret, vector_data);
+
+	/* a 32-bit Number of Bytes may not fit: ask for no more than does */
+	count = in->num_bytes;
+	cci_rsp_size(sizeof(*ret), sizeof(ret->vector_data[0]), &count);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GAE, GAE_GET_PID_ACCESS_VECTORS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *)req->payload;
+	req_pl->start_byte = cpu_to_le32(in->start_byte);
+	req_pl->num_bytes = cpu_to_le32(count);
+
+	return get_byte_vector(ep, ti, req, req_sz, count,
+			       "PID Access Vectors", ret);
 }
 
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,

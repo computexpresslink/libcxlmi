@@ -1794,6 +1794,134 @@ out:
 }
 
 /*
+ * The GAE commands (58h) are a host's, to the GAE of its switch: each SKIPs
+ * on an endpoint that is not one, which answers Unsupported.
+ */
+static void test_identify_gae(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_identify_gae_req req = {0};
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + sizeof(rsp->vppb_list[0]));
+	if (!rsp) {
+		TEST_FAIL("identify_gae", "allocation failed");
+		return;
+	}
+
+	/* vPPB 0, the GAE itself */
+	req.start_vppb = 0;
+	req.num_vppbs = 1;
+
+	rc = cxlmi_cmd_fmapi_identify_gae(ep, get_tunnel_info(), &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("identify_gae", "not a GAE");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("identify_gae", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("identify_gae");
+	if (verbose) {
+		printf("           enabled PIDs: %u, threads: %u of %u available\n",
+		       rsp->pid_support & CXLMI_GAE_ENABLED_PIDS_MASK,
+		       rsp->available_threads, rsp->total_threads);
+		for (int i = 0; i < rsp->num_vppbs; i++)
+			printf("             [%u] FAST segments: %u\n",
+			       rsp->start_vppb + i,
+			       rsp->vppb_list[i].num_fast_segments);
+	}
+out:
+	free(rsp);
+}
+
+static void print_pid_vector(const char *name, uint32_t start, uint32_t n,
+			     const uint8_t *data)
+{
+	printf("           %s, %u bytes, PIDs set:", name, n);
+	for (unsigned int b = 0; b < n * 8; b++)
+		if (data[b / 8] & (1 << (b % 8)))
+			printf(" 0x%03x", (start * 8 + b) & 0xfff);
+	printf("\n");
+}
+
+static void test_get_pid_interrupt_vector(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + CXLMI_GAE_PID_VECTOR_SIZE);
+	if (!rsp) {
+		TEST_FAIL("get_pid_interrupt_vector", "allocation failed");
+		return;
+	}
+
+	/* the whole vector, and without Clear on Read: it is left as it is */
+	req.start_byte = 0;
+	req.num_bytes = CXLMI_GAE_PID_VECTOR_SIZE;
+	req.flags = 0;
+
+	rc = cxlmi_cmd_fmapi_get_pid_interrupt_vector(ep, get_tunnel_info(),
+						      &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_pid_interrupt_vector", "not a GAE");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_pid_interrupt_vector", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_pid_interrupt_vector");
+	if (verbose)
+		print_pid_vector("PID Interrupt Vector", 0, rsp->num_bytes,
+				 rsp->vector_data);
+out:
+	free(rsp);
+}
+
+/*
+ * The GMV: the first half of the PID Access Vectors. 200h bytes and a
+ * 4-byte header fit a 1024-byte message.
+ */
+static void test_get_pid_access_vectors(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req req = {0};
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *rsp;
+	int rc;
+
+	rsp = calloc(1, sizeof(*rsp) + CXLMI_GAE_PID_VECTOR_SIZE);
+	if (!rsp) {
+		TEST_FAIL("get_pid_access_vectors", "allocation failed");
+		return;
+	}
+
+	req.start_byte = CXLMI_GAE_GMV_OFFSET;
+	req.num_bytes = CXLMI_GAE_PID_VECTOR_SIZE;
+
+	rc = cxlmi_cmd_fmapi_get_pid_access_vectors(ep, get_tunnel_info(),
+						    &req, rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_pid_access_vectors", "not a GAE");
+		goto out;
+	}
+	if (rc) {
+		TEST_FAIL("get_pid_access_vectors", rc_str(rc));
+		goto out;
+	}
+
+	TEST_PASS("get_pid_access_vectors");
+	if (verbose)
+		print_pid_vector("GFD Mapping Vector", 0, rsp->num_bytes,
+				 rsp->vector_data);
+out:
+	free(rsp);
+}
+
+/*
  * Tunneling Tests - Exercise commands through switch/MLD tunneling
  *
  * These tests verify that commands can be properly tunneled:
@@ -2125,6 +2253,11 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_cid_rerouter_entries(ep);
 	test_get_ldst_access_vector(ep);
 	test_get_vcs_ldst_access_vector(ep);
+
+	/* GAE Commands */
+	test_identify_gae(ep);
+	test_get_pid_interrupt_vector(ep);
+	test_get_pid_access_vectors(ep);
 
 	/* Auto-detect tunnel targets and run tunneling tests */
 	auto_detect_tunnel_targets(ep);

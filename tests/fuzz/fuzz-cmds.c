@@ -919,6 +919,39 @@ VAR_RET(cxlmi_cmd_fmapi_get_vcs_ldst_access_vector,
 	LAV_ROOM(in->num_bytes))
 VAR_CALL(cxlmi_cmd_fmapi_get_vcs_ldst_access_vector)
 
+/* 5800h: room for Number of vPPBs entries */
+VAR_IN(cxlmi_cmd_fmapi_identify_gae,
+       sizeof(struct cxlmi_cmd_fmapi_identify_gae_req))
+VAR_FIX(cxlmi_cmd_fmapi_identify_gae, cxlmi_cmd_fmapi_identify_gae_req,
+	in->num_vppbs = p[0])
+VAR_RET(cxlmi_cmd_fmapi_identify_gae, cxlmi_cmd_fmapi_identify_gae_req,
+	sizeof(struct cxlmi_cmd_fmapi_identify_gae_rsp) +
+	in->num_vppbs * ELEM(cxlmi_cmd_fmapi_identify_gae_rsp, vppb_list))
+VAR_CALL(cxlmi_cmd_fmapi_identify_gae)
+
+/* 5801h, 5802h: room for Number of Bytes bytes, as 5714h */
+VAR_IN(cxlmi_cmd_fmapi_get_pid_interrupt_vector,
+       sizeof(struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req))
+VAR_FIX(cxlmi_cmd_fmapi_get_pid_interrupt_vector,
+	cxlmi_cmd_fmapi_get_pid_interrupt_vector_req,
+	in->num_bytes = LAV_BYTES(p))
+VAR_RET(cxlmi_cmd_fmapi_get_pid_interrupt_vector,
+	cxlmi_cmd_fmapi_get_pid_interrupt_vector_req,
+	sizeof(struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp) +
+	LAV_ROOM(in->num_bytes))
+VAR_CALL(cxlmi_cmd_fmapi_get_pid_interrupt_vector)
+
+VAR_IN(cxlmi_cmd_fmapi_get_pid_access_vectors,
+       sizeof(struct cxlmi_cmd_fmapi_get_pid_access_vectors_req))
+VAR_FIX(cxlmi_cmd_fmapi_get_pid_access_vectors,
+	cxlmi_cmd_fmapi_get_pid_access_vectors_req,
+	in->num_bytes = LAV_BYTES(p))
+VAR_RET(cxlmi_cmd_fmapi_get_pid_access_vectors,
+	cxlmi_cmd_fmapi_get_pid_access_vectors_req,
+	sizeof(struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp) +
+	LAV_ROOM(in->num_bytes))
+VAR_CALL(cxlmi_cmd_fmapi_get_pid_access_vectors)
+
 /* 0104h, through the Event Notification API */
 static size_t ret_notify_get_enabled(const void *in, const uint8_t *p)
 {
@@ -1037,6 +1070,9 @@ const struct fz_cmd fz_cmds[] = {
 	VAR(0x5712, cxlmi_cmd_fmapi_get_cid_rerouter_entries),
 	VAR(0x5714, cxlmi_cmd_fmapi_get_ldst_access_vector),
 	VAR(0x5715, cxlmi_cmd_fmapi_get_vcs_ldst_access_vector),
+	VAR(0x5800, cxlmi_cmd_fmapi_identify_gae),
+	VAR(0x5801, cxlmi_cmd_fmapi_get_pid_interrupt_vector),
+	VAR(0x5802, cxlmi_cmd_fmapi_get_pid_access_vectors),
 	{ 0x0104, "cxlmi_notify_get_enabled", NULL, NULL,
 	  ret_notify_get_enabled, call_notify_get_enabled, NULL },
 	{ 0xc000, "cxlmi_cmd_vendor_specific", in_vendor_specific, NULL,

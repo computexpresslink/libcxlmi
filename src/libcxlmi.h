@@ -2508,6 +2508,90 @@ int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req *in);
 
+/*
+ * The Global Memory Access Endpoint (GAE) command set (58h), CXL r4.0
+ * Section 7.7.14 and Table 8-397: a host's commands to the GAE of its
+ * switch, through the switch's Mailbox CCI (Switch Host Mailbox, MG) or
+ * its MCTP-based CCI (P). They are FM-API commands: an endpoint without
+ * FM-API fails them with -EOPNOTSUPP, and over MCTP they go out on the FM
+ * API message type.
+ */
+
+/**
+ * cxlmi_cmd_fmapi_identify_gae() - Identify GAE (5800h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: Start vPPB Instance (0 for the GAE, 1 and above for the DSP vPPBs
+ *	in increasing Device Number, Function Number order) and Number of
+ *	vPPBs, the most entries to return.
+ * @ret: pid_support, the Total Number of Supported Enabled PIDs (bits
+ *	11:0, CXLMI_GAE_ENABLED_PIDS_MASK) and the
+ *	CXLMI_GAE_*_SUPPORTED bits; the Total Number of Supported and the
+ *	Number of Available proxy threads; Start vPPB Instance, Number of
+ *	vPPBs returned, and the Number of FAST Segments of each. Reserved
+ *	bits and bytes are returned as 0. It must have room for
+ *	@in->num_vppbs entries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GAE returns more vPPBs than were requested, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_identify_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_pid_interrupt_vector() - Get PID Interrupt Vector
+ *	(5801h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: Start Byte, the offset into the 200h-byte PID Interrupt Vector,
+ *	Number of Bytes, the most bytes to return, and flags,
+ *	CXLMI_GAE_PID_IRQ_CLEAR_ON_READ or 0; reserved bits are sent as 0.
+ *	No more bytes are asked for than fit in one CCI message.
+ * @ret: Number of Bytes returned, and the Vector Data from Start Byte: bit
+ *	n of the vector set if the GAE received a GAM from PID n since it
+ *	was last cleared. It must have room for @in->num_bytes bytes.
+ *
+ * Clear on Read clears the whole vector when the command completes, not
+ * only the bytes returned (CXL r4.0 Table 7-161): a read of part of it
+ * loses the bits of the rest, so read all 200h bytes to clear it. A reply
+ * the library refuses (-EOVERFLOW, -EPROTO) has cleared it too.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GAE returns more bytes than were requested, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_fmapi_get_pid_interrupt_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *ret);
+
+/**
+ * cxlmi_cmd_fmapi_get_pid_access_vectors() - Get PID Access Vectors
+ *	(5802h).
+ * @ep: endpoint, a switch Mailbox CCI operating as a GAE
+ * @ti: tunnel information, or NULL
+ * @in: Start Byte, the offset into the 400h-byte PID Access Vector, and
+ *	Number of Bytes, the most bytes to return. No more are asked for
+ *	than fit in one CCI message. The request is 8 bytes, Number of Bytes
+ *	at 4h, although CXL r4.0 Table 7-164 prints it at 1h.
+ * @ret: Number of Bytes returned, and the Vector Data from Start Byte: the
+ *	GFD Mapping Vector at CXLMI_GAE_GMV_OFFSET, bit n set if FAST access
+ *	to PID n is enabled, and the VendPrefixL0 Target Vector at
+ *	CXLMI_GAE_VTV_OFFSET, bit n set if VendPrefixL0 access to PID n is.
+ *	It must have room for @in->num_bytes bytes.
+ *
+ * Return: 0 on success; a CXL return code, Invalid Input if the byte range
+ * exceeds the vector; or a negative errno: -EOVERFLOW if the GAE returns more
+ * bytes than were requested, or -EPROTO if fewer than it reports.
+ */
+int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
+
 
 /**
  * cxlmi_cmd_vendor_specific() - Send a vendor specific command.

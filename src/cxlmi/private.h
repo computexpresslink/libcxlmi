@@ -354,6 +354,10 @@ enum {
 	#define GET_LDST_ACCESS_VECTOR      0x14
 	#define GET_VCS_LDST_ACCESS_VECTOR  0x15
 	#define CONFIGURE_VCS_LDST_ACCESS   0x16
+    GAE = 0x58,
+	#define GAE_IDENTIFY                0x0
+	#define GAE_GET_PID_IRQ_VECTOR      0x1
+	#define GAE_GET_PID_ACCESS_VECTORS  0x2
 };
 
 #if !defined(AF_MCTP)

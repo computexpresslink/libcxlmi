@@ -68,6 +68,10 @@ command set, as per the latest specification.
    * [Get LDST Access Vector (5714h)](#get-ldst-access-vector-5714h)
    * [Get VCS LDST Access Vector (5715h)](#get-vcs-ldst-access-vector-5715h)
    * [Configure VCS LDST Access (5716h)](#configure-vcs-ldst-access-5716h)
+* [Global Memory Access Endpoint (58h)](#global-memory-access-endpoint-58h)
+   * [Identify GAE (5800h)](#identify-gae-5800h)
+   * [Get PID Interrupt Vector (5801h)](#get-pid-interrupt-vector-5801h)
+   * [Get PID Access Vectors (5802h)](#get-pid-access-vectors-5802h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Wed Apr 30 05:02:19 PM PDT 2025 -->
@@ -1873,4 +1877,103 @@ Command name:
 int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req *in);
+   ```
+
+# Global Memory Access Endpoint (58h)
+
+## Identify GAE (5800h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_identify_gae_req {
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_gae_vppb_info {
+	uint16_t num_fast_segments;
+	uint8_t rsvd[2];
+};
+
+struct cxlmi_cmd_fmapi_identify_gae_rsp {
+	uint16_t pid_support;
+	uint16_t total_threads;
+	uint16_t available_threads;
+	uint8_t start_vppb;
+	uint8_t num_vppbs;
+	struct cxlmi_cmd_fmapi_gae_vppb_info vppb_list[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_identify_gae(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_identify_gae_req *in,
+	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
+   ```
+
+## Get PID Interrupt Vector (5801h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+	uint8_t flags;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_pid_interrupt_vector(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *ret);
+   ```
+
+## Get PID Access Vectors (5802h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_access_vectors_req {
+	uint32_t start_byte;
+	uint32_t num_bytes;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp {
+	uint32_t num_bytes;
+	uint8_t vector_data[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
+	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
    ```
