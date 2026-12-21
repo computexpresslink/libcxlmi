@@ -17041,9 +17041,7 @@ static int test_mock_strict_room_for_none(void)
 	ASSERT_EQ(rc, 0, "no payload");
 	teardown();
 
-	errno = 0;
-	ASSERT_EQ(cxlmi_mock_set_strict(NULL, true), -1, "no endpoint");
-	ASSERT_EQ(errno, EINVAL, "no endpoint: errno");
+	ASSERT_EQ(cxlmi_mock_set_strict(NULL, true), -EINVAL, "no endpoint");
 	return 0;
 }
 
@@ -17155,10 +17153,8 @@ static int test_mock_handler_pass(void)
 	ASSERT_EQ(hd.calls, 3, "the handler is not asked once unset");
 	teardown();
 
-	errno = 0;
-	ASSERT_EQ(cxlmi_mock_set_handler(NULL, test_handler, NULL), -1,
+	ASSERT_EQ(cxlmi_mock_set_handler(NULL, test_handler, NULL), -EINVAL,
 		  "no endpoint");
-	ASSERT_EQ(errno, EINVAL, "no endpoint: errno");
 	return 0;
 }
 
@@ -17521,7 +17517,7 @@ static struct {
 	uint16_t last_0105;		/* the mask of the last 0105h */
 	/* send a 0106h on type 08h before the reply to 0105h, or to 0100h */
 	bool inject_on_0105, inject_on_0100;
-	int inject_rc, inject_errno;
+	int inject_rc;
 	/* call cxlmi_notify_enable() from the next 0105h, once */
 	bool enable_on_0105;
 	int enable_rc, enable_errno;
@@ -17589,7 +17585,6 @@ static void notify_cmd_handler(struct cxlmi_endpoint *ep,
 			read_le16(req->payload) : 0xdead;
 		if (cd.inject_on_0105) {
 			cd.inject_rc = inject_note(ep, 8, 1, 0x05, 0x0001);
-			cd.inject_errno = errno;
 		}
 		if (cd.enable_on_0105) {
 			struct cxlmi_notify_config cfg = {
@@ -17620,7 +17615,6 @@ static void notify_cmd_handler(struct cxlmi_endpoint *ep,
 	case 0x0100:
 		if (cd.inject_on_0100) {
 			cd.inject_rc = inject_note(ep, 8, 2, 0x10, 0x0002);
-			cd.inject_errno = errno;
 		}
 		rsp->action = cd.action_0100 == CXLMI_MOCK_PASS ?
 			CXLMI_MOCK_REPLY : cd.action_0100;
@@ -17773,6 +17767,9 @@ static unsigned int acks_sent(struct cxlmi_endpoint *ep)
 	ASSERT_EQ(errno, (err), msg ": errno");				\
 } while (0)
 
+/* @call fails with the negative errno -@err */
+#define ASSERT_NERR(call, err, msg) ASSERT_EQ((call), -(err), msg)
+
 /* Arguments that are not valid fail with nothing sent */
 static int test_notify_invalid(void)
 {
@@ -17899,14 +17896,14 @@ static int test_notify_enable_refused(void)
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler),
 		  CXLMI_RET_UNSUPPORTED, "0105h Unsupported");
 	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
-	ASSERT_ERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT, "no listener");
+	ASSERT_NERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT, "no listener");
 
 	cd.rc_0105 = 0;
 	cd.lost_0105 = true;
 	ASSERT_ERR(notify_enable(test_ep, 0, 0x000f, note_handler), ETIMEDOUT,
 		   "0105h lost");
 	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd, lost");
-	ASSERT_ERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT,
+	ASSERT_NERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT,
 		   "no listener, lost");
 
 	cd.lost_0105 = false;
@@ -18098,22 +18095,19 @@ static int test_notify_long_payload(void)
 static int test_notify_fmapi_type(void)
 {
 	uint8_t type, tag, *big;
-	int rc, err;
+	int rc;
 
 	ASSERT_EQ(notify_setup(), 0, "setup failed");
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
-	ASSERT_ERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT,
+	ASSERT_NERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT,
 		   "type 07h, not listened on");
-	ASSERT_ERR(inject_note(test_ep, 9, 0, 0, 1), ENOENT, "type 09h");
-	ASSERT_ERR(inject_note(test_ep, 8, 8, 0, 1), EINVAL, "MCTP tag 8");
+	ASSERT_NERR(inject_note(test_ep, 9, 0, 0, 1), ENOENT, "type 09h");
+	ASSERT_NERR(inject_note(test_ep, 8, 8, 0, 1), EINVAL, "MCTP tag 8");
 	big = calloc(1, 1 << 20);
 	ASSERT_TRUE(big != NULL, "alloc");
-	errno = 0;
 	rc = cxlmi_mock_inject_request(test_ep, 8, 0, big, 1 << 20);
-	err = errno;
 	free(big);
-	ASSERT_EQ(rc, -1, "1 MiB, more than the listener takes");
-	ASSERT_EQ(err, EMSGSIZE, "1 MiB: errno");
+	ASSERT_EQ(rc, -EMSGSIZE, "1 MiB, more than the listener takes");
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
 
 	ASSERT_EQ(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
@@ -18283,7 +18277,7 @@ static int test_notify_disable(void)
 	ASSERT_EQ(cd.last_0105, 0x8010, "the others' bits kept");
 	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
 	ASSERT_ERR(cxlmi_notify_process(test_ep, NULL), EINVAL, "no process");
-	ASSERT_ERR(inject_note(test_ep, 8, 1, 0x01, 1), ENOENT, "no listener");
+	ASSERT_NERR(inject_note(test_ep, 8, 1, 0x01, 1), ENOENT, "no listener");
 	sent = commands_sent(test_ep);
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disabled again");
 	ASSERT_EQ(commands_sent(test_ep), sent, "nothing sent");
@@ -18355,7 +18349,7 @@ static int test_notify_reenable(void)
 				 note_handler), EINVAL, "other flags");
 	ASSERT_EQ(cd.n_0105, n_0105, "nothing sent");
 	ASSERT_EQ(cxlmi_notify_get_fd(test_ep), fd, "the same fd, still");
-	ASSERT_ERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT, "no 07h listener");
+	ASSERT_NERR(inject_note(test_ep, 7, 0, 0, 1), ENOENT, "no 07h listener");
 
 	/* a refused 0105h: the old config kept */
 	cd.rc_0105 = CXLMI_RET_INTERNAL;

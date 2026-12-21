@@ -135,8 +135,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			size_t len = fz_u16(&f) % (MSG_MAX + 1);
 
 			fz_copy(&f, msg, len);
-			if (cxlmi_mock_inject_request(ep, type, tag, msg, len) &&
-			    errno == EAGAIN)
+			if (cxlmi_mock_inject_request(ep, type, tag, msg,
+						      len) == -EAGAIN)
 				cxlmi_notify_process(ep, NULL);
 			break;
 		}

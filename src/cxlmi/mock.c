@@ -104,16 +104,14 @@ CXLMI_EXPORT int cxlmi_mock_set_response(struct cxlmi_endpoint *ep,
 	struct cxlmi_transport_mock *mock;
 	struct cxlmi_mock_response *resp;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 
 	resp = calloc(1, sizeof(*resp));
 	if (!resp)
-		return -1;
+		return -ENOMEM;
 
 	resp->command_set = command_set;
 	resp->command = command;
@@ -123,7 +121,7 @@ CXLMI_EXPORT int cxlmi_mock_set_response(struct cxlmi_endpoint *ep,
 		resp->payload = malloc(payload_size);
 		if (!resp->payload) {
 			free(resp);
-			return -1;
+			return -ENOMEM;
 		}
 		memcpy(resp->payload, payload, payload_size);
 		resp->payload_size = payload_size;
@@ -157,10 +155,8 @@ CXLMI_EXPORT int cxlmi_mock_get_stats(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 
@@ -177,10 +173,8 @@ CXLMI_EXPORT int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 	mock->has_mctp_addr = true;
@@ -193,10 +187,8 @@ CXLMI_EXPORT int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict)
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 	mock->strict = strict;
@@ -209,10 +201,8 @@ CXLMI_EXPORT int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 	mock->handler = handler;
@@ -239,10 +229,8 @@ CXLMI_EXPORT int cxlmi_mock_get_last_tunnel(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !ti || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !ti || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 	*ti = mock->last_tunnel;
@@ -257,10 +245,8 @@ CXLMI_EXPORT int cxlmi_mock_get_last_command(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 
@@ -614,13 +600,10 @@ CXLMI_EXPORT int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep,
 					  uint8_t mctp_type, uint8_t mctp_tag,
 					  const void *msg, size_t len)
 {
-	if (!ep || !cxlmi_is_mock_endpoint(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep))
+		return -EINVAL;
 
-	return cxlmi_errno_compat(notify_mock_inject(ep, mctp_type, mctp_tag,
-						     msg, len));
+	return notify_mock_inject(ep, mctp_type, mctp_tag, msg, len);
 }
 
 void mock_record_ack(struct cxlmi_endpoint *ep, uint8_t mctp_type,
@@ -644,10 +627,8 @@ CXLMI_EXPORT int cxlmi_mock_get_last_ack(struct cxlmi_endpoint *ep,
 {
 	struct cxlmi_transport_mock *mock;
 
-	if (!ep || !cxlmi_is_mock_endpoint(ep) || (msg && !len)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cxlmi_is_mock_endpoint(ep) || (msg && !len))
+		return -EINVAL;
 
 	mock = ep->transport_data;
 	if (count)

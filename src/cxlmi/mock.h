@@ -48,7 +48,7 @@ struct cxlmi_endpoint *cxlmi_open_mock(struct cxlmi_ctx *ctx);
  * Queues a response to be returned when a matching command is sent.
  * Responses are consumed in FIFO order per command.
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success; -EINVAL if @ep is not a mock endpoint, or -ENOMEM.
  */
 int cxlmi_mock_set_response(struct cxlmi_endpoint *ep,
 			    uint8_t command_set,
@@ -70,7 +70,7 @@ void cxlmi_mock_clear_responses(struct cxlmi_endpoint *ep);
  * @responses_returned: Output for number of queued responses returned (may
  *                      be NULL); a reply made by a handler is not counted
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
 int cxlmi_mock_get_stats(struct cxlmi_endpoint *ep,
 			 unsigned int *commands_sent,
@@ -85,7 +85,7 @@ int cxlmi_mock_get_stats(struct cxlmi_endpoint *ep,
  * @payload_size: In/out size of payload buffer. On input, the buffer size.
  *                On output, the actual payload size (0 if no payload).
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
 int cxlmi_mock_get_last_command(struct cxlmi_endpoint *ep,
 				uint8_t *command_set,
@@ -104,7 +104,8 @@ int cxlmi_mock_get_last_command(struct cxlmi_endpoint *ep,
  * answers the inner command. This says where a real endpoint would have
  * sent it.
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint or @ti is
+ * NULL.
  */
 int cxlmi_mock_get_last_tunnel(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti);
@@ -120,7 +121,7 @@ int cxlmi_mock_get_last_tunnel(struct cxlmi_endpoint *ep,
  * such as the sender of an Event Notification. A mock endpoint has none
  * until it is given one.
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
 int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
 			     uint8_t eid);
@@ -142,7 +143,7 @@ int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
  * the command: -1, with errno EPROTO. A response with a return code other
  * than success is returned as such, as over MCTP.
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
 int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict);
 
@@ -281,7 +282,7 @@ typedef void (*cxlmi_mock_handler_t)(struct cxlmi_endpoint *ep,
  * action or a @CXLMI_MOCK_BAD kind that is not known fails the command
  * with -1 and errno EINVAL.
  *
- * Return: 0 on success, -1 on failure.
+ * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
 int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
 			   cxlmi_mock_handler_t handler, void *priv);
@@ -298,9 +299,10 @@ int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
  * a bound socket. May be called from a mock handler (cxlmi_mock_set_handler()),
  * e.g. to send a notification while a command is under way.
  *
- * Return: 0, or -1 with errno: EINVAL, ENOENT (no listener for @mctp_type:
- * the kernel would drop it), EAGAIN (the listener's queue is full),
- * EMSGSIZE (@len larger than the listener's socket buffer), ENOMEM.
+ * Return: 0, or a negative errno: -EINVAL, -ENOENT (no listener for
+ * @mctp_type: the kernel would drop it), -EAGAIN (the listener's queue is
+ * full), -EMSGSIZE (@len larger than the listener's socket buffer),
+ * -ENOMEM.
  */
 int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep, uint8_t mctp_type,
 			      uint8_t mctp_tag, const void *msg, size_t len);
@@ -315,7 +317,7 @@ int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep, uint8_t mctp_type,
  * @len:       In: @msg's size. Out: the message's length, 0 if none yet
  *             (may be NULL if @msg is)
  *
- * Return: 0, or -1 with errno EINVAL.
+ * Return: 0, or -EINVAL.
  */
 int cxlmi_mock_get_last_ack(struct cxlmi_endpoint *ep, unsigned int *count,
 			    uint8_t *mctp_type, uint8_t *mctp_tag,
