@@ -266,6 +266,9 @@ enum {
 	#define GET_DYN_CAP_EXT_LIST   0x1
 	#define ADD_DYN_CAP_RSP        0x2
 	#define RELEASE_DYN_CAP        0x3
+    GFD_MANAGEMENT = 0x49,
+	#define GFD_IDENTIFY                0x0
+	#define GFD_GET_STATUS              0x1
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1

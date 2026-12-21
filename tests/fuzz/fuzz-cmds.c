@@ -59,6 +59,10 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_memdev_get_sld_qos_control_rsp)			\
 	X(0x4702, cxlmi_cmd_memdev_get_sld_qos_status,			\
 	  cxlmi_cmd_memdev_get_sld_qos_status_rsp)			\
+	X(0x4900, cxlmi_cmd_memdev_identify_gfd,			\
+	  cxlmi_cmd_memdev_identify_gfd_rsp)				\
+	X(0x4901, cxlmi_cmd_memdev_get_gfd_status,			\
+	  cxlmi_cmd_memdev_get_gfd_status_rsp)				\
 	X(0x5100, cxlmi_cmd_fmapi_identify_sw_device,			\
 	  cxlmi_cmd_fmapi_identify_sw_device_rsp)			\
 	X(0x5104, cxlmi_cmd_fmapi_get_domain_validation_sv_state,	\

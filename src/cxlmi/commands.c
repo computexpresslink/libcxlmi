@@ -2567,6 +2567,122 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * CXL r4.0 Table 8-353: the Add Capacity Selection Policies are bits 3:0
+ * (bit 3 "Must be 0", kept as returned), the Release Capacity Removal
+ * Policies bits 1:0, the QoS Telemetry Capability bits 1:0
+ */
+#define CXLMI_GFD_ADD_POLICY_MASK	0x000f
+#define CXLMI_GFD_RELEASE_POLICY_MASK	0x0003
+#define CXLMI_GFD_QOS_CAP_MASK		0x03
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_identify_gfd_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp *rsp_pl;
+	struct cxlmi_cci_msg req;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t rsp_sz;
+	int i, rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x94);
+
+	arm_cci_request(ep, &req, 0, GFD_MANAGEMENT, GFD_IDENTIFY);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_identify_gfd_rsp *)rsp->payload;
+	memset(ret, 0, sizeof(*ret));
+
+	ret->num_dmps = rsp_pl->num_dmps;
+	ret->num_dc_regions = rsp_pl->num_dc_regions;
+	ret->num_grp_ids = le16_to_cpu(rsp_pl->num_grp_ids);
+	ret->add_capacity_policies = le16_to_cpu(rsp_pl->add_capacity_policies) &
+		CXLMI_GFD_ADD_POLICY_MASK;
+	ret->qos_telemetry_caps = rsp_pl->qos_telemetry_caps &
+		CXLMI_GFD_QOS_CAP_MASK;
+	ret->release_capacity_policies =
+		le16_to_cpu(rsp_pl->release_capacity_policies) &
+		CXLMI_GFD_RELEASE_POLICY_MASK;
+	ret->sanitize_on_release_mask = rsp_pl->sanitize_on_release_mask;
+	/* in multiples of 256 MB, as Table 8-347 */
+	ret->total_dynamic_capacity =
+		le64_to_cpu(rsp_pl->total_dynamic_capacity) *
+		CXL_CAPACITY_MULTIPLIER;
+	/* valid only below the region and DMP counts, copied as they are */
+	for (i = 0; i < 8; i++)
+		ret->region_blk_sz_mask[i] =
+			le64_to_cpu(rsp_pl->region_blk_sz_mask[i]);
+	for (i = 0; i < 4; i++)
+		ret->dmp_blk_sz_mask[i] = le64_to_cpu(rsp_pl->dmp_blk_sz_mask[i]);
+	ret->volatile_only_capacity =
+		le64_to_cpu(rsp_pl->volatile_only_capacity) *
+		CXL_CAPACITY_MULTIPLIER;
+	ret->persistent_only_capacity =
+		le64_to_cpu(rsp_pl->persistent_only_capacity) *
+		CXL_CAPACITY_MULTIPLIER;
+
+	return rc;
+}
+
+/*
+ * CXL r4.0 Table 8-354: bit 4 of the status byte is reserved; the
+ * Negotiated Link Mode is bits 3:0; the Link State Flags bits 3:0
+ */
+#define CXLMI_GFD_STATUS_MASK		0xef
+#define CXLMI_GFD_LINK_STATE_MASK	0x000f
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp *rsp_pl;
+	struct cxlmi_cci_msg req;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t rsp_sz;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x0b);
+
+	arm_cci_request(ep, &req, 0, GFD_MANAGEMENT, GFD_GET_STATUS);
+
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz, rsp_sz);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_status_rsp *)rsp->payload;
+
+	ret->status = rsp_pl->status & CXLMI_GFD_STATUS_MASK;
+	ret->link_mode = rsp_pl->link_mode & CXLMI_GFD_LINK_MODE_MASK;
+	ret->max_link_width = rsp_pl->max_link_width & CXLMI_LINK_FIELD_MASK;
+	ret->negotiated_link_width = rsp_pl->negotiated_link_width &
+		CXLMI_LINK_FIELD_MASK;
+	ret->supported_link_speeds = rsp_pl->supported_link_speeds &
+		CXLMI_LINK_FIELD_MASK;
+	ret->max_link_speed = rsp_pl->max_link_speed & CXLMI_LINK_FIELD_MASK;
+	ret->current_link_speed = rsp_pl->current_link_speed &
+		CXLMI_LINK_FIELD_MASK;
+	ret->ltssm_state = rsp_pl->ltssm_state;
+	ret->first_negotiated_lane = rsp_pl->first_negotiated_lane;
+	ret->link_state_flags = le16_to_cpu(rsp_pl->link_state_flags) &
+		CXLMI_GFD_LINK_STATE_MASK;
+
+	return rc;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)

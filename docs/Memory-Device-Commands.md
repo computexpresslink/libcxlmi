@@ -45,6 +45,9 @@ command set, as per the latest specification.
    * [Get Dynamic Capacity Extent List (4801h)](#get-dynamic-capacity-extent-list-4801h)
    * [Add Dynamic Capacity Response (4802h)](#add-dynamic-capacity-response-4802h)
    * [Release Dynamic Capacity (4803h)](#release-dynamic-capacity-4803h)
+* [GFD Component Management (49h)](#gfd-component-management-49h)
+   * [Identify GFD (4900h)](#identify-gfd-4900h)
+   * [Get GFD Status (4901h)](#get-gfd-status-4901h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -889,4 +892,65 @@ Command name:
 int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_release_dc_req *in);
+   ```
+
+# GFD Component Management (49h)
+
+## Identify GFD (4900h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_identify_gfd_rsp {
+	uint8_t num_dmps;
+	uint8_t num_dc_regions;
+	uint16_t num_grp_ids;
+	uint16_t add_capacity_policies;
+	uint8_t qos_telemetry_caps;
+	uint8_t rsvd;
+	uint16_t release_capacity_policies;
+	uint8_t sanitize_on_release_mask;
+	uint8_t rsvd2;
+	uint64_t total_dynamic_capacity;
+	uint64_t region_blk_sz_mask[8];
+	uint64_t dmp_blk_sz_mask[4];
+	uint64_t volatile_only_capacity;
+	uint8_t rsvd3[0x10];
+	uint64_t persistent_only_capacity;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_identify_gfd_rsp *ret);
+   ```
+
+## Get GFD Status (4901h)
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_status_rsp {
+	uint8_t status;
+	uint8_t link_mode;
+	uint8_t max_link_width;
+	uint8_t negotiated_link_width;
+	uint8_t supported_link_speeds;
+	uint8_t max_link_speed;
+	uint8_t current_link_speed;
+	uint8_t ltssm_state;
+	uint8_t first_negotiated_lane;
+	uint16_t link_state_flags;
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret);
    ```

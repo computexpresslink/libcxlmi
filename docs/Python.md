@@ -780,6 +780,8 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_get_dc_extent_list()` - Get DC extent list
 - `cxlmi_cmd_memdev_add_dc_response()` - Add DC response
 - `cxlmi_cmd_memdev_release_dc()` - Release Dynamic Capacity
+- `cxlmi_cmd_memdev_identify_gfd()` - Identify GFD
+- `cxlmi_cmd_memdev_get_gfd_status()` - Get GFD status
 
 #### FM-API Commands
 - `cxlmi_cmd_fmapi_identify_sw_device()` - Identify switch device

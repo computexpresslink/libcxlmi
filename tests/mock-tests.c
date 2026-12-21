@@ -18332,6 +18332,317 @@ static int test_notify_close(void)
 	return 0;
 }
 
+/* ============================================================
+ * GFD Component Management Command Set (49h) Tests
+ * ============================================================ */
+
+#define GFD_SET 0x49
+#define GFD_256MB (256ULL * 1024 * 1024)
+
+/* The length of the Identify GFD response (Table 8-353), 7Ch-8Bh reserved */
+#define IDENTIFY_GFD_SZ 0x94
+
+/*
+ * An Identify GFD response (CXL r4.0 Table 8-353) at @r, every reserved
+ * bit and byte set, the capacities @tdc, @vol and @pers in 256 MB units
+ */
+static void identify_gfd_rsp(uint8_t *r, uint64_t tdc, uint64_t vol,
+			     uint64_t pers)
+{
+	int i;
+
+	memset(r, 0, IDENTIFY_GFD_SZ);
+	r[0x00] = 4;				/* Number of Supported DMPs */
+	r[0x01] = 8;				/* Number of Supported DC Regions */
+	write_le16(&r[0x02], 0x0140);		/* Number of Supported GrpIDs */
+	write_le16(&r[0x04], 0xfff0 | 0x0f);	/* Add Policies, bit 3 kept */
+	r[0x06] = 0xfc | 0x03;			/* QoS Telemetry Capability */
+	r[0x07] = 0xff;				/* Reserved */
+	write_le16(&r[0x08], 0xfffc | 0x02);	/* Release Policies */
+	r[0x0a] = 0xa5;				/* Sanitize on Release Mask */
+	r[0x0b] = 0xff;				/* Reserved */
+	write_le64(&r[0x0c], tdc);
+	for (i = 0; i < 8; i++)			/* Region i Block Size Mask */
+		write_le64(&r[0x14 + 8 * i], 0x1000ULL << i);
+	for (i = 0; i < 4; i++)			/* DMP i Block Size Mask */
+		write_le64(&r[0x54 + 8 * i], 0x20000ULL << i);
+	write_le64(&r[0x74], vol);
+	memset(&r[0x7c], 0xff, 0x10);		/* D1: no row for 7Ch-8Bh */
+	write_le64(&r[0x8c], pers);
+}
+
+/*
+ * Identify GFD (4900h): no request payload; the response of Table 8-353,
+ * the reserved bits and bytes cleared, the capacities in bytes
+ */
+static int test_cmd_memdev_identify_gfd(void)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp ret;
+	uint8_t rsp[IDENTIFY_GFD_SZ], payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	const uint8_t *b = (const uint8_t *)&ret;
+	int i, rc;
+
+	identify_gfd_rsp(rsp, 0x40, 0x10, 0x20);
+
+	ASSERT_EQ(sizeof(ret), IDENTIFY_GFD_SZ, "the response is 94h bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x00, "command should be 00h");
+	ASSERT_EQ(payload_size, 0, "no request payload");
+
+	ASSERT_EQ(ret.num_dmps, 4, "Number of Supported DMPs");
+	ASSERT_EQ(ret.num_dc_regions, 8, "Number of Supported DC Regions");
+	ASSERT_EQ(ret.num_grp_ids, 0x0140, "Number of Supported GrpIDs");
+	ASSERT_EQ(ret.add_capacity_policies, 0x0f,
+		  "Add Policies bits 15:4 must be cleared, bit 3 kept");
+	ASSERT_TRUE(ret.add_capacity_policies & CXLMI_GFD_ADD_POLICY_FREE &&
+		    ret.add_capacity_policies & CXLMI_GFD_ADD_POLICY_CONTIGUOUS &&
+		    ret.add_capacity_policies & CXLMI_GFD_ADD_POLICY_PRESCRIPTIVE,
+		    "Add Policies bits");
+	ASSERT_EQ(ret.qos_telemetry_caps,
+		  CXLMI_GFD_QOS_CAP_EGRESS_PORT_CONGESTION |
+		  CXLMI_GFD_QOS_CAP_TEMP_THROUGHPUT_REDUCTION,
+		  "QoS Telemetry Capability bits 7:2 must be cleared");
+	ASSERT_EQ(ret.rsvd, 0, "byte 07h must be cleared");
+	ASSERT_EQ(ret.release_capacity_policies,
+		  CXLMI_GFD_RELEASE_POLICY_PRESCRIPTIVE,
+		  "Release Policies bits 15:2 must be cleared");
+	ASSERT_EQ(ret.sanitize_on_release_mask, 0xa5,
+		  "Sanitize on Release Configuration Support Mask");
+	ASSERT_EQ(ret.rsvd2, 0, "byte 0Bh must be cleared");
+	ASSERT_TRUE(ret.total_dynamic_capacity == 0x40 * GFD_256MB,
+		    "Total Dynamic Capacity in bytes");
+	for (i = 0; i < 8; i++)
+		ASSERT_TRUE(ret.region_blk_sz_mask[i] == 0x1000ULL << i,
+			    "Region Supported Block Size Mask");
+	for (i = 0; i < 4; i++)
+		ASSERT_TRUE(ret.dmp_blk_sz_mask[i] == 0x20000ULL << i,
+			    "DMP Supported Block Size Mask");
+	ASSERT_TRUE(ret.volatile_only_capacity == 0x10 * GFD_256MB,
+		    "Volatile Only Capacity in bytes");
+	for (i = 0; i < 0x10; i++)
+		ASSERT_EQ(b[0x7c + i], 0, "7Ch-8Bh must be cleared");
+	ASSERT_TRUE(ret.persistent_only_capacity == 0x20 * GFD_256MB,
+		    "Persistent Only Capacity in bytes");
+	return 0;
+}
+
+/* The three capacities are 256 MB units on the wire, bytes in the API */
+static int test_cmd_memdev_identify_gfd_units(void)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp ret;
+	uint8_t rsp[IDENTIFY_GFD_SZ];
+	int rc;
+
+	identify_gfd_rsp(rsp, 1, 2, 3);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_TRUE(ret.total_dynamic_capacity == 256ULL << 20,
+		    "Total Dynamic Capacity 1 is 256 MB");
+	ASSERT_TRUE(ret.volatile_only_capacity == 512ULL << 20,
+		    "Volatile Only Capacity 2 is 512 MB");
+	ASSERT_TRUE(ret.persistent_only_capacity == 768ULL << 20,
+		    "Persistent Only Capacity 3 is 768 MB");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_identify_gfd_error(void)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	size_t i;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_RETRY, NULL, 0);
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_RETRY, "expected Retry Required");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* A response of another length than 94h is refused */
+static int test_cmd_memdev_identify_gfd_length(void)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp ret;
+	uint8_t rsp[IDENTIFY_GFD_SZ + 4];
+	size_t len[] = { IDENTIFY_GFD_SZ - 1, IDENTIFY_GFD_SZ + 4, 0 };
+	size_t i;
+	int rc;
+
+	identify_gfd_rsp(rsp, 1, 2, 3);
+	for (i = 0; i < sizeof(len) / sizeof(len[0]); i++) {
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, true);
+		cxlmi_mock_set_response(test_ep, GFD_SET, 0x00,
+					CXLMI_RET_SUCCESS, rsp, len[i]);
+		rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
+		teardown();
+		ASSERT_EQ(rc, -EPROTO, "a response that is not 94h bytes");
+	}
+	return 0;
+}
+
+/* The length of the Get GFD Status response (Table 8-354) */
+#define GFD_STATUS_SZ 0x0b
+
+/*
+ * Get GFD Status (4901h): no request payload; the response of Table
+ * 8-354, its reserved bits cleared
+ */
+static int test_cmd_memdev_get_gfd_status(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp ret;
+	uint8_t rsp[GFD_STATUS_SZ], payload[16];
+	size_t payload_size = sizeof(payload);
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	rsp[0] = 0x80 | 0x10 | (2 << 2) | 0x03; /* CXL Reset, bit 4, Error */
+	rsp[1] = 0xf0 | 0x05;			/* PBR mode */
+	rsp[2] = 0xc0 | 0x10;			/* Max Link Width x16 */
+	rsp[3] = 0xc0 | 0x08;			/* Negotiated Link Width x8 */
+	rsp[4] = 0xc0 | 0x3f;			/* Supported Link Speeds */
+	rsp[5] = 0xc0 | 0x06;			/* Max Link Speed */
+	rsp[6] = 0xc0 | 0x05;			/* Current Link Speed */
+	rsp[7] = 0x04;				/* LTSSM L0 */
+	rsp[8] = 0x03;				/* First Negotiated Lane */
+	write_le16(&rsp[9], 0xfff0 | 0x0a);	/* Link State Flags */
+
+	ASSERT_EQ(sizeof(ret), GFD_STATUS_SZ, "the response is 0Bh bytes");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x01, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	memset(&ret, 0x5a, sizeof(ret));
+	rc = cxlmi_cmd_memdev_get_gfd_status(test_ep, NULL, &ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x01, "command should be 01h");
+	ASSERT_EQ(payload_size, 0, "no request payload");
+
+	ASSERT_EQ(ret.status, 0x80 | (2 << 2) | 0x03,
+		  "status bit 4 must be cleared");
+	ASSERT_TRUE(ret.status & CXLMI_GFD_STATUS_DEVICE_FATAL, "Device Fatal");
+	ASSERT_TRUE(ret.status & CXLMI_GFD_STATUS_FW_HALT, "FW Halt");
+	ASSERT_EQ((ret.status >> CXLMI_GFD_STATUS_MEDIA_SHIFT) &
+		  CXLMI_GFD_STATUS_MEDIA_MASK, 2, "Media Status Error");
+	ASSERT_EQ((ret.status >> CXLMI_GFD_STATUS_RESET_NEEDED_SHIFT) &
+		  CXLMI_GFD_STATUS_RESET_NEEDED_MASK, 4, "Reset Needed");
+	ASSERT_EQ(ret.link_mode, 0x05, "Negotiated Link Mode bits 7:4 cleared");
+	ASSERT_EQ(ret.max_link_width, 0x10, "Max Link Width bits 7:6 cleared");
+	ASSERT_EQ(ret.negotiated_link_width, 0x08,
+		  "Negotiated Link Width bits 7:6 cleared");
+	ASSERT_EQ(ret.supported_link_speeds, 0x3f,
+		  "Supported Link Speeds Vector bits 7:6 cleared");
+	ASSERT_EQ(ret.max_link_speed, 0x06, "Max Link Speed bits 7:6 cleared");
+	ASSERT_EQ(ret.current_link_speed, 0x05,
+		  "Current Link Speed bits 7:6 cleared");
+	ASSERT_EQ(ret.ltssm_state, 0x04, "LTSSM State");
+	ASSERT_EQ(ret.first_negotiated_lane, 0x03, "First Negotiated Lane");
+	ASSERT_EQ(ret.link_state_flags, 0x0a,
+		  "Link State Flags bits 15:4 cleared");
+	return 0;
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gfd_status_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp ret;
+	const uint8_t *b = (const uint8_t *)&ret;
+	size_t i;
+	int rc;
+
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x01, CXLMI_RET_INTERNAL,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gfd_status(test_ep, NULL, &ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_INTERNAL, "expected Internal Error");
+	for (i = 0; i < sizeof(ret); i++)
+		ASSERT_EQ(b[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/* A response of another length than 0Bh is refused */
+static int test_cmd_memdev_get_gfd_status_length(void)
+{
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp ret;
+	uint8_t rsp[GFD_STATUS_SZ + 1] = {0};
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x01, CXLMI_RET_SUCCESS, rsp,
+				GFD_STATUS_SZ - 2);
+	rc = cxlmi_cmd_memdev_get_gfd_status(test_ep, NULL, &ret);
+	ASSERT_EQ(rc, -EPROTO, "a short response");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x01, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_get_gfd_status(test_ep, NULL, &ret);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "a long response");
+	return 0;
+}
+
+/*
+ * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
+ * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
+ * command set this file covers.
+ */
+static int test_gfam_fmapi_gate(void)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
+	uint8_t rsp[IDENTIFY_GFD_SZ];
+	unsigned int sent, before;
+	int rc;
+
+	identify_gfd_rsp(rsp, 1, 2, 3);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable FM-API");
+
+	/* 49h: Identify GFD */
+	cxlmi_mock_get_stats(test_ep, &before, NULL);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &id);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4900h without FM-API");
+	ASSERT_EQ(sent, before + 1, "4900h sent without FM-API");
+
+	teardown();
+	return 0;
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -18525,6 +18836,16 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_get_dc_extent_list);
 	RUN_TEST(test_cmd_memdev_add_dc_response);
 	RUN_TEST(test_cmd_memdev_release_dc);
+
+	TEST_SUITE("GFD Component Management Commands");
+	RUN_TEST(test_cmd_memdev_identify_gfd);
+	RUN_TEST(test_cmd_memdev_identify_gfd_units);
+	RUN_TEST(test_cmd_memdev_identify_gfd_error);
+	RUN_TEST(test_cmd_memdev_identify_gfd_length);
+	RUN_TEST(test_cmd_memdev_get_gfd_status);
+	RUN_TEST(test_cmd_memdev_get_gfd_status_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_status_length);
+	RUN_TEST(test_gfam_fmapi_gate);
 
 	TEST_SUITE("FM-API Physical Switch Commands");
 	RUN_TEST(test_cmd_fmapi_identify_sw_device);

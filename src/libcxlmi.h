@@ -1371,6 +1371,63 @@ int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 				struct cxlmi_cmd_memdev_release_dc_req *in);
 
 /*
+ * Definitions for the GFD Component Management commands (49h), per CXL r4.0
+ * Section 8.2.10.9.10 and Table 8-308. A G-FAM device (GFD) takes them on its
+ * FM Interface, reached by the FM through a PBR switch with Fabric Crawl Out
+ * (5701h): @ti a CXLMI_TUNNEL_HOP_PBR_PORT hop before the GFD has a PID, a
+ * CXLMI_TUNNEL_HOP_PBR_PID one after. A GFD answers every one of them with
+ * Unsupported until an FM has claimed it (Section 7.7.12.2). They are not
+ * FM-API commands: sent directly, over MCTP they go out as CXL CCI messages.
+ */
+
+/**
+ * cxlmi_cmd_memdev_identify_gfd() - Identify GFD (4900h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the number of Device Media Partitions (DMPs, 1 to 4), of DC
+ *	Regions (1 to 8) and of Memory Group IDs; the supported Add Capacity
+ *	Selection Policies (CXLMI_GFD_ADD_POLICY_*, bits 3:0, bit 3 as the
+ *	GFD returns it, though it must be 0) and Release Capacity Removal
+ *	Policies (CXLMI_GFD_RELEASE_POLICY_*); the QoS Telemetry Capability
+ *	(CXLMI_GFD_QOS_CAP_*); the Sanitize on Release Configuration Support
+ *	Mask, a bit per region; the Supported Block Size Mask of each region
+ *	and DMP, valid below the region and DMP counts; and the Total
+ *	Dynamic, Volatile Only and Persistent Only Capacity, in bytes: the
+ *	GFD reports them in multiples of 256 MB, read as a count of 256 MB
+ *	units, as the other Dynamic Capacity commands are. CXL r4.0 is
+ *	ambiguous here: "in multiples of 256 MB" may also mean a byte count,
+ *	the reading Tables 8-347 08h and 8-363 10h give the related Decode
+ *	Length. CXL r4.0 Table 8-353 has no row for 7Ch-8Bh: it is reserved.
+ *	Reserved bits and bytes are returned as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
+ * the reply is not 94h bytes long.
+ */
+int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_identify_gfd_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_get_gfd_status() - Get GFD Status (4901h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: status, Device Fatal, FW Halt, Media Status and Reset Needed
+ *	(CXLMI_GFD_STATUS_*); the Negotiated Link Mode
+ *	(CXLMI_GFD_LINK_MODE_MASK); the Maximum and Negotiated Link Width,
+ *	the Supported Link Speeds Vector and the Max and Current Link Speed
+ *	(each CXLMI_LINK_FIELD_MASK, in the encoding of the PCIe Link
+ *	Capabilities and Status registers); the LTSSM State, the First
+ *	Negotiated Lane Number and the Link State Flags (bits 3:0). Reserved
+ *	bits are returned as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
+ * the reply is not 0Bh bytes long.
+ */
+int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret);
+
+/*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */
 int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,

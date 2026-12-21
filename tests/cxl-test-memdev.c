@@ -1168,8 +1168,97 @@ static void test_security_receive(struct cxlmi_endpoint *ep)
 	TEST_PASS("security_receive");
 }
 
+/*
+ * GFD Component Management Commands (49h), read only: what a GFD
+ * (Component Type 04h) answers instead of the memory device commands.
+ * Reached through the -P PID of a GFD claimed by the FM, as it is
+ * Unsupported until then (CXL r4.0 Section 7.7.12.2).
+ */
+
+static void test_identify_gfd(struct cxlmi_endpoint *ep,
+			      struct cxlmi_cmd_memdev_identify_gfd_rsp *rsp)
+{
+	int rc;
+
+	memset(rsp, 0, sizeof(*rsp));
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, get_tunnel_info(), rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("identify_gfd", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("identify_gfd", rc_str(rc));
+		return;
+	}
+	if (rsp->num_dmps < 1 || rsp->num_dmps > 4 ||
+	    rsp->num_dc_regions < 1 || rsp->num_dc_regions > 8) {
+		TEST_FAIL("identify_gfd", "DMP or DC Region count out of range");
+		return;
+	}
+
+	TEST_PASS("identify_gfd");
+	if (verbose) {
+		printf("           num_dmps: %u\n", rsp->num_dmps);
+		printf("           num_dc_regions: %u\n", rsp->num_dc_regions);
+		printf("           num_grp_ids: %u\n", rsp->num_grp_ids);
+		printf("           add_capacity_policies: 0x%x\n",
+		       rsp->add_capacity_policies);
+		printf("           release_capacity_policies: 0x%x\n",
+		       rsp->release_capacity_policies);
+		printf("           total_dynamic_capacity: 0x%llx\n",
+		       (unsigned long long)rsp->total_dynamic_capacity);
+	}
+}
+
+static void test_get_gfd_status(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_status_rsp rsp = {0};
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_gfd_status(ep, get_tunnel_info(), &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_status", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_status", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gfd_status");
+	if (verbose) {
+		printf("           status: 0x%x\n", rsp.status);
+		printf("           link_mode: %u\n", rsp.link_mode);
+		printf("           ltssm_state: %u\n", rsp.ltssm_state);
+	}
+}
+
+static void run_gfd_tests(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
+
+	printf("\n[GFD Component Management Command Set]\n");
+
+	test_identify_gfd(ep, &id);
+	test_get_gfd_status(ep);
+}
+
+/* a GFD, by the Component Type of Identify (0001h): 04h */
+static bool is_gfd(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_identify_rsp id = {0};
+
+	return !cxlmi_cmd_identify(ep, get_tunnel_info(), &id) &&
+		id.component_type == 0x04;
+}
+
 static void run_tests(struct cxlmi_endpoint *ep)
 {
+	if (is_gfd(ep)) {
+		run_gfd_tests(ep);
+		return;
+	}
+
 	printf("\n[Memory Device Command Set]\n");
 
 	/* Identify and Capacity */

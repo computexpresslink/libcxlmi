@@ -331,6 +331,43 @@ static void test_message_type(struct env *e)
 }
 
 /*
+ * The G-FAM commands over MCTP: the GFD Component Management set (49h)
+ * is a command set of the CXL CCI (CXL r4.0 Table 8-308), not of the FM
+ * API (Table 8-397), so a 49xxh command sent directly goes out as 08h; to
+ * a GFD through a PBR switch it is carried by a 5701h, as 07h. One row
+ * per command.
+ */
+static void test_gfam_message_types(struct env *e)
+{
+	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_PBR_PID, 0x123 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	int rc;
+
+	/* 4900h, direct */
+	fake_reset();
+	fake.inner_pl_len = sizeof(gfd);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, NULL, &gfd);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x08 &&
+	      !strcmp(fake.trace, "send(4900) ") && fake.inner_depth == 0,
+	      "mctp direct Identify GFD: rc=%d, %d sent, type %02xh, trace %s",
+	      rc, fake.send_types, fake.send_type[0], fake.trace);
+
+	/* 4900h, crawled out to PID 123h */
+	fake_reset();
+	fake.inner_pl_len = sizeof(gfd);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &pid, &gfd);
+	check(rc == 0 && fake.send_types == 1 && fake.send_type[0] == 0x07 &&
+	      !strcmp(fake.trace, "send(5701) ") && hops_sent(&pid) &&
+	      fake.hop[0].target_type == 1 && fake.hop[0].id == 0x123 &&
+	      fake.inner_opcode == 0x4900 && !fake.bad_request,
+	      "mctp Identify GFD through PID 123h: rc=%d, %d sent, type %02xh, trace %s, inner %04x",
+	      rc, fake.send_types, fake.send_type[0], fake.trace,
+	      fake.inner_opcode);
+}
+
+/*
  * The errno a transport fails with is returned, negated, whatever it is:
  * EPERM too, which is -1. Before each command errno is set to another
  * value, which a library that read errno, or returned -1 for any failure,
@@ -2098,6 +2135,19 @@ static void test_probe_gfd(void)
 		      strstr(buf, cases[i].want) && !strstr(buf, cases[i].not),
 		      "probe, Component Type %02xh: rc=%d, FM-API %s, log: %s",
 		      cases[i].type, rc, ep ? onoff(ep) : "-", buf);
+		/* a GFD's own commands go out on the CCI socket, as 08h */
+		if (ep && cases[i].type == 0x04) {
+			struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+
+			fake_reset();
+			fake.inner_pl_len = sizeof(gfd);
+			rc = cxlmi_cmd_memdev_identify_gfd(ep, NULL, &gfd);
+			check(rc == 0 && fake.send_types == 1 &&
+			      fake.send_type[0] == 0x08 &&
+			      fake.inner_opcode == 0x4900,
+			      "a GFD, FM-API off, Identify GFD: rc=%d, %d sent, type %02xh",
+			      rc, fake.send_types, fake.send_type[0]);
+		}
 		cxlmi_free_ctx(ctx);
 		fclose(log);
 	}
@@ -2117,6 +2167,7 @@ int main(void)
 	test_variable_length(&e);
 	test_tunnel_success(&e);
 	test_message_type(&e);
+	test_gfam_message_types(&e);
 	test_transport_errno(&e);
 	test_transport_errno_passthrough(&e);
 	test_ioctl_retval_width(&e);

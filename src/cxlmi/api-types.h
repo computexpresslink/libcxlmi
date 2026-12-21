@@ -971,6 +971,75 @@ struct cxlmi_cmd_memdev_release_dc_req {
 	} __attribute__((packed)) extents[];
 } __attribute__((packed));
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.1 Identify GFD (Opcode 4900h), Table 8-353.
+ * The capacities are in bytes: the GFD reports them in multiples of 256
+ * MB, as Get DCD Info (5600h) does. Table 8-353 has no row for 7Ch-8Bh,
+ * between Volatile Only Capacity (74h, 8 bytes) and Persistent Only
+ * Capacity (8Ch): they are taken as reserved. The block size masks are
+ * valid below num_dc_regions and num_dmps.
+ */
+struct cxlmi_cmd_memdev_identify_gfd_rsp {
+	uint8_t num_dmps;
+	uint8_t num_dc_regions;
+	uint16_t num_grp_ids;
+	uint16_t add_capacity_policies;
+	uint8_t qos_telemetry_caps;
+	uint8_t rsvd;
+	uint16_t release_capacity_policies;
+	uint8_t sanitize_on_release_mask;
+	uint8_t rsvd2;
+	uint64_t total_dynamic_capacity;
+	uint64_t region_blk_sz_mask[8];
+	uint64_t dmp_blk_sz_mask[4];
+	uint64_t volatile_only_capacity;
+	uint8_t rsvd3[0x10];
+	uint64_t persistent_only_capacity;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-353 04h, Supported Add Capacity Selection Policies,
+ * bits 3:0 (bit 3 "Must be 0"), and 08h, Supported Release Capacity
+ * Removal Policies, bits 1:0
+ */
+#define CXLMI_GFD_ADD_POLICY_FREE		(1 << 0)
+#define CXLMI_GFD_ADD_POLICY_CONTIGUOUS		(1 << 1)
+#define CXLMI_GFD_ADD_POLICY_PRESCRIPTIVE	(1 << 2)
+#define CXLMI_GFD_RELEASE_POLICY_TAG_BASED	(1 << 0)
+#define CXLMI_GFD_RELEASE_POLICY_PRESCRIPTIVE	(1 << 1)
+/* CXL r4.0 Table 8-353 06h, QoS Telemetry Capability, bits 1:0 */
+#define CXLMI_GFD_QOS_CAP_EGRESS_PORT_CONGESTION	(1 << 0)
+#define CXLMI_GFD_QOS_CAP_TEMP_THROUGHPUT_REDUCTION	(1 << 1)
+
+/* CXL r4.0 Section 8.2.10.9.10.2 Get GFD Status (Opcode 4901h), Table 8-354 */
+struct cxlmi_cmd_memdev_get_gfd_status_rsp {
+	uint8_t status;
+	uint8_t link_mode;
+	uint8_t max_link_width;
+	uint8_t negotiated_link_width;
+	uint8_t supported_link_speeds;
+	uint8_t max_link_speed;
+	uint8_t current_link_speed;
+	uint8_t ltssm_state;
+	uint8_t first_negotiated_lane;
+	uint16_t link_state_flags;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-354 0h: Device Fatal (bit 0), FW Halt (bit 1), Media
+ * Status (bits 3:2: 0 Not Ready, 1 Ready, 2 Error, 3 Disabled) and Reset
+ * Needed (bits 7:5: 0 none, 1 Cold, 2 Warm, 3 Hot, 4 CXL Reset); 1h,
+ * Negotiated Link Mode, bits 3:0. The link width and speed fields (2h-6h)
+ * are bits 5:0, CXLMI_LINK_FIELD_MASK; the Link State Flags (9h) bits 3:0.
+ */
+#define CXLMI_GFD_STATUS_DEVICE_FATAL		(1 << 0)
+#define CXLMI_GFD_STATUS_FW_HALT		(1 << 1)
+#define CXLMI_GFD_STATUS_MEDIA_SHIFT		2
+#define CXLMI_GFD_STATUS_MEDIA_MASK		0x3
+#define CXLMI_GFD_STATUS_RESET_NEEDED_SHIFT	5
+#define CXLMI_GFD_STATUS_RESET_NEEDED_MASK	0x7
+#define CXLMI_GFD_LINK_MODE_MASK		0x0f
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;
