@@ -226,7 +226,9 @@ enum cxlmi_mock_bad {
  * @payload_size: Its size in bytes. It may be under the request's
  *                &cxlmi_mock_req.rsp_min or over its rsp_room.
  * @bad: For @CXLMI_MOCK_BAD, &enum cxlmi_mock_bad
- * @err: For @CXLMI_MOCK_LOST, the errno; 0 for ETIMEDOUT
+ * @err: For @CXLMI_MOCK_LOST, the errno, at most 4095; 0 for ETIMEDOUT.
+ *       A larger value is not an errno: the command fails with -1 and
+ *       errno EINVAL, as for an unknown @action.
  * @delay_ms: How long to wait before the command returns, for any action,
  *            @CXLMI_MOCK_PASS too. The wait is no longer than the
  *            endpoint's timeout (cxlmi_endpoint_set_timeout()), unless that

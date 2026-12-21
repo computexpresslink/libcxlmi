@@ -1033,7 +1033,8 @@ that sets nothing does) or answers it:
 - `CXLMI_MOCK_REPLY`: a reply with a return code and payload of the handler's
   choosing, always checked as an MCTP reply, as strict queued responses are;
 - `CXLMI_MOCK_LOST`: no reply, `-1` with `errno` `ETIMEDOUT` or one the handler
-  gives;
+  gives (at most 4095, the largest errno value: a larger one fails with
+  `EINVAL`);
 - `CXLMI_MOCK_BAD`: a reply spoiled as `tests/mctp-loopback-tests.c`'s
   responder spoils one, with another tag, category, opcode or payload length,
   or truncated, which fails with `-1` and `EPROTO`.

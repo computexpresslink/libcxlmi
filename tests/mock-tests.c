@@ -17263,6 +17263,18 @@ static int test_mock_handler_lost(void)
 	ASSERT_EQ(rc, -1, "lost, with an errno");
 	ASSERT_EQ(errno, EHOSTUNREACH, "lost: the handler's errno");
 
+	/* the largest errno value is 4095; past it, it is not an errno */
+	hd.answer.err = 4095;
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "lost, with errno 4095");
+	ASSERT_EQ(errno, 4095, "lost: errno 4095");
+	hd.answer.err = 4096;
+	errno = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -1, "lost, with 4096");
+	ASSERT_EQ(errno, EINVAL, "lost: 4096 is not an errno");
+
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	ASSERT_EQ(returned, 0, "the queued response is left");
 	teardown();

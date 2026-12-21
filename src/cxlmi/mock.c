@@ -408,6 +408,9 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 				      rsp.payload_size, rsp.bad);
 		return true;
 	case CXLMI_MOCK_LOST:
+		/* errno values end at 4095: a larger one is not an errno */
+		if (rsp.err > 4095)
+			break;
 		if (rsp_msg && rsp_msg_sz)
 			memset(rsp_msg, 0, rsp_msg_sz);
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
@@ -419,8 +422,9 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 	}
 
 	cxlmi_msg(ep->ctx, LOG_ERR,
-		  "mock: the handler answered cmd %02x:%02x with action %d, bad %d\n",
-		  req_msg->command_set, req_msg->command, rsp.action, rsp.bad);
+		  "mock: the handler answered cmd %02x:%02x with action %d, bad %d, err %d\n",
+		  req_msg->command_set, req_msg->command, rsp.action, rsp.bad,
+		  rsp.err);
 	errno = EINVAL;
 	*rc = -1;
 	return true;
