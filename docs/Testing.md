@@ -1342,10 +1342,12 @@ whatever else the build configuration enables. CI also runs the following, which
   and 6.16, and `scripts/qemu-socket-tests.sh` runs `mctp-notify-tests` and
   `mctp-loopback-tests` as root in a guest on each, with the sanitizers. See
   [No MCTP/Transport Layer Testing](#no-mctptransport-layer-testing).
-- **32-bit builds**: the mock and tunnel tests are built and run for i686
-  (`scripts/cross/i686-multilib.txt`) and for armhf under qemu-user
-  (`scripts/cross/arm-linux-gnueabihf.txt` with `scripts/cross/qemu-arm.txt`).
-  See the cross-compiling section of the [README](../README.md).
+- **32-bit and cross builds**: the mock and tunnel tests are built and run
+  for i686 (`scripts/cross/i686-multilib.txt`), and for armhf and riscv64
+  under qemu-user (`scripts/cross/arm-linux-gnueabihf.txt` with
+  `scripts/cross/qemu-arm.txt`, `scripts/cross/riscv64-linux-gnu.txt` with
+  `scripts/cross/qemu-riscv64.txt`). See the cross-compiling section of the
+  [README](../README.md).
 - **Valgrind**: the mock, tunnel and MCTP scan tests, and each fuzz target's
   seeds and regression inputs (`fuzz-<target>-replay`, see
   [Fuzzing](#fuzzing)), run under Valgrind, from a gcc build.

@@ -479,8 +479,8 @@ earlier (2.0) and later versions of CXL.
 
 Requirements
 ============
-1. x86-64 or arm64 architecture, or a 32-bit x86/ARM target built with
-   one of the cross files described under Build.
+1. x86-64 or arm64 architecture, or a 32-bit x86/ARM or a 64-bit RISC-V
+   target built with one of the cross files described under Build.
 
 2. Linux kernel v5.15+ for MCTP support (as well as header files).
 
@@ -512,9 +512,10 @@ Alternatively, to configure for static libraries:
 ```
 meson setup --default-library=static build
 ```
-To cross-compile for a 32-bit target such as a BMC, pass one of the cross
-files in `scripts/cross/` with `--cross-file`. The `qemu-*.txt` overlays
-additionally let `meson test` run the cross-built tests under qemu-user.
+To cross-compile for a 32-bit target such as a BMC, or for 64-bit RISC-V,
+pass one of the cross files in `scripts/cross/` with `--cross-file`. The
+`qemu-*.txt` overlays additionally let `meson test` run the cross-built
+tests under qemu-user.
 
 On an x86-64 host:
 
@@ -527,6 +528,11 @@ meson setup build --cross-file scripts/cross/arm-linux-gnueabihf.txt \
   so no qemu overlay is needed:
 ```
 meson setup build --cross-file scripts/cross/i686-multilib.txt
+```
+* 64-bit RISC-V (riscv64), `apt-get install gcc-riscv64-linux-gnu qemu-user-static`:
+```
+meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt \
+                  --cross-file scripts/cross/qemu-riscv64.txt
 ```
 
 On an arm64 host:
@@ -542,6 +548,11 @@ meson setup build --cross-file scripts/cross/arm-linux-gnueabihf.txt \
 ```
 meson setup build --cross-file scripts/cross/i686-linux-gnu.txt \
                   --cross-file scripts/cross/qemu-i386.txt
+```
+* 64-bit RISC-V (riscv64), `apt-get install gcc-riscv64-linux-gnu qemu-user-static`:
+```
+meson setup build --cross-file scripts/cross/riscv64-linux-gnu.txt \
+                  --cross-file scripts/cross/qemu-riscv64.txt
 ```
 
 Dependencies such as libdbus need the matching multiarch packages (e.g.
