@@ -1481,6 +1481,31 @@ static void test_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep)
 		       rsp->start_rpid, rsp->qos_limit_fraction[0]);
 }
 
+/*
+ * The Total GDT Count of RPID 0. A host's command, which a GFD refuses on
+ * its FM interface: Unsupported is a SKIP.
+ */
+static void test_get_gdt_config(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_gdt_config(ep, get_tunnel_info(), &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gdt_config", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gdt_config", rc_str(rc));
+		return;
+	}
+
+	TEST_PASS("get_gdt_config");
+	if (verbose)
+		printf("           total_gdt: %u\n", rsp.total_gdt);
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1496,6 +1521,7 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 	test_get_gfd_qos_control(ep);
 	test_get_gfd_qos_status(ep);
 	test_get_gfd_qos_bw_limit(ep);
+	test_get_gdt_config(ep);
 	test_get_gfd_dmp_config(ep, &id);
 }
 

@@ -286,6 +286,8 @@ enum {
 	#define GFD_GET_QOS_STATUS          0x10
 	#define GFD_GET_QOS_BW_LIMIT        0x11
 	#define GFD_SET_QOS_BW_LIMIT        0x12
+	#define GFD_GET_GDT_CONFIG          0x13
+	#define GFD_SET_GDT_CONFIG          0x14
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1

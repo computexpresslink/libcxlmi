@@ -3702,6 +3702,141 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep
 	return rc;
 }
 
+/*
+ * A GDT entry (CXL r4.0 Table 8-386) off the wire, from @src into @dst,
+ * its reserved bits and bytes cleared
+ */
+static void gdt_entry_from_wire(struct cxlmi_cmd_memdev_gdt_entry *dst,
+				const struct cxlmi_cmd_memdev_gdt_entry *src)
+{
+	memset(dst, 0, sizeof(*dst));
+	dst->gdt_index = src->gdt_index;
+	dst->valid = src->valid & CXLMI_GDT_ENTRY_VALID;
+	dst->coh = src->coh & CXLMI_GDT_ENTRY_COH;
+	dst->hpa_base = le64_to_cpu(src->hpa_base) & CXLMI_GDT_ADDR_MASK;
+	dst->dpa_base = le64_to_cpu(src->dpa_base) & CXLMI_GDT_ADDR_MASK;
+	dst->dpa_len = le64_to_cpu(src->dpa_len) & CXLMI_GDT_ADDR_MASK;
+	dst->intlv = src->intlv & CXLMI_GDT_INTLV_MASK;
+	dst->gran = src->gran & CXLMI_GDT_GRAN_MASK;
+	dst->way = src->way;
+}
+
+/* A GDT entry onto the wire, into @dst, zeroed: its reserved bits 0 */
+static void gdt_entry_to_wire(struct cxlmi_cmd_memdev_gdt_entry *dst,
+			      const struct cxlmi_cmd_memdev_gdt_entry *src)
+{
+	dst->gdt_index = src->gdt_index;
+	dst->valid = src->valid & CXLMI_GDT_ENTRY_VALID;
+	dst->coh = src->coh & CXLMI_GDT_ENTRY_COH;
+	dst->hpa_base = cpu_to_le64(src->hpa_base & CXLMI_GDT_ADDR_MASK);
+	dst->dpa_base = cpu_to_le64(src->dpa_base & CXLMI_GDT_ADDR_MASK);
+	dst->dpa_len = cpu_to_le64(src->dpa_len & CXLMI_GDT_ADDR_MASK);
+	dst->intlv = src->intlv & CXLMI_GDT_INTLV_MASK;
+	dst->gran = src->gran & CXLMI_GDT_GRAN_MASK;
+	dst->way = src->way;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gdt_config_req *in,
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req *req_pl;
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *rsp_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min, pl_len;
+	uint8_t i, n;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->entries[0]) != 0x20);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_GDT_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_get_gdt_config_req *)req->payload;
+	req_pl->rpid = cpu_to_le16(in->rpid & CXLMI_PBR_PID_MASK);
+	/* a count past the 8 the spec allows is the GFD's to refuse */
+	req_pl->gdt_count = in->gdt_count;
+	req_pl->start_gdt_index = in->start_gdt_index;
+
+	/* an 8-bit count always fits in a response */
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
+		in->gdt_count * sizeof(rsp_pl->entries[0]);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gdt_config_rsp *)rsp->payload;
+	pl_len = cci_msg_pl_length(rsp);
+	n = rsp_pl->gdt_returned;
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "GDT entries", n, in->gdt_count)) {
+		ret->gdt_returned = 0;
+		return -EOVERFLOW;
+	}
+	if (pl_len < sizeof(*rsp_pl) + n * sizeof(rsp_pl->entries[0])) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u GDT entries reported in a %zu byte reply\n",
+			  n, pl_len);
+		ret->gdt_returned = 0;
+		return -EPROTO;
+	}
+
+	memset(ret, 0, sizeof(*ret));
+	ret->rpid = le16_to_cpu(rsp_pl->rpid) & CXLMI_PBR_PID_MASK;
+	ret->start_gdt_index = rsp_pl->start_gdt_index;
+	ret->gdt_returned = n;
+	ret->total_gdt = rsp_pl->total_gdt;
+	for (i = 0; i < n; i++)
+		gdt_entry_from_wire(&ret->entries[i], &rsp_pl->entries[i]);
+
+	return rc;
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gdt_config_req *in)
+{
+	struct cxlmi_cmd_memdev_set_gdt_config_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	struct cxlmi_cci_msg rsp;
+	size_t req_sz, req_pl_sz;
+	uint8_t i;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
+	CXLMI_BUILD_BUG_ON(sizeof(in->entries[0]) != 0x20);
+
+	req_pl_sz = sizeof(*req_pl) + in->gdt_count * sizeof(in->entries[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_SET_GDT_CONFIG);
+	req_pl = (struct cxlmi_cmd_memdev_set_gdt_config_req *)req->payload;
+	req_pl->rpid = cpu_to_le16(in->rpid & CXLMI_PBR_PID_MASK);
+	req_pl->gdt_count = in->gdt_count;
+	req_pl->start_gdt_index = in->start_gdt_index;
+	/* each entry's GDT Index as given */
+	for (i = 0; i < in->gdt_count; i++)
+		gdt_entry_to_wire(&req_pl->entries[i], &in->entries[i]);
+
+	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)

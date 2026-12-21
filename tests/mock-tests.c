@@ -21126,6 +21126,383 @@ static int test_cmd_memdev_set_gfd_qos_bw_limit_error(void)
 	return 0;
 }
 
+/* the fixed part of a Get GDT Configuration response, and a GDT entry */
+#define GDT_HDR_SZ 8
+#define GDT_ENTRY_SZ 0x20
+#define GDT_RSP_SZ(n) (GDT_HDR_SZ + (n) * GDT_ENTRY_SZ)
+
+/* GDT entry @n (Table 8-386) at @e, every reserved bit and byte set */
+static void gdt_entry(uint8_t *e, int n)
+{
+	memset(e, 0xff, GDT_ENTRY_SZ);
+	e[0x00] = 0x10 + n;			/* GDT Index */
+	e[0x01] = 0xfe | (n & 1);		/* V, bits 7:1 reserved */
+	e[0x02] = 0xfe | !(n & 1);		/* Coh, bits 7:1 reserved */
+	write_le64(&e[0x04], 0x0102030405060700ULL + n * 0x40 + 0x3f);
+	write_le64(&e[0x0c], 0x1112131415161700ULL + n * 0x40 + 0x3f);
+	write_le64(&e[0x14], 0x40000000ULL * (n + 1) + 0x3f);
+	e[0x1c] = 0xf0 | (n + 1);		/* Intlv, bits 7:4 reserved */
+	e[0x1d] = 0xf0 | (n + 2);		/* Gran, bits 7:4 reserved */
+	e[0x1e] = n;				/* Way */
+}
+
+/* the decoded entry @n of gdt_entry() */
+static int gdt_entry_check(const struct cxlmi_cmd_memdev_gdt_entry *e, int n)
+{
+	ASSERT_EQ(e->gdt_index, 0x10 + n, "GDT Index");
+	ASSERT_EQ(e->valid, n & 1, "V bits 7:1 must be cleared");
+	ASSERT_EQ(e->coh, !(n & 1), "Coh bits 7:1 must be cleared");
+	ASSERT_EQ(e->rsvd, 0, "byte 3h must be cleared");
+	ASSERT_TRUE(e->hpa_base == 0x0102030405060700ULL + n * 0x40,
+		    "HPABase bits 5:0 must be cleared");
+	ASSERT_TRUE(e->dpa_base == 0x1112131415161700ULL + n * 0x40,
+		    "DPABase bits 5:0 must be cleared");
+	ASSERT_TRUE(e->dpa_len == 0x40000000ULL * (n + 1),
+		    "DPALen bits 5:0 must be cleared");
+	ASSERT_EQ(e->intlv, n + 1, "Intlv bits 7:4 must be cleared");
+	ASSERT_EQ(e->gran, n + 2, "Gran bits 7:4 must be cleared");
+	ASSERT_EQ(e->way, n, "Way");
+	ASSERT_EQ(e->rsvd2, 0, "byte 1Fh must be cleared");
+	return 0;
+}
+
+/* A Get GDT Configuration response reporting @returned entries, @n there */
+static size_t gdt_config_rsp(uint8_t *r, int n, uint8_t returned)
+{
+	int i;
+
+	memset(r, 0xff, GDT_HDR_SZ);
+	write_le16(&r[0], 0xf123);		/* RPID, bits 15:12 reserved */
+	r[4] = 2;				/* Starting GDT Index */
+	r[5] = returned;			/* Returned GDT Count */
+	r[6] = 8;				/* Total GDT Count */
+	for (i = 0; i < n; i++)
+		gdt_entry(&r[GDT_RSP_SZ(i)], i);
+	return GDT_RSP_SZ(n);
+}
+
+/* the decoded response of gdt_config_rsp() with @n entries */
+static int gdt_config_check(const struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret,
+			    uint8_t n)
+{
+	int i;
+
+	ASSERT_EQ(ret->rpid, 0x123, "RPID bits 15:12 must be cleared");
+	ASSERT_EQ(ret->rsvd[0] | ret->rsvd[1], 0, "bytes 2h-3h must be cleared");
+	ASSERT_EQ(ret->start_gdt_index, 2, "Starting GDT Index");
+	ASSERT_EQ(ret->gdt_returned, n, "Returned GDT Count");
+	ASSERT_EQ(ret->total_gdt, 8, "Total GDT Count");
+	ASSERT_EQ(ret->rsvd2, 0, "byte 7h must be cleared");
+	for (i = 0; i < n; i++)
+		if (gdt_entry_check(&ret->entries[i], i))
+			return 1;
+	return 0;
+}
+
+/*
+ * Get GDT Configuration (4913h): the request of Table 8-384, and the
+ * response of Tables 8-385 and 8-386 decoded, the entries at 8h
+ */
+static int test_cmd_memdev_get_gdt_config(void)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req req;
+	uint8_t rsp[GDT_RSP_SZ(2)], ret_buf[GDT_RSP_SZ(3)];
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret = (void *)ret_buf;
+	uint8_t payload[16], cmd_set, cmd;
+	size_t payload_size = sizeof(payload), len, i;
+	int rc;
+
+	memset(&req, 0xff, sizeof(req));
+	req.rpid = 0xf456;
+	req.gdt_count = 3;
+	req.start_gdt_index = 2;
+	len = gdt_config_rsp(rsp, 2, 2);
+
+	ASSERT_EQ(sizeof(req), 6, "the request is 6 bytes");
+	ASSERT_EQ(sizeof(*ret), GDT_HDR_SZ, "the entries are at 8h");
+	ASSERT_EQ(sizeof(ret->entries[0]), GDT_ENTRY_SZ, "an entry is 20h");
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x13, "command should be 13h");
+	ASSERT_EQ(payload_size, 6, "request payload is 6 bytes");
+	ASSERT_EQ(read_le16(&payload[0]), 0x456, "RPID bits 15:12 must be 0");
+	ASSERT_EQ(payload[2] | payload[3], 0, "bytes 2h-3h must be 0");
+	ASSERT_EQ(payload[4], 3, "GDT Count");
+	ASSERT_EQ(payload[5], 2, "Starting GDT Index");
+	if (gdt_config_check(ret, 2))
+		return 1;
+	for (i = 0; i < GDT_ENTRY_SZ; i++)
+		ASSERT_EQ(((uint8_t *)&ret->entries[2])[i], 0x5a,
+			  "wrote past the entries returned");
+	return 0;
+}
+
+/* GDT Count 0: the Total GDT Count, and no entry */
+static int test_cmd_memdev_get_gdt_config_zero(void)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req req = {0};
+	uint8_t rsp[GDT_RSP_SZ(0)], ret_buf[GDT_RSP_SZ(0)];
+	size_t len;
+	int rc;
+
+	len = gdt_config_rsp(rsp, 0, 0);
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req,
+					     (void *)ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	return gdt_config_check((void *)ret_buf, 0);
+}
+
+/* A return code is returned as is, and nothing is written */
+static int test_cmd_memdev_get_gdt_config_error(void)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req req = {0};
+	uint8_t ret_buf[GDT_RSP_SZ(1)];
+	size_t i;
+	int rc;
+
+	req.gdt_count = 1;
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_UNSUPPORTED,
+				NULL, 0);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req,
+					     (void *)ret_buf);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "expected Unsupported");
+	for (i = 0; i < sizeof(ret_buf); i++)
+		ASSERT_EQ(ret_buf[i], 0x5a, "output written for a failed command");
+	return 0;
+}
+
+/*
+ * More entries than asked for, in a reply that holds them: refused, the
+ * count 0, the entries untouched; fewer than the reply reports: refused;
+ * a reply longer than the room: refused by the strict mock, clamped by
+ * the other
+ */
+static int test_cmd_memdev_get_gdt_config_bounds(void)
+{
+	struct cxlmi_cmd_memdev_get_gdt_config_req req = {0};
+	uint8_t rsp[GDT_RSP_SZ(3)], ret_buf[GDT_RSP_SZ(3)];
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret = (void *)ret_buf;
+	size_t len, i;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+
+	req.gdt_count = 2;
+	len = gdt_config_rsp(rsp, 3, 3);
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than asked for");
+	ASSERT_EQ(ret->gdt_returned, 0, "entries reported");
+	for (i = 0; i < 2 * GDT_ENTRY_SZ; i++)
+		ASSERT_EQ(((uint8_t *)ret->entries)[i], 0x5a,
+			  "entries written for a refused reply");
+
+	req.gdt_count = 3;
+	len = gdt_config_rsp(rsp, 2, 2);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len - 1);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the reply");
+	ASSERT_EQ(ret->gdt_returned, 0, "entries reported");
+
+	req.gdt_count = 2;
+	len = gdt_config_rsp(rsp, 3, 2);
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+	cxlmi_mock_set_strict(test_ep, false);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
+				len);
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
+	teardown();
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
+	return gdt_config_check(ret, 2);
+}
+
+/* A Set GDT Configuration request with room for @n entries */
+#define SET_GDT_REQ(req, n)						\
+	uint8_t req##_buf[sizeof(struct cxlmi_cmd_memdev_set_gdt_config_req) + \
+			  (n) * sizeof(struct cxlmi_cmd_memdev_gdt_entry)]; \
+	struct cxlmi_cmd_memdev_set_gdt_config_req *req =		\
+		(struct cxlmi_cmd_memdev_set_gdt_config_req *)req##_buf
+
+/*
+ * Set GDT Configuration (4914h): the request of Tables 8-387 and 8-386,
+ * the entries at 6h, reserved bits and bytes sent as 0, each entry's GDT
+ * Index as given
+ */
+static int test_cmd_memdev_set_gdt_config(void)
+{
+	SET_GDT_REQ(req, 2);
+	uint8_t payload[128], cmd_set, cmd;
+	size_t payload_size = sizeof(payload);
+	int n, rc;
+
+	ASSERT_EQ(sizeof(*req), 6, "the entries are at 6h");
+	memset(req_buf, 0xff, sizeof(req_buf));
+	req->rpid = 0xf789;
+	req->gdt_count = 2;
+	req->start_gdt_index = 4;
+	for (n = 0; n < 2; n++) {
+		struct cxlmi_cmd_memdev_gdt_entry *e = &req->entries[n];
+
+		e->gdt_index = 0x30 + n;
+		e->valid = 0xfe | (n & 1);
+		e->coh = 0xfe | !(n & 1);
+		e->hpa_base = 0x2122232425262700ULL + n * 0x40 + 0x3f;
+		e->dpa_base = 0x3132333435363700ULL + n * 0x40 + 0x3f;
+		e->dpa_len = 0x80000000ULL * (n + 1) + 0x3f;
+		e->intlv = 0xf0 | (n + 3);
+		e->gran = 0xf0 | (n + 4);
+		e->way = n + 1;
+	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x14, CXLMI_RET_SUCCESS, NULL,
+				0);
+	rc = cxlmi_cmd_memdev_set_gdt_config(test_ep, NULL, req);
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
+				    &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
+	ASSERT_EQ(cmd, 0x14, "command should be 14h");
+	ASSERT_EQ(payload_size, 6 + 2 * GDT_ENTRY_SZ,
+		  "request payload is 6 + 20h per entry");
+	ASSERT_EQ(read_le16(&payload[0]), 0x789, "RPID bits 15:12 must be 0");
+	ASSERT_EQ(payload[2] | payload[3], 0, "bytes 2h-3h must be 0");
+	ASSERT_EQ(payload[4], 2, "GDT Count");
+	ASSERT_EQ(payload[5], 4, "Starting GDT Index");
+	for (n = 0; n < 2; n++) {
+		const uint8_t *e = &payload[6 + n * GDT_ENTRY_SZ];
+
+		ASSERT_EQ(e[0x00], 0x30 + n, "GDT Index as given");
+		ASSERT_EQ(e[0x01], n & 1, "V bits 7:1 must be 0");
+		ASSERT_EQ(e[0x02], !(n & 1), "Coh bits 7:1 must be 0");
+		ASSERT_EQ(e[0x03], 0, "byte 3h must be 0");
+		ASSERT_TRUE(read_le64(&e[0x04]) ==
+			    0x2122232425262700ULL + n * 0x40,
+			    "HPABase bits 5:0 must be 0");
+		ASSERT_TRUE(read_le64(&e[0x0c]) ==
+			    0x3132333435363700ULL + n * 0x40,
+			    "DPABase bits 5:0 must be 0");
+		ASSERT_TRUE(read_le64(&e[0x14]) == 0x80000000ULL * (n + 1),
+			    "DPALen bits 5:0 must be 0");
+		ASSERT_EQ(e[0x1c], n + 3, "Intlv bits 7:4 must be 0");
+		ASSERT_EQ(e[0x1d], n + 4, "Gran bits 7:4 must be 0");
+		ASSERT_EQ(e[0x1e], n + 1, "Way");
+		ASSERT_EQ(e[0x1f], 0, "byte 1Fh must be 0");
+	}
+	return 0;
+}
+
+/* A return code is returned as is */
+static int test_cmd_memdev_set_gdt_config_error(void)
+{
+	SET_GDT_REQ(req, 1);
+	int rc;
+
+	memset(req_buf, 0, sizeof(req_buf));
+	req->gdt_count = 1;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x14,
+				CXLMI_RET_RESOURCEEXHAUSTED, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gdt_config(test_ep, NULL, req);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_RESOURCEEXHAUSTED, "expected Resources Exhausted");
+	return 0;
+}
+
+/*
+ * Get and Set GDT Configuration (4913h, 4914h): the 64-bit fields of a
+ * GDT entry, at 8h + 4h in the response and 6h + 4h in the request, byte
+ * by byte
+ */
+static int test_endian_gdt_config(void)
+{
+	static const uint8_t le[] = { 0x40, 0x07, 0x06, 0x05,
+				      0x04, 0x03, 0x02, 0x01 };
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_set_gdt_config_req) +
+			sizeof(struct cxlmi_cmd_memdev_gdt_entry)] = {0};
+	struct cxlmi_cmd_memdev_set_gdt_config_req *set = (void *)req_buf;
+	struct cxlmi_cmd_memdev_get_gdt_config_req get = {0};
+	uint8_t wire[8 + 0x20] = {0}, ret_buf[sizeof(wire)];
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret = (void *)ret_buf;
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
+	int i, rc;
+
+	get.rpid = 0x0234;
+	get.gdt_count = 1;
+	wire[0] = 0x34; wire[1] = 0x02;
+	wire[5] = 1;
+	for (i = 0; i < 8; i++) {
+		wire[8 + 0x04 + i] = le[i];
+		wire[8 + 0x0c + i] = le[i];
+		wire[8 + 0x14 + i] = le[i];
+	}
+
+	set->rpid = 0x0234;
+	set->gdt_count = 1;
+	set->entries[0].hpa_base = 0x0102030405060740ULL;
+	set->entries[0].dpa_base = 0x0102030405060740ULL;
+	set->entries[0].dpa_len = 0x0102030405060740ULL;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x49, 0x13, CXLMI_RET_SUCCESS, wire,
+				sizeof(wire));
+	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &get, ret);
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4913h failed");
+	cxlmi_mock_set_response(test_ep, 0x49, 0x14, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_memdev_set_gdt_config(test_ep, NULL, set);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "4914h failed");
+	ASSERT_EQ(ret->rpid, 0x0234, "RPID decoded");
+	ASSERT_TRUE(ret->entries[0].hpa_base == 0x0102030405060740ULL,
+		    "HPABase decoded");
+	ASSERT_TRUE(ret->entries[0].dpa_base == 0x0102030405060740ULL,
+		    "DPABase decoded");
+	ASSERT_TRUE(ret->entries[0].dpa_len == 0x0102030405060740ULL,
+		    "DPALen decoded");
+	ASSERT_EQ(payload[0], 0x34, "RPID byte 0");
+	ASSERT_EQ(payload[1], 0x02, "RPID byte 1");
+	for (i = 0; i < 8; i++) {
+		ASSERT_EQ(payload[6 + 0x04 + i], le[i], "HPABase byte order");
+		ASSERT_EQ(payload[6 + 0x0c + i], le[i], "DPABase byte order");
+		ASSERT_EQ(payload[6 + 0x14 + i], le[i], "DPALen byte order");
+	}
+	return 0;
+}
+
 /*
  * The GFD commands (49h, 01h) are not FM-API commands (CXL r4.0 Table
  * 8-308, Table 8-215): an endpoint without FM-API sends them. One row per
@@ -21417,6 +21794,12 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_gfd_qos_bw_limit_bounds);
 	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit);
 	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit_error);
+	RUN_TEST(test_cmd_memdev_get_gdt_config);
+	RUN_TEST(test_cmd_memdev_get_gdt_config_zero);
+	RUN_TEST(test_cmd_memdev_get_gdt_config_error);
+	RUN_TEST(test_cmd_memdev_get_gdt_config_bounds);
+	RUN_TEST(test_cmd_memdev_set_gdt_config);
+	RUN_TEST(test_cmd_memdev_set_gdt_config_error);
 	RUN_TEST(test_gfd_tunnel_routing);
 	RUN_TEST(test_gfam_fmapi_gate);
 
@@ -21845,6 +22228,7 @@ int main(void)
 	RUN_TEST(test_endian_fmapi_set_ld_allocations_request);
 	RUN_TEST(test_endian_fmapi_set_ld_allocations_response);
 	RUN_TEST(test_endian_gfd_dc_add);
+	RUN_TEST(test_endian_gdt_config);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

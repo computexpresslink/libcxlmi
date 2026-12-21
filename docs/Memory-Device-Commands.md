@@ -65,6 +65,8 @@ command set, as per the latest specification.
    * [Get GFD QoS Status (4910h)](#get-gfd-qos-status-4910h)
    * [Get GFD QoS BW Limit (4911h)](#get-gfd-qos-bw-limit-4911h)
    * [Set GFD QoS BW Limit (4912h)](#set-gfd-qos-bw-limit-4912h)
+   * [Get GDT Configuration (4913h)](#get-gdt-configuration-4913h)
+   * [Set GDT Configuration (4914h)](#set-gdt-configuration-4914h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -1546,4 +1548,90 @@ int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret);
+   ```
+
+## Get GDT Configuration (4913h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gdt_config_req {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t gdt_count;
+	uint8_t start_gdt_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gdt_entry {
+	uint8_t gdt_index;
+	uint8_t valid;
+	uint8_t coh;
+	uint8_t rsvd;
+	uint64_t hpa_base;
+	uint64_t dpa_base;
+	uint64_t dpa_len;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t way;
+	uint8_t rsvd2;
+};
+
+struct cxlmi_cmd_memdev_get_gdt_config_rsp {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t start_gdt_index;
+	uint8_t gdt_returned;
+	uint8_t total_gdt;
+	uint8_t rsvd2;
+	struct cxlmi_cmd_memdev_gdt_entry entries[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gdt_config_req *in,
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret);
+   ```
+
+## Set GDT Configuration (4914h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gdt_entry {
+	uint8_t gdt_index;
+	uint8_t valid;
+	uint8_t coh;
+	uint8_t rsvd;
+	uint64_t hpa_base;
+	uint64_t dpa_base;
+	uint64_t dpa_len;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t way;
+	uint8_t rsvd2;
+};
+
+struct cxlmi_cmd_memdev_set_gdt_config_req {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t gdt_count;
+	uint8_t start_gdt_index;
+	struct cxlmi_cmd_memdev_gdt_entry entries[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gdt_config_req *in);
    ```

@@ -825,6 +825,8 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_get_gfd_qos_status()` - Get GFD QoS status
 - `cxlmi_cmd_memdev_get_gfd_qos_bw_limit()` - Get GFD QoS bandwidth limit
 - `cxlmi_cmd_memdev_set_gfd_qos_bw_limit()` - Set GFD QoS bandwidth limit
+- `cxlmi_cmd_memdev_get_gdt_config()` - Get GDT configuration
+- `cxlmi_cmd_memdev_set_gdt_config()` - Set GDT configuration
 
 #### FM-API Commands
 - `cxlmi_cmd_fmapi_identify_sw_device()` - Identify switch device

@@ -1390,6 +1390,68 @@ struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp {
 	uint8_t qos_limit_fraction[];
 } __attribute__((packed));
 
+/*
+ * CXL r4.0 Table 8-386, GDT Entry Format. valid is bit 0,
+ * CXLMI_GDT_ENTRY_VALID; coh is bit 0, CXLMI_GDT_ENTRY_COH; bits 5:0 of
+ * hpa_base, dpa_base and dpa_len are reserved (CXLMI_GDT_ADDR_MASK);
+ * intlv is bits 3:0, an encoding of Table 7-84, and gran bits 3:0, of
+ * Table 7-85.
+ */
+struct cxlmi_cmd_memdev_gdt_entry {
+	uint8_t gdt_index;
+	uint8_t valid;
+	uint8_t coh;
+	uint8_t rsvd;
+	uint64_t hpa_base;
+	uint64_t dpa_base;
+	uint64_t dpa_len;
+	uint8_t intlv;
+	uint8_t gran;
+	uint8_t way;
+	uint8_t rsvd2;
+} __attribute__((packed));
+
+#define CXLMI_GDT_ENTRY_VALID	(1 << 0)
+#define CXLMI_GDT_ENTRY_COH	(1 << 0)
+#define CXLMI_GDT_ADDR_MASK	(~0x3fULL)
+#define CXLMI_GDT_INTLV_MASK	0x0f
+#define CXLMI_GDT_GRAN_MASK	0x0f
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.20 Get GDT Configuration (Opcode 4913h),
+ * Tables 8-384 and 8-385. rpid is bits 11:0. GDT Count 0 asks for the
+ * Total GDT Count only. The entries are at 8h.
+ */
+struct cxlmi_cmd_memdev_get_gdt_config_req {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t gdt_count;
+	uint8_t start_gdt_index;
+} __attribute__((packed));
+
+struct cxlmi_cmd_memdev_get_gdt_config_rsp {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t start_gdt_index;
+	uint8_t gdt_returned;
+	uint8_t total_gdt;
+	uint8_t rsvd2;
+	struct cxlmi_cmd_memdev_gdt_entry entries[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.21 Set GDT Configuration (Opcode 4914h),
+ * Table 8-387. rpid is bits 11:0. The entries are at 6h, unlike in the
+ * response of 4913h.
+ */
+struct cxlmi_cmd_memdev_set_gdt_config_req {
+	uint16_t rpid;
+	uint8_t rsvd[2];
+	uint8_t gdt_count;
+	uint8_t start_gdt_index;
+	struct cxlmi_cmd_memdev_gdt_entry entries[];
+} __attribute__((packed));
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

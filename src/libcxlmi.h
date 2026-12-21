@@ -1799,6 +1799,48 @@ int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret);
 
+/**
+ * cxlmi_cmd_memdev_get_gdt_config() - Get GDT Configuration (4913h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: RPID (bits 11:0), the host's PBR_ID; GDT Count, the most GDT
+ *	entries to return (up to 8), 0 for the Total GDT Count only; and
+ *	Starting GDT Index. Reserved bits and bytes are sent as 0.
+ * @ret: RPID, Starting GDT Index, Returned GDT Count, Total GDT Count,
+ *	and the entries returned: each one's GDT Index, valid
+ *	(CXLMI_GDT_ENTRY_VALID), coh (CXLMI_GDT_ENTRY_COH), HPABase, DPABase,
+ *	DPALen, Intlv, Gran and Way. Reserved bits and bytes are returned as
+ *	0. The caller allocates it with room for @in->gdt_count entries.
+ *
+ * A host's command: a GFD refuses it on its FM interface with Unsupported.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more entries than asked for, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_memdev_get_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gdt_config_req *in,
+	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_set_gdt_config() - Set GDT Configuration (4914h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: RPID (bits 11:0), GDT Count (1 to 8), Starting GDT Index, and GDT
+ *	Count entries, as cxlmi_cmd_memdev_get_gdt_config() returns them. Each
+ *	entry's GDT Index, which CXL r4.0 does not say how the GFD weighs
+ *	against Starting GDT Index, is sent as given. Reserved bits and bytes
+ *	are sent as 0.
+ *
+ * A host's command: a GFD refuses it on its FM interface with Unsupported.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
+int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_set_gdt_config_req *in);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

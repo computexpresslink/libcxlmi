@@ -1,6 +1,6 @@
 # libcxlmi Command Support Summary
 
-This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **86%** (142 of 165) across all CCI commands listed in the specification.
+This document summarizes the support status of CXL commands within the `libcxlmi` library, based on the CXL 4.0 Specification. Overall the library supports approximately **87%** (144 of 165) across all CCI commands listed in the specification.
 
 ---
 
@@ -53,7 +53,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 
 ---
 
-## Memory Device Commands (~96% supported)
+## Memory Device Commands (100% supported)
 
 | Command Set Group                     | Combined Opcode   | Command Name                               |
 | :------------------------------------ | :---------------- | :----------------------------------------- |
@@ -120,8 +120,8 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 |                                       | ✅ `4910h`        | [Get GFD QoS Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-qos-status-4910h) |
 |                                       | ✅ `4911h`        | [Get GFD QoS BW Limit](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-qos-bw-limit-4911h) |
 |                                       | ✅ `4912h`        | [Set GFD QoS BW Limit](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gfd-qos-bw-limit-4912h) |
-|                                       | `4913h`           | Get GDT Configuration                    |
-|                                       | `4914h`           | Set GDT Configuration                    |
+|                                       | ✅ `4913h`        | [Get GDT Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gdt-configuration-4913h) |
+|                                       | ✅ `4914h`        | [Set GDT Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-gdt-configuration-4914h) |
 
 ---
 
