@@ -1167,6 +1167,14 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 	}
 	free(pad);
 
+	/* the kernel's retval is a 16-bit mailbox return code */
+	if (cmd.retval > 0xffff) {
+		cxlmi_msg(ctx, LOG_ERR,
+			  "ioctl returned retval %#x, not a return code\n",
+			  cmd.retval);
+		errno = EPROTO;
+		return -1;
+	}
 	if (cmd.retval != 0) {
 		if (cmd.retval != CXLMI_RET_BACKGROUND)
 			cxlmi_msg(ctx, LOG_ERR,
@@ -1246,6 +1254,14 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 		goto out;
 	}
 
+	if (cmd.retval > 0xffff) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "ioctl returned retval %#x, not a return code\n",
+			  cmd.retval);
+		errno = EPROTO;
+		rc = -1;
+		goto out;
+	}
 	if (cmd.retval) {
 		if (cmd.retval != CXLMI_RET_BACKGROUND)
 			cxlmi_msg(ep->ctx, LOG_ERR, "bad return value %d\n",

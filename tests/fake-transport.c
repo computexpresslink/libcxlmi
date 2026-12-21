@@ -485,6 +485,11 @@ static int fake_send_command(struct cxl_send_command *cmd)
 		errno = fake.ioctl_errno;
 		return -1;
 	}
+	if (fake.ioctl_retval) {
+		cmd->retval = fake.ioctl_retval;
+		memset((void *)(uintptr_t)cmd->out.payload, 0, cmd->out.size);
+		return 0;
+	}
 
 	/* the kernel puts the command in a CCI message of its own */
 	memset(reqbuf, 0, CCI_HDR);

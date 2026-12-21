@@ -84,6 +84,8 @@ struct fake_cxl {
 	 * CONFIG_CXL_MEM_RAW_COMMANDS, or locked down
 	 */
 	int raw_eperm;
+	/* if non-zero, the ioctl succeeds with this retval and no payload */
+	uint32_t ioctl_retval;
 	int socket_errno;	/* socket(AF_MCTP, ...) fails with this errno ... */
 	int socket_nth;		/* ... the nth since fake_reset(), or all if 0 */
 	int sendto_errno;	/* sendto() on a fake MCTP socket fails */

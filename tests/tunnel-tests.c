@@ -337,6 +337,38 @@ static void test_transport_errno(struct env *e)
 }
 
 /*
+ * The kernel's retval holds a 16-bit mailbox return code (CXL r4.0 Table
+ * 8-208). A wider value is not one: it is a malformed reply, not a return
+ * code past 0xFFFF, nor, past INT_MAX, a negative result.
+ */
+static void test_ioctl_retval_width(struct env *e)
+{
+	static const uint32_t vals[] = { 0x10000, 0x80000001, 0xffffffff };
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, err;
+	size_t i, v;
+
+	for (v = 0; v < sizeof(vals) / sizeof(vals[0]); v++) {
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti;
+			const char *name = "direct";
+
+			fake_reset();
+			fake.ioctl_retval = vals[v];
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				name = tunnels[i].name;
+			}
+			rc = identify(e->ep[T_IOCTL],
+				      i < NR_TUNNELS ? &ti : NULL, &id, &err);
+			check(rc == -1 && err == EPROTO,
+			      "ioctl %s, retval %#x: rc=%d errno=%d",
+			      name, vals[v], rc, err);
+		}
+	}
+}
+
+/*
  * sendto() takes only part of the request: nothing was sent, as far as
  * the caller can tell, and errno must say so.
  */
@@ -1996,6 +2028,7 @@ int main(void)
 	test_variable_length(&e);
 	test_tunnel_success(&e);
 	test_transport_errno(&e);
+	test_ioctl_retval_width(&e);
 	test_short_send(&e);
 	test_wrong_tag(&e);
 	test_late_reply(&e);

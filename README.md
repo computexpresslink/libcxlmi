@@ -380,8 +380,9 @@ the library's other checks (it is not a response, a reply it carries through
 a tunnel has another tag, it answers another command, its length does not
 match the command's or its own payload length field, or it does not hold the
 list entries or bytes it says it holds) returns `-1` with `errno` set to
-`EPROTO`. So does a command tunnelled over the Linux mailbox
-ioctl whose reply fails those checks, and a tunnelled command, over either
+`EPROTO`. So does a command over the Linux mailbox ioctl whose return value
+from the kernel is wider than a 16-bit return code, a command tunnelled over
+that ioctl whose reply fails those checks, and a tunnelled command, over either
 transport, whose reply fails the check of a hop's Response Length against
 the reply it carries. A command whose reply says it holds more list entries,
 or bytes, than were asked for or than the result has room for returns `-1`
