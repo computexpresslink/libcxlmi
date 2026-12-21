@@ -13,6 +13,15 @@ fuzz_common = ['fuzz-cmds.c', 'seeds.c']
 fuzz_targets = {
     'cmd': {'sources': ['fuzz-cmd.c', 'fuzz-mock.c'], 'deps': []},
 }
+# Over the mailbox ioctl, faked as tests/fake-transport.c does
+if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
+    fuzz_targets += {
+        'tunnel': {
+            'sources': ['fuzz-tunnel.c'],
+            'deps': [cc.find_library('dl', required: false)],
+        },
+    }
+endif
 
 executable(
     'fuzz-seeds',

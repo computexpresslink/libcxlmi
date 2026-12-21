@@ -179,9 +179,114 @@ static int seeds_cmd(fz_seed_fn fn, void *priv)
 	return n;
 }
 
+/* the paths the tunnel seeds take, as fuzz-tunnel.c reads them */
+static const struct {
+	const char *name;
+	uint8_t n;
+	struct cxlmi_tunnel_hop hops[CXLMI_TUNNEL_MAX_HOPS];
+} paths[] = {
+	{ "direct", 0, { { 0, 0 } } },
+	{ "port3", 1, { { CXLMI_TUNNEL_HOP_PORT, 3 } } },
+	{ "ld5", 1, { { CXLMI_TUNNEL_HOP_LD, 5 } } },
+	{ "port2-ld1", 2,
+	  { { CXLMI_TUNNEL_HOP_PORT, 2 }, { CXLMI_TUNNEL_HOP_LD, 1 } } },
+	{ "ldpool", 1, { { CXLMI_TUNNEL_HOP_LD_POOL, 0 } } },
+	{ "pid-abc", 1, { { CXLMI_TUNNEL_HOP_PBR_PID, 0xabc } } },
+	{ "pid-pbrport-ld", 3,
+	  { { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
+	    { CXLMI_TUNNEL_HOP_PBR_PORT, 7 }, { CXLMI_TUNNEL_HOP_LD, 1 } } },
+	{ "8hops", 8,
+	  { { CXLMI_TUNNEL_HOP_PBR_PID, 0xfff },
+	    { CXLMI_TUNNEL_HOP_PBR_PORT, 255 }, { CXLMI_TUNNEL_HOP_PORT, 0 },
+	    { CXLMI_TUNNEL_HOP_LD, 1 }, { CXLMI_TUNNEL_HOP_PORT, 2 },
+	    { CXLMI_TUNNEL_HOP_LD_POOL, 0 }, { CXLMI_TUNNEL_HOP_LD, 3 },
+	    { CXLMI_TUNNEL_HOP_PORT, 4 } } },
+};
+
+/* commands whose whole response is the struct they return */
+static const uint16_t tunnel_cmds[] = {
+	0x0001,	/* Identify */
+	0x0200,	/* Get FW Info */
+	0x0401,	/* Get Log, of Length bytes */
+	0x4200,	/* Get Health Info */
+	0x5100,	/* Identify Switch Device, FM-API */
+	0x5400,	/* Get LD Info, FM-API */
+};
+
+static void put_path(struct seed *s, int p)
+{
+	int i;
+
+	put8(s, paths[p].n);
+	for (i = 0; i < paths[p].n; i++) {
+		put8(s, paths[p].hops[i].type);
+		put16(s, paths[p].hops[i].id);
+	}
+}
+
+static int seeds_tunnel(fz_seed_fn fn, void *priv)
+{
+	static struct seed s;
+	size_t i, p;
+	int n = 0;
+
+	for (i = 0; i < sizeof(tunnel_cmds) / sizeof(tunnel_cmds[0]); i++) {
+		const struct fz_cmd *c = find(tunnel_cmds[i]);
+		size_t len;
+
+		if (!c)
+			continue;
+		if (c->in_size) {
+			/* Get Log: its Length is set from the parameters */
+			uint8_t in[64] = { 0 };
+
+			c->fix_in(in, params);
+			len = c->ret_size(in, params);
+		} else {
+			len = c->ret_size(NULL, params);
+		}
+
+		for (p = 0; p < sizeof(paths) / sizeof(paths[0]); p++) {
+			s.n = 0;
+			put_path(&s, p);
+			put_call(&s, c);
+			/* Success, each hop's reply well-formed: knobs of 0 */
+			put8(&s, FZ_REC_RAW_LEN);
+			put16(&s, 0);
+			put16(&s, len);
+			put_zeros(&s, 2 * paths[p].n);
+			put_zeros(&s, len);
+			emit(fn, priv, &s, "%s-%s", c->name, paths[p].name);
+			n++;
+		}
+	}
+
+	/* the other ways an ioctl ends, through one hop and none */
+	for (p = 0; p < 2; p++) {
+		static const uint8_t ctl[] = { 4, 5, 6 };
+		const struct fz_cmd *c = find(0x0001);
+
+		for (i = 0; i < sizeof(ctl); i++) {
+			s.n = 0;
+			put_path(&s, p);
+			put_call(&s, c);
+			put8(&s, ctl[i]);
+			put16(&s, ctl[i] == 6 ? CXLMI_RET_BUSY : 0);
+			put16(&s, 0x20);
+			put_zeros(&s, 0x20);
+			emit(fn, priv, &s, "ioctl-ctl%c-%s",
+			     (const char[]){ '0' + ctl[i], 0 }, paths[p].name);
+			n++;
+		}
+	}
+	return n;
+}
+
 int fz_seeds(const char *target, fz_seed_fn fn, void *priv)
 {
 	if (!strcmp(target, "cmd"))
 		return seeds_cmd(fn, priv);
+	if (!strcmp(target, "tunnel"))
+		return seeds_tunnel(fn, priv);
 	return -1;
 }
