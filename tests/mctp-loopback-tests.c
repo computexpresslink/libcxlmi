@@ -802,7 +802,7 @@ static void test_bad_replies(void)
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep;
 	pid_t pid = start(&r);
-	int before = failures, rc;
+	int before = failures, rc, err;
 	struct timespec t0;
 	long ms;
 
@@ -816,9 +816,10 @@ static void test_bad_replies(void)
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	errno = 0;
 	rc = cxlmi_cmd_bg_op_status(ep, NULL, &bg);
+	/* ms_since()'s clock_gettime() may change errno even on success */
+	err = errno;
 	ms = ms_since(&t0);
-	CHECK(rc == -1 && errno == ETIMEDOUT, "no reply: %d, errno %d", rc,
-	      errno);
+	CHECK(rc == -1 && err == ETIMEDOUT, "no reply: %d, errno %d", rc, err);
 	CHECK(ms >= 250 && ms < 2000, "no reply: gave up after %ld ms", ms);
 
 	/* another tag: another request's reply, discarded, so no reply */
