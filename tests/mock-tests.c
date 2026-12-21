@@ -7020,23 +7020,293 @@ static int test_cmd_fmapi_configure_vcs_ldst_access_bad_op(void)
 	return 0;
 }
 
-static int test_cmd_memdev_security_receive(void)
+/*
+ * Security Receive (4601h), CXL r4.0 Table 8-342: the output payload is
+ * Data of "Varies" length, and Table 8-341 gives the device no allocation
+ * length. For Security Protocol 00h, a device that supports 3 protocols
+ * sends 6 reserved bytes, a 2 byte length and 3 protocol IDs: 11 bytes.
+ */
+static const uint8_t secrecv_pl[] = {
+	0, 0, 0, 0, 0, 0, 0, 3, 0x00, 0xea, 0xef
+};
+
+/*
+ * Receive the reply @pl (@pl_len bytes, returned with @rc) into a buffer
+ * of @room bytes, inside a larger one of 0xaa, with @strict as the mock's
+ * MCTP checks. *@size_out, *@err and *@sent are what the call leaves.
+ */
+static int secrecv_run(uint8_t proto, const void *pl, size_t pl_len,
+		       uint16_t rc_dev, bool strict, uint8_t *buf, size_t room,
+		       size_t *size_out, int *err, unsigned int *sent)
 {
-	struct cxlmi_cmd_memdev_security_receive_req req = {0};
-	uint8_t ret[264]; /* 6 rsvd + 2 len + 256 protos */
+	struct cxlmi_cmd_memdev_security_receive_req req = {
+		.security_protocol = proto,
+	};
+	size_t size = room;
 	int rc;
 
-	/* Use security protocol 0x00 (Security protocol information) */
-	req.security_protocol = 0x00;
-	req.sp_specific = 0x0000;
-
-	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS,
-				ret, sizeof(ret));
-	rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req, ret);
+	if (setup())
+		return -2;
+	cxlmi_mock_set_strict(test_ep, strict);
+	cxlmi_mock_set_response(test_ep, 0x46, 0x01, rc_dev, (void *)pl,
+				pl_len);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req, buf,
+					       &size);
+	*err = errno;
+	cxlmi_mock_get_stats(test_ep, sent, NULL);
 	teardown();
+	*size_out = size;
+	return rc;
+}
 
-	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+static bool all_bytes(const uint8_t *p, size_t n, uint8_t v)
+{
+	while (n--)
+		if (*p++ != v)
+			return false;
+	return true;
+}
+
+/* A reply shorter than the buffer: its length, its bytes, and 0 past them */
+static int test_cmd_memdev_security_receive(void)
+{
+	uint8_t buf[512];
+	unsigned int sent;
+	size_t size;
+	int rc, err, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		memset(buf, 0xaa, sizeof(buf));
+		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
+				 CXLMI_RET_SUCCESS, strict, buf, 264, &size,
+				 &err, &sent);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
+		ASSERT_TRUE(!memcmp(buf, secrecv_pl, sizeof(secrecv_pl)),
+			    "Data copied");
+		ASSERT_TRUE(all_bytes(buf + sizeof(secrecv_pl),
+				      264 - sizeof(secrecv_pl), 0),
+			    "bytes past the reply set to 0");
+		ASSERT_TRUE(all_bytes(buf + 264, sizeof(buf) - 264, 0xaa),
+			    "nothing written past the buffer");
+	}
+	return 0;
+}
+
+/* A reply that exactly fills the buffer */
+static int test_cmd_memdev_security_receive_exact(void)
+{
+	uint8_t buf[64];
+	unsigned int sent;
+	size_t size;
+	int rc, err, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		memset(buf, 0xaa, sizeof(buf));
+		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
+				 CXLMI_RET_SUCCESS, strict, buf,
+				 sizeof(secrecv_pl), &size, &err, &sent);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
+		ASSERT_TRUE(!memcmp(buf, secrecv_pl, sizeof(secrecv_pl)),
+			    "Data copied");
+		ASSERT_TRUE(all_bytes(buf + sizeof(secrecv_pl),
+				      sizeof(buf) - sizeof(secrecv_pl), 0xaa),
+			    "nothing written past the buffer");
+	}
+	return 0;
+}
+
+/*
+ * A reply longer than the buffer fails with EPROTO, strict (as MCTP cuts
+ * the datagram off) or not (as the ioctl copies no more than was asked
+ * for), by one byte or by many: nothing is written to the buffer, and the
+ * size is not changed.
+ */
+static int test_cmd_memdev_security_receive_too_long(void)
+{
+	static uint8_t big[300];
+	const size_t rooms[] = { sizeof(secrecv_pl) - 1, 1, 0 };
+	unsigned int sent;
+	uint8_t buf[512];
+	size_t size, r;
+	int rc, err, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		for (r = 0; r < sizeof(rooms) / sizeof(rooms[0]); r++) {
+			memset(buf, 0xaa, sizeof(buf));
+			rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
+					 CXLMI_RET_SUCCESS, strict,
+					 rooms[r] ? buf : NULL, rooms[r],
+					 &size, &err, &sent);
+			ASSERT_EQ(rc, -1, "a reply longer than the buffer fails");
+			ASSERT_EQ(err, EPROTO, "expected EPROTO");
+			ASSERT_EQ(size, rooms[r], "size not changed on failure");
+			ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0xaa),
+				    "buffer not written on failure");
+		}
+		/* the old fixed 264 bytes are not a limit: 300 fit in 512 */
+		memset(big, 0x5a, sizeof(big));
+		rc = secrecv_run(0x00, big, sizeof(big), CXLMI_RET_SUCCESS,
+				 strict, buf, sizeof(buf), &size, &err, &sent);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "300 byte reply, 512 of room");
+		ASSERT_EQ(size, sizeof(big), "length returned");
+		/* but not in 264 */
+		rc = secrecv_run(0x00, big, sizeof(big), CXLMI_RET_SUCCESS,
+				 strict, buf, 264, &size, &err, &sent);
+		ASSERT_EQ(rc, -1, "300 byte reply, 264 of room");
+		ASSERT_EQ(err, EPROTO, "expected EPROTO");
+		ASSERT_EQ(size, 264, "size not changed on failure");
+	}
+	return 0;
+}
+
+/*
+ * Security Receive is a passthrough (CXL r4.0 8.2.10.9.7): any Security
+ * Protocol is sent as given, and its Data returned as is.
+ */
+static int test_cmd_memdev_security_receive_protocols(void)
+{
+	const uint8_t protos[] = { 0x00, 0x01, 0xea, 0xec, 0xef, 0xff };
+	struct cxlmi_cmd_memdev_security_receive_req req = { 0 };
+	uint8_t buf[64], payload[16];
+	size_t i, size, payload_size;
+	int rc;
+
+	for (i = 0; i < sizeof(protos); i++) {
+		req.security_protocol = protos[i];
+		req.sp_specific = 0x1234;
+		size = sizeof(buf);
+		payload_size = sizeof(payload);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS,
+					(void *)secrecv_pl, sizeof(secrecv_pl));
+		errno = 0;
+		rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req,
+						       buf, &size);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "protocol passed through");
+		ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
+		ASSERT_EQ(payload_size, 8, "payload size");
+		ASSERT_EQ(payload[0], protos[i], "Security Protocol sent");
+		ASSERT_EQ(payload[1], 0x34, "SP Specific[7:0]");
+		ASSERT_EQ(payload[2], 0x12, "SP Specific[15:8]");
+	}
+	return 0;
+}
+
+/* An empty reply: 0 bytes, with or without a buffer */
+static int test_cmd_memdev_security_receive_empty(void)
+{
+	unsigned int sent;
+	uint8_t buf[16];
+	size_t size;
+	int rc, err, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_SUCCESS, strict,
+				 NULL, 0, &size, &err, &sent);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "empty reply, no buffer");
+		ASSERT_EQ(size, 0, "length returned");
+
+		memset(buf, 0xaa, sizeof(buf));
+		rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_SUCCESS, strict,
+				 buf, sizeof(buf), &size, &err, &sent);
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "empty reply, a buffer");
+		ASSERT_EQ(size, 0, "length returned");
+		ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0), "buffer set to 0");
+	}
+	return 0;
+}
+
+/* A CXL return code: returned, with the buffer and its size as they were */
+static int test_cmd_memdev_security_receive_retcode(void)
+{
+	unsigned int sent;
+	uint8_t buf[32];
+	size_t size;
+	int rc, err;
+
+	memset(buf, 0xaa, sizeof(buf));
+	rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_UNSUPPORTED, true, buf,
+			 sizeof(buf), &size, &err, &sent);
+	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "return code");
+	ASSERT_EQ(size, sizeof(buf), "size not changed");
+	ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0xaa), "buffer not written");
+	return 0;
+}
+
+/* Arguments that do not fit together: EINVAL, and nothing is sent */
+static int test_cmd_memdev_security_receive_einval(void)
+{
+	struct cxlmi_cmd_memdev_security_receive_req req = { 0 };
+	const struct {
+		bool in, ret, size;
+		size_t sz;
+		const char *what;
+	} c[] = {
+		{ false, true, true, 16, "NULL in" },
+		{ true, true, false, 0, "NULL ret_size" },
+		{ true, false, true, 16, "NULL ret, nonzero size" },
+		{ true, true, true, 0, "a buffer of 0 bytes" },
+		/* CXL r4.0 Table 7-16: Message Payload Length is 21 bits */
+		{ true, true, true, 0x200000, "larger than a CCI payload" },
+		{ true, true, true, SIZE_MAX, "SIZE_MAX" },
+	};
+	unsigned int sent;
+	uint8_t buf[16];
+	size_t i, size;
+	int rc, err;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		size = c[i].sz;
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS,
+					NULL, 0);
+		errno = 0;
+		rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL,
+					c[i].in ? &req : NULL,
+					c[i].ret ? buf : NULL,
+					c[i].size ? &size : NULL);
+		err = errno;
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		teardown();
+		if (rc != -1 || err != EINVAL || sent || size != c[i].sz) {
+			fprintf(stderr, "\n    %s: rc=%d errno=%d sent=%u\n",
+				c[i].what, rc, err, sent);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* The largest Data a CCI message carries, 2^21 - 1 bytes (Table 7-16) */
+static int test_cmd_memdev_security_receive_max(void)
+{
+	const size_t max = 0x1fffff;
+	unsigned int sent;
+	uint8_t *buf;
+	size_t size;
+	int rc, err, strict;
+
+	buf = malloc(max);
+	ASSERT_TRUE(buf != NULL, "malloc");
+	for (strict = 0; strict <= 1; strict++) {
+		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
+				 CXLMI_RET_SUCCESS, strict, buf, max, &size,
+				 &err, &sent);
+		if (rc != CXLMI_RET_SUCCESS || size != sizeof(secrecv_pl) ||
+		    memcmp(buf, secrecv_pl, sizeof(secrecv_pl))) {
+			free(buf);
+			ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "largest buffer");
+			ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
+			ASSERT_TRUE(false, "Data copied");
+		}
+	}
+	free(buf);
 	return 0;
 }
 
@@ -11070,28 +11340,32 @@ static int test_payload_memdev_media_operations_discovery(void)
 static int test_payload_memdev_security_receive(void)
 {
 	struct cxlmi_cmd_memdev_security_receive_req req = {0};
-	/* Response size for protocol 0x00 is 6 + 2 + 256 = 264 bytes */
-	uint8_t rsp_buf[264] = {0};
+	uint8_t rsp_buf[16] = {0};
 	uint8_t payload[16];
-	size_t payload_size = sizeof(payload);
+	size_t payload_size = sizeof(payload), size = sizeof(rsp_buf);
 	uint16_t sp_specific;
-	int rc;
+	int rc, i;
 
-	req.security_protocol = 0x00; /* Use supported protocol */
-	req.sp_specific = 0x0001;
+	req.security_protocol = 0xef;
+	req.sp_specific = 0x0201;
+	memset(req.rsvd, 0xff, sizeof(req.rsvd));
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS, rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req, rsp_buf);
+	cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req, rsp_buf,
+					       &size);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
-	ASSERT_EQ(payload[0], 0x00, "security_protocol mismatch");
+	ASSERT_EQ(payload[0], 0xef, "security_protocol mismatch");
 	sp_specific = le16_to_cpu(*(leint16_t *)&payload[1]);
-	ASSERT_EQ(sp_specific, 0x0001, "sp_specific mismatch");
+	ASSERT_EQ(sp_specific, 0x0201, "sp_specific mismatch");
+	/* Table 8-341: bytes 03h-07h are Reserved */
+	for (i = 3; i < 8; i++)
+		ASSERT_EQ(payload[i], 0, "reserved bytes sent as 0");
 
 	return 0;
 }
@@ -17929,6 +18203,13 @@ int main(void)
 	RUN_TEST(test_cmd_list_too_many);
 	RUN_TEST(test_cmd_list_too_many_more);
 	RUN_TEST(test_cmd_memdev_security_receive);
+	RUN_TEST(test_cmd_memdev_security_receive_exact);
+	RUN_TEST(test_cmd_memdev_security_receive_too_long);
+	RUN_TEST(test_cmd_memdev_security_receive_protocols);
+	RUN_TEST(test_cmd_memdev_security_receive_empty);
+	RUN_TEST(test_cmd_memdev_security_receive_retcode);
+	RUN_TEST(test_cmd_memdev_security_receive_einval);
+	RUN_TEST(test_cmd_memdev_security_receive_max);
 	RUN_TEST(test_cmd_vendor_specific);
 	RUN_TEST(test_cmd_vendor_specific_variable);
 	RUN_TEST(test_cmd_vendor_specific_empty_reply);

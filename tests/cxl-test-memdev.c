@@ -1120,19 +1120,49 @@ static void test_security_send(struct cxlmi_endpoint *ep)
 static void test_security_receive(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_security_receive_req req = {0};
-	uint8_t rsp_buf[256] = {0};
+	/*
+	 * One byte under 256, the smallest mailbox payload the Linux driver
+	 * accepts (drivers/cxl/pci.c; CXL r4.0 Table 8-204 defers the
+	 * Payload Size to the PCIe MMB): the library asks for one byte more
+	 * than the buffer, and the mailbox ioctl fails with EINVAL above the
+	 * payload size.
+	 */
+	uint8_t rsp_buf[255] = {0};
+	size_t size = sizeof(rsp_buf);
 	int rc;
 
+	/* Security Protocol 00h: the security protocols supported */
 	req.security_protocol = 0;
 	req.sp_specific = 0;
 
-	rc = cxlmi_cmd_memdev_security_receive(ep, get_tunnel_info(), &req, rsp_buf);
+	errno = 0;
+	rc = cxlmi_cmd_memdev_security_receive(ep, get_tunnel_info(), &req,
+					       rsp_buf, &size);
+	if (rc == -1 && errno == EPROTO) {
+		TEST_FAIL("security_receive",
+			  "reply longer than the buffer, or malformed");
+		return;
+	}
+	if (rc == -1 && errno == EPERM) {
+		TEST_SKIP("security_receive",
+			  "refused by the kernel (raw_allow_all not set)");
+		return;
+	}
+	if (rc == -1 && errno == EINVAL) {
+		TEST_SKIP("security_receive",
+			  "buffer not under the mailbox payload size");
+		return;
+	}
 	if (is_unsupported(rc)) {
 		TEST_SKIP("security_receive", "not supported");
 		return;
 	}
 	if (rc) {
 		TEST_FAIL("security_receive", rc_str(rc));
+		return;
+	}
+	if (size > sizeof(rsp_buf)) {
+		TEST_FAIL("security_receive", "reply longer than the buffer");
 		return;
 	}
 

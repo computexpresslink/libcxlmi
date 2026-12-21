@@ -619,35 +619,151 @@ static void test_set_dc_region_config_length(struct env *e)
 }
 
 /*
- * Security Receive (4601h), Table 8-342: the output payload "Varies". For
- * Security Protocol 00h, a device that supports 3 protocols sends 6
- * reserved bytes, a 2 byte length and 3 protocol IDs.
+ * Security Receive (4601h), Table 8-342: the output payload "Varies", and
+ * Table 8-341 gives the device no allocation length. For Security
+ * Protocol 00h, a device that supports 3 protocols sends 6 reserved bytes,
+ * a 2 byte length and 3 protocol IDs. A protocol other than 00h is passed
+ * through as is.
  */
+static int security_receive(struct cxlmi_endpoint *ep,
+			    struct cxlmi_tunnel_info *ti, uint8_t proto,
+			    uint8_t *buf, size_t *size, int *err)
+{
+	struct cxlmi_cmd_memdev_security_receive_req req = {
+		.security_protocol = proto,
+	};
+	int rc;
+
+	errno = SENTINEL;
+	rc = cxlmi_cmd_memdev_security_receive(ep, ti, &req, buf, size);
+	*err = errno;
+	return rc;
+}
+
+static bool all_bytes(const uint8_t *p, size_t n, uint8_t v)
+{
+	while (n--)
+		if (*p++ != v)
+			return false;
+	return true;
+}
+
 static void test_security_receive_length(struct env *e)
 {
 	static const uint8_t pl[] = { 0, 0, 0, 0, 0, 0, 0, 3, 0x00, 0xea, 0xef };
-	struct cxlmi_cmd_memdev_security_receive_req req = { 0 };
-	uint8_t ret[264];
+	static const uint8_t protos[] = { 0x00, 0xea, 0xef };
+	const size_t rooms[] = { 264, sizeof(pl) };
 	struct cxlmi_tunnel_info ti, *tip;
 	struct cxlmi_endpoint *ep;
+	uint8_t ret[300];
 	char name[64];
-	size_t p, i;
-	bool zero;
-	int rc;
+	size_t p, i, r, size;
+	int rc, err;
 
 	for (p = 0; p < NR_PATHS; p++) {
 		ep = path(e, p, &ti, &tip, name, sizeof(name));
+
+		/* a reply shorter than the buffer, and one that fills it */
+		for (r = 0; r < sizeof(rooms) / sizeof(rooms[0]); r++) {
+			for (i = 0; i < sizeof(protos); i++) {
+				fake_reset();
+				fake.inner_pl = pl;
+				fake.inner_pl_len = sizeof(pl);
+				memset(ret, 0xaa, sizeof(ret));
+				size = rooms[r];
+				rc = security_receive(ep, tip, protos[i], ret,
+						      &size, &err);
+				check(rc == 0 && size == sizeof(pl) &&
+				      !memcmp(ret, pl, sizeof(pl)) &&
+				      all_bytes(ret + sizeof(pl),
+						rooms[r] - sizeof(pl), 0) &&
+				      all_bytes(ret + rooms[r],
+						sizeof(ret) - rooms[r], 0xaa) &&
+				      fake.inner_opcode == 0x4601,
+				      "%s, Security Receive protocol %02xh, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
+				      name, protos[i], sizeof(pl), rooms[r],
+				      rc, err, size);
+			}
+		}
+
+		/* a reply longer than the buffer, by 1 byte and by many */
+		for (r = 1; r <= 9; r += 8) {
+			fake_reset();
+			fake.inner_pl = pl;
+			fake.inner_pl_len = sizeof(pl);
+			memset(ret, 0xaa, sizeof(ret));
+			size = sizeof(pl) - r;
+			rc = security_receive(ep, tip, 0, ret, &size, &err);
+			check(rc == -1 && err == EPROTO &&
+			      size == sizeof(pl) - r &&
+			      all_bytes(ret, sizeof(ret), 0xaa),
+			      "%s, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
+			      name, sizeof(pl), sizeof(pl) - r, rc, err, size);
+		}
+
+		/* an empty reply, with no buffer */
+		fake_reset();
+		fake.inner_pl_len = 0;
+		size = 0;
+		rc = security_receive(ep, tip, 0, NULL, &size, &err);
+		check(rc == 0 && size == 0,
+		      "%s, Security Receive, empty reply, no buffer: rc=%d errno=%d size=%zu",
+		      name, rc, err, size);
+
+		/* a return code: the buffer and its size as they were */
+		fake_reset();
+		fake.inner_rc = CXLMI_RET_UNSUPPORTED;
+		memset(ret, 0xaa, sizeof(ret));
+		size = sizeof(ret);
+		rc = security_receive(ep, tip, 0, ret, &size, &err);
+		check(rc == CXLMI_RET_UNSUPPORTED && size == sizeof(ret) &&
+		      all_bytes(ret, sizeof(ret), 0xaa),
+		      "%s, Security Receive, Unsupported: rc=%d errno=%d size=%zu",
+		      name, rc, err, size);
+	}
+
+	/*
+	 * Directly over the ioctl, which NR_PATHS leaves out: the kernel
+	 * copies no more than it is asked for, so the library asks for one
+	 * byte more than the buffer holds, to tell a reply that fills the
+	 * buffer from one that does not fit.
+	 */
+	ep = e->ep[T_IOCTL];
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	memset(ret, 0xaa, sizeof(ret));
+	size = sizeof(pl);
+	rc = security_receive(ep, NULL, 0xea, ret, &size, &err);
+	check(rc == 0 && size == sizeof(pl) && !memcmp(ret, pl, sizeof(pl)) &&
+	      all_bytes(ret + sizeof(pl), sizeof(ret) - sizeof(pl), 0xaa) &&
+	      fake.top_opcode == 0x4601,
+	      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
+	      sizeof(pl), sizeof(pl), rc, err, size);
+	for (r = 1; r <= 9; r += 8) {
 		fake_reset();
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		memset(ret, 0xaa, sizeof(ret));
-		errno = SENTINEL;
-		rc = cxlmi_cmd_memdev_security_receive(ep, tip, &req, ret);
-		for (zero = true, i = sizeof(pl); i < sizeof(ret); i++)
-			zero = zero && !ret[i];
-		check(rc == 0 && !memcmp(ret, pl, sizeof(pl)) && zero,
-		      "%s, Security Receive with 3 protocols: rc=%d errno=%d",
-		      name, rc, errno);
+		size = sizeof(pl) - r;
+		rc = security_receive(ep, NULL, 0, ret, &size, &err);
+		check(rc == -1 && err == EPROTO && size == sizeof(pl) - r &&
+		      all_bytes(ret, sizeof(ret), 0xaa),
+		      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
+		      sizeof(pl), sizeof(pl) - r, rc, err, size);
+	}
+	/* a buffer the size of the mailbox payload leaves no room for more */
+	{
+		static uint8_t mbox[4096];
+
+		fake_reset();
+		fake.inner_pl = pl;
+		fake.inner_pl_len = sizeof(pl);
+		size = sizeof(mbox);
+		rc = security_receive(ep, NULL, 0, mbox, &size, &err);
+		check(rc == -1 && err == EINVAL && size == sizeof(mbox),
+		      "ioctl direct, Security Receive, buffer of the mailbox payload size: rc=%d errno=%d size=%zu",
+		      rc, err, size);
 	}
 }
 

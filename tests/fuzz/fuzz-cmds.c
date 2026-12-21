@@ -424,18 +424,38 @@ VAR_RET(cxlmi_cmd_memdev_media_operations_discovery,
 VAR_CALL(cxlmi_cmd_memdev_media_operations_discovery)
 
 /*
- * 4601h: libcxlmi.h says nothing of the room; the library copies the
- * 264 bytes of its Security protocol information (00h), the one protocol
- * it takes.
+ * 4601h: *ret_size bytes of room, from 0 (ret NULL) up, mostly small so
+ * that replies longer than the room are common. Any Security Protocol.
  */
-VAR_IN(cxlmi_cmd_memdev_security_receive,
-       sizeof(struct cxlmi_cmd_memdev_security_receive_req))
-VAR_FIX(cxlmi_cmd_memdev_security_receive,
-	cxlmi_cmd_memdev_security_receive_req,
-	in->security_protocol = p[0] & 1 ? p[1] : 0)
-VAR_RET(cxlmi_cmd_memdev_security_receive,
-	cxlmi_cmd_memdev_security_receive_req, 6 + 2 + 256)
-VAR_CALL(cxlmi_cmd_memdev_security_receive)
+#define SR_ROOM(p)	(FZ_P8(p, 2) & 1 ? FZ_P8(p, 3) % 17 :	\
+			 FZ_P16(p, 3) % 0x401)
+static size_t in_security_receive(const uint8_t *p)
+{
+	(void)p;
+	return sizeof(struct cxlmi_cmd_memdev_security_receive_req);
+}
+static size_t ret_security_receive(const void *in, const uint8_t *p)
+{
+	(void)in;
+	return SR_ROOM(p);
+}
+static int call_security_receive(struct cxlmi_endpoint *ep,
+				 struct cxlmi_tunnel_info *ti, void *in,
+				 void *ret, const uint8_t *p)
+{
+	size_t room = SR_ROOM(p), size = room;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_security_receive(ep, ti, in, room ? ret : NULL,
+					       &size);
+	/* the Data it says it returned fits where it went */
+	if (!rc && size > room)
+		abort();
+	/* and the size is not changed when it did not succeed */
+	if (rc && size != room)
+		abort();
+	return rc;
+}
 
 /* 4801h: room for min(Extent Count, 8) extents */
 VAR_IN(cxlmi_cmd_memdev_get_dc_extent_list,
@@ -782,7 +802,8 @@ const struct fz_cmd fz_cmds[] = {
 	{ 0x4305, "cxlmi_cmd_memdev_get_scan_media_results", NULL, NULL,
 	  ret_get_scan_media_results, call_get_scan_media_results, NULL },
 	VAR(0x4402, cxlmi_cmd_memdev_media_operations_discovery),
-	VAR(0x4601, cxlmi_cmd_memdev_security_receive),
+	{ 0x4601, "cxlmi_cmd_memdev_security_receive", in_security_receive,
+	  NULL, ret_security_receive, call_security_receive, NULL },
 	VAR(0x4801, cxlmi_cmd_memdev_get_dc_extent_list),
 	VAR(0x5101, cxlmi_cmd_fmapi_get_phys_port_state),
 	{ 0x5200, "cxlmi_cmd_fmapi_get_vcs_info",

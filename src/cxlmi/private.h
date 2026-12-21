@@ -461,6 +461,8 @@ __cxlmi_msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, 
  * with the Background Operation flag in bit 7.
  */
 #define CXLMI_CCI_PL_LENGTH_HI_MASK	0x1f
+/* the longest payload that Message Payload Length[20:0] can give */
+#define CXLMI_CCI_PL_LENGTH_MAX		0x1fffff
 
 static inline uint32_t cci_msg_pl_length(const struct cxlmi_cci_msg *msg)
 {

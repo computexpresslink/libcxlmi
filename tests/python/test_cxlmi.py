@@ -577,6 +577,64 @@ class TestVendorSpecific(unittest.TestCase):
         self.assertEqual(list(out), [9, 8, 7, 6])
 
 
+
+class TestSecurityReceive(unittest.TestCase):
+    """cxlmi_cmd_memdev_security_receive() through the generated bindings,
+    against a mock endpoint: the buffer's size is passed by reference.
+    """
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+        self.req = cxlmi.struct_cxlmi_cmd_memdev_security_receive_req()
+        self.req.security_protocol = 0xEA
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def reply(self, data):
+        buf = (ctypes.c_uint8 * len(data))(*data)
+        rc = cxlmi.cxlmi_mock_set_response(self.ep, 0x46, 0x01,
+                                           cxlmi.CXLMI_RET_SUCCESS,
+                                           buf, len(data))
+        self.assertEqual(rc, 0)
+
+    def test_short_reply(self):
+        """A reply shorter than the buffer gives its own length"""
+        self.reply([1, 2, 3])
+        out = (ctypes.c_uint8 * 8)(*([0xAA] * 8))
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_memdev_security_receive(self.ep, None,
+                                                     ctypes.byref(self.req),
+                                                     out, ctypes.byref(size))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(size.value, 3)
+        self.assertEqual(list(out), [1, 2, 3, 0, 0, 0, 0, 0])
+
+    def test_too_long_reply(self):
+        """A reply longer than the buffer fails, leaving the size alone"""
+        self.reply([1, 2, 3, 4, 5])
+        out = (ctypes.c_uint8 * 4)()
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_memdev_security_receive(self.ep, None,
+                                                     ctypes.byref(self.req),
+                                                     out, ctypes.byref(size))
+        self.assertEqual(rc, -1)
+        self.assertEqual(size.value, 4)
+
+    def test_empty_reply_no_buffer(self):
+        """No buffer and a size of 0 take an empty reply"""
+        self.reply([])
+        size = ctypes.c_size_t(0)
+        rc = cxlmi.cxlmi_cmd_memdev_security_receive(self.ep, None,
+                                                     ctypes.byref(self.req),
+                                                     None, ctypes.byref(size))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(size.value, 0)
+
 class TestFmapiToggle(unittest.TestCase):
     """Enabling and disabling FM-API return 0, or -1 on failure"""
 

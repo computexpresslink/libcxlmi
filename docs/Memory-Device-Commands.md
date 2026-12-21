@@ -683,15 +683,13 @@ struct cxlmi_cmd_memdev_security_receive_req {
 };
    ```
 
-Output payload: Generic pointer to the Security Protocol specific output data.
-
 Command name:
 
    ```C
 int cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_security_receive_req *in,
-			      void *ret);
+			      void *ret, size_t *ret_size);
    ```
 
 # SLD QoS Telemetry (47h)

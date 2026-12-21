@@ -1178,10 +1178,46 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_security_send_req *in,
 				   size_t data_sz);
+/**
+ * cxlmi_cmd_memdev_security_receive() - Security Receive (4601h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Security Protocol and SP Specific, sent as given, whatever the
+ *	Security Protocol.
+ * @ret: Buffer for the Data, the output payload; NULL if and only if
+ *	 *@ret_size is 0.
+ * @ret_size: On entry the size of @ret in bytes, which is the longest Data
+ *	      accepted, at most 1FFFFFh (a CCI message's Message Payload
+ *	      Length is 21 bits, CXL r4.0 Table 7-16); on success, set to the
+ *	      length of the Data the device returned. Not changed on failure.
+ *
+ * The Data's format depends on the Security Protocol (CXL r4.0 Section
+ * 8.2.10.9.7.2, see the SFSC), and its length varies (Table 8-342). As
+ * the request (Table 8-341) has no allocation length, the device cannot
+ * be told the size of @ret, and returns its Data whatever that size is.
+ * Data longer than *@ret_size fails the command: the device sent it, so
+ * it is lost to the caller, and whether it can be received again depends
+ * on the Security Protocol. On success, the bytes of @ret past the Data
+ * are set to 0.
+ *
+ * The reply is received into room for one byte more than *@ret_size, to
+ * tell Data that fills @ret from Data that does not fit, on every
+ * transport. Over the Linux mailbox ioctl, that room (and that of the
+ * tunnel responses carrying it) may not exceed the mailbox payload size,
+ * which /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails
+ * the ioctl with EINVAL. The kernel also refuses Security Passthrough
+ * (46h) sent directly as a raw command, with EPERM, unless its
+ * raw_allow_all debugfs option is set.
+ *
+ * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
+ * device did not complete the command; -1 with errno set on any other
+ * failure: EINVAL if the arguments do not fit together (nothing is sent),
+ * EPROTO if the Data is longer than *@ret_size or the reply is malformed.
+ */
 int cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_security_receive_req *in,
-			      void *ret);
+			      void *ret, size_t *ret_size);
 
 int cxlmi_cmd_memdev_get_security_state(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,

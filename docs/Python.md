@@ -467,6 +467,25 @@ if rc == cxlmi.CXLMI_RET_SUCCESS:
     print(bytes(out[:size.value]).hex())
 ```
 
+Security Receive takes its output buffer's size by reference the same way,
+but has no minimum length (no `ret_min` argument): on entry the size is the
+longest Data accepted, and on success it is set to the length of the Data
+the device returned. Data longer than the buffer fails with -1 and errno
+`EPROTO`:
+
+```python
+import ctypes
+
+req = cxlmi.struct_cxlmi_cmd_memdev_security_receive_req()
+req.security_protocol = 0x00  # Security protocol information
+out = (ctypes.c_uint8 * 1024)()
+size = ctypes.c_size_t(ctypes.sizeof(out))
+rc = cxlmi.cxlmi_cmd_memdev_security_receive(ep, None, req, out,
+                                             ctypes.byref(size))
+if rc == cxlmi.CXLMI_RET_SUCCESS:
+    print(bytes(out[:size.value]).hex())
+```
+
 ### Working with Structures
 
 All CXL command structures are available as Python classes:

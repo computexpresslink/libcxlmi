@@ -2236,38 +2236,33 @@ cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 }
 
 /*
- * Security Passthrough is beyond the scope of this library and
- * will not export supported protos to users.
- * See Security Features for SCSI Commands (SFSC).
+ * Security Receive (4601h), CXL r4.0 Section 8.2.10.9.7.2: a passthrough
+ * of security protocol data, whose format "is dependent on the Security
+ * Protocol" (see the SFSC), so any Security Protocol is sent as given and
+ * its Data returned as is. The output payload (Table 8-342) "Varies", and
+ * the input payload (Table 8-341) has no allocation length: the device
+ * sends what it has, whatever the room for it.
  */
-static const struct {
-	uint8_t id;
-	const char *name;
-	size_t size;
-} sec_protos[] = {
-	{ 0x00, "Security protocol information",
-	  6 /* rsvd */ + 2 /* len */ + 256 /* arbitrary nr protos */},
-	/* { 0xea, "NVMe" }, */
-	/* { 0xec, "JEDEC Universal Flash Storage" }, */
-	/* { 0xed, "SDCard TrustedFlash Security" }, */
-	/* { 0xee, "IEEE 1667" }, */
-	/* { 0xef, "ATA Device Server Password Security" }, */
-};
-
 CXLMI_EXPORT int
 cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_security_receive_req *in,
-			      void *ret)
+			      void *ret, size_t *ret_size)
 {
 	struct cxlmi_cmd_memdev_security_receive_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
-	ssize_t req_sz, rsp_sz;
-	int i, rc = -1;
-	size_t proto_size = 0;
+	size_t req_sz, rsp_sz, room, rsp_len;
+	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
+	if (!in || !ret_size || !ret != !*ret_size ||
+	    *ret_size > CXLMI_CCI_PL_LENGTH_MAX) {
+		errno = EINVAL;
+		return -1;
+	}
+	room = *ret_size;
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -2280,31 +2275,37 @@ cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 	req_pl->security_protocol = in->security_protocol;
 	req_pl->sp_specific = cpu_to_le16(in->sp_specific);
 
-	for (i = 0; i < ARRAY_SIZE(sec_protos); i++) {
-		if (sec_protos[i].id == req_pl->security_protocol) {
-			proto_size = sec_protos[i].size;
-			break;
-		}
-	}
-	if (!proto_size) /* unsupported */
-		return -1;
-
-	rsp_sz = sizeof(*rsp) + proto_size;
+	/*
+	 * One byte more than @ret holds, as no Data is longer than Message
+	 * Payload Length can give (Table 7-16): the mailbox ioctl copies no
+	 * more than it is asked for, so a reply that does not fit in @ret
+	 * would otherwise pass for one that fills it.
+	 */
+	rsp_sz = sizeof(*rsp) + room + (room < CXLMI_CCI_PL_LENGTH_MAX);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -1;
 
-	/*
-	 * Table 8-342: the output payload "Varies", e.g. with the number of
-	 * protocols listed; what was not sent is returned as zeroes.
-	 */
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
 	if (rc)
 		return rc;
 
-	memcpy(ret, (void *)rsp->payload, proto_size);
+	rsp_len = cci_msg_pl_length(rsp);
+	if (rsp_len > room) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Security Receive: Data longer than the %zu bytes of room\n",
+			  room);
+		errno = EPROTO;
+		return -1;
+	}
 
-	return rc;
+	if (room) {
+		memcpy(ret, rsp->payload, rsp_len);
+		memset((uint8_t *)ret + rsp_len, 0, room - rsp_len);
+	}
+	*ret_size = rsp_len;
+
+	return 0;
 }
 
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
