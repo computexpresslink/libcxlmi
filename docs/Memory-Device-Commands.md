@@ -50,8 +50,11 @@ command set, as per the latest specification.
    * [Get GFD Status (4901h)](#get-gfd-status-4901h)
    * [Get GFD DC Region Configuration (4902h)](#get-gfd-dc-region-configuration-4902h)
    * [Set GFD DC Region Configuration (4903h)](#set-gfd-dc-region-configuration-4903h)
+   * [Get GFD DC Region Extent Lists (4904h)](#get-gfd-dc-region-extent-lists-4904h)
    * [Get GFD DMP Configuration (4905h)](#get-gfd-dmp-configuration-4905h)
    * [Set GFD DMP Configuration (4906h)](#set-gfd-dmp-configuration-4906h)
+   * [GFD Dynamic Capacity Add (4907h)](#gfd-dynamic-capacity-add-4907h)
+   * [GFD Dynamic Capacity Release (4908h)](#gfd-dynamic-capacity-release-4908h)
 
 <!-- Created by https://github.com/ekalinin/github-markdown-toc -->
 <!-- Added by: dave, at: Tue Apr 29 02:00:20 PM PDT 2025 -->
@@ -1031,6 +1034,51 @@ int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *in);
    ```
 
+## Get GFD DC Region Extent Lists (4904h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t extent_count;
+	uint32_t start_ext_index;
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+};
+
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t start_ext_index;
+	uint32_t extents_returned;
+	uint32_t total_extents;
+	uint32_t list_generation_num;
+	uint8_t rsvd2[4];
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+   ```
+
 ## Get GFD DMP Configuration (4905h)
 
 Input payload:
@@ -1106,4 +1154,118 @@ Command name:
 int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
+   ```
+
+## GFD Dynamic Capacity Add (4907h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+};
+
+struct cxlmi_cmd_memdev_gfd_dc_add_req {
+	uint16_t grp_id;
+	uint8_t selection_policy;
+	uint8_t region_num;
+	uint64_t length;
+	uint8_t tag[0x10];
+	uint32_t ext_count;
+	uint32_t max_rsp_extents;
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+};
+
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t start_ext_index;
+	uint32_t extents_returned;
+	uint32_t total_extents;
+	uint32_t list_generation_num;
+	uint8_t rsvd2[4];
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+   ```
+
+## GFD Dynamic Capacity Release (4908h)
+
+Input payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+};
+
+struct cxlmi_cmd_memdev_gfd_dc_release_req {
+	uint16_t grp_id;
+	uint8_t flags;
+	uint8_t rsvd;
+	uint64_t length;
+	uint8_t tag[0x10];
+	uint32_t ext_count;
+	uint32_t max_rsp_extents;
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+};
+   ```
+
+Return payload:
+
+   ```C
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+};
+
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t start_ext_index;
+	uint32_t extents_returned;
+	uint32_t total_extents;
+	uint32_t list_generation_num;
+	uint8_t rsvd2[4];
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+};
+   ```
+
+Command name:
+
+   ```C
+int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
    ```

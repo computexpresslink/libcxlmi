@@ -1142,6 +1142,93 @@ struct cxlmi_cmd_memdev_set_gfd_dmp_config_req {
 	struct cxlmi_cmd_memdev_gfd_dmp_config dmp_configs[];
 } __attribute__((packed));
 
+/*
+ * CXL r4.0 Section 8.2.10.9.10.5 Get GFD DC Region Extent Lists (Opcode
+ * 4904h), Table 8-359. Extent Count 0 asks for the totals only.
+ */
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t extent_count;
+	uint32_t start_ext_index;
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Table 8-230, Dynamic Capacity Extent, of a GFD's lists. Bits
+ * 5:0 of the Starting DPA are reserved.
+ */
+struct cxlmi_cmd_memdev_gfd_extent {
+	uint64_t start_dpa;
+	uint64_t len;
+	uint8_t tag[0x10];
+	uint16_t shared_seq;
+	uint8_t rsvd[6];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Tables 8-360, 8-366 and 8-368: the response of 4904h, and of
+ * GFD Dynamic Capacity Add (4907h) and Release (4908h), which share its
+ * layout
+ */
+struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+	uint16_t grp_id;
+	uint8_t rsvd[2];
+	uint32_t start_ext_index;
+	uint32_t extents_returned;
+	uint32_t total_extents;
+	uint32_t list_generation_num;
+	uint8_t rsvd2[4];
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+} __attribute__((packed));
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.8 GFD Dynamic Capacity Add (Opcode 4907h),
+ * Table 8-365. selection_policy is bits 3:0, enum
+ * cxlmi_gfd_selection_policy. Extent Count and the Extent List are
+ * "present only when the Selection Policy is set to Prescriptive"; Extent
+ * Count and Max Response Extent List Size are at 1Ch and 20h whatever the
+ * policy, and the request carries ext_count extents.
+ */
+struct cxlmi_cmd_memdev_gfd_dc_add_req {
+	uint16_t grp_id;
+	uint8_t selection_policy;
+	uint8_t region_num;
+	uint64_t length;
+	uint8_t tag[0x10];
+	uint32_t ext_count;
+	uint32_t max_rsp_extents;
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+} __attribute__((packed));
+
+enum cxlmi_gfd_selection_policy {
+	CXLMI_GFD_SELECTION_FREE = 0,
+	CXLMI_GFD_SELECTION_CONTIGUOUS = 1,
+	CXLMI_GFD_SELECTION_PRESCRIPTIVE = 2,
+	CXLMI_GFD_SELECTION_ENABLE_SHARED_ACCESS = 3,
+};
+
+/*
+ * CXL r4.0 Section 8.2.10.9.10.9 GFD Dynamic Capacity Release (Opcode
+ * 4908h), Table 8-367 (titled "Initiate Dynamic Capacity Release Request
+ * Payload"). flags is the Removal Policy, bits 3:0, and Sanitize on
+ * Release, bit 5. Extent Count and the list as for 4907h.
+ */
+struct cxlmi_cmd_memdev_gfd_dc_release_req {
+	uint16_t grp_id;
+	uint8_t flags;
+	uint8_t rsvd;
+	uint64_t length;
+	uint8_t tag[0x10];
+	uint32_t ext_count;
+	uint32_t max_rsp_extents;
+	struct cxlmi_cmd_memdev_gfd_extent extents[];
+} __attribute__((packed));
+
+#define CXLMI_GFD_REMOVAL_POLICY_MASK		0x0f
+#define CXLMI_GFD_REMOVAL_TAG_BASED		0x0
+#define CXLMI_GFD_REMOVAL_PRESCRIPTIVE		0x1
+#define CXLMI_GFD_RELEASE_SANITIZE		(1 << 5)
+
 /* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;

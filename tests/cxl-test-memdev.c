@@ -1318,6 +1318,38 @@ static void test_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	}
 }
 
+/* Memory Group 0: its totals, and no extent */
+static void test_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp rsp;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, get_tunnel_info(),
+							 &req, &rsp);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("get_gfd_dc_region_ext_list", "not supported");
+		return;
+	}
+	if (rc) {
+		TEST_FAIL("get_gfd_dc_region_ext_list", rc_str(rc));
+		return;
+	}
+	if (rsp.extents_returned) {
+		TEST_FAIL("get_gfd_dc_region_ext_list",
+			  "extents returned when none were asked for");
+		return;
+	}
+
+	TEST_PASS("get_gfd_dc_region_ext_list");
+	if (verbose) {
+		printf("           grp_id: %u\n", rsp.grp_id);
+		printf("           total_extents: %u\n", rsp.total_extents);
+		printf("           list_generation_num: %u\n",
+		       rsp.list_generation_num);
+	}
+}
+
 static void run_gfd_tests(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
@@ -1327,6 +1359,7 @@ static void run_gfd_tests(struct cxlmi_endpoint *ep)
 	test_identify_gfd(ep, &id);
 	test_get_gfd_status(ep);
 	test_get_gfd_dc_region_config(ep, &id);
+	test_get_gfd_dc_region_ext_list(ep);
 	test_get_gfd_dmp_config(ep, &id);
 }
 

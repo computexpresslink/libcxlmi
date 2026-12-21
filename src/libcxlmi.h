@@ -1533,6 +1533,92 @@ int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
 
+/**
+ * cxlmi_cmd_memdev_get_gfd_dc_region_ext_list() - Get GFD DC Region Extent
+ *	Lists (4904h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: GrpID, the Memory Group whose extents to return; Extent Count, the
+ *	most to return, 0 for the totals only; and Starting Extent Index.
+ *	Reserved bytes are sent as 0.
+ * @ret: GrpID, Starting Extent Index, Returned Extent Count, Total Extent
+ *	Count, Extent List Generation Number, and the extents returned: each
+ *	extent's Starting DPA (bits 5:0, reserved, returned as 0), Length,
+ *	Tag and Shared Extent Sequence. Reserved bytes are returned as 0.
+ *	The caller allocates it with room for @in->extent_count extents.
+ *
+ * An Extent Count past what a response can carry is sent brought down to
+ * that.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the GFD returns more extents than asked for, or -EPROTO if fewer than it
+ * reports.
+ */
+int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_gfd_dc_add() - GFD Dynamic Capacity Add (4907h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: GrpID, the Memory Group to add to (created if new);
+ *	selection_policy, enum cxlmi_gfd_selection_policy; Region Number;
+ *	Length; Tag; Extent Count; Max Response Extent List Size, the most
+ *	extents to return; and Extent Count extents, each with its Starting
+ *	DPA (bits 5:0 are reserved), Length, Tag and Shared Extent Sequence.
+ *	Region Number and Tag are reserved for Prescriptive, Length for
+ *	Prescriptive and Enable Shared Access, and Extent Count and the
+ *	extents are meant only for Prescriptive: the GFD ignores them then,
+ *	and they are sent as given. Reserved bits and bytes are sent as 0.
+ *	For Prescriptive, CXL r4.0 does not say what tag the capacity gets.
+ * @ret: the Memory Group's extents after the add, as for Get GFD DC Region
+ *	Extent Lists: all of them, unless more than Max Response Extent List
+ *	Size. If Total Extent Count is more than Returned Extent Count, read
+ *	the rest with cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(). The
+ *	caller allocates it with room for @in->max_rsp_extents extents.
+ *
+ * The GFD adds all of the capacity or none of it. A Max Response Extent
+ * List Size past what a response can carry is sent brought down to that.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * the Selection Policy is a reserved encoding, or if the extents do not fit
+ * in a request (nothing is sent); -EOVERFLOW if the GFD returns more extents
+ * than asked for, or -EPROTO if fewer than it reports.
+ */
+int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+
+/**
+ * cxlmi_cmd_memdev_gfd_dc_release() - GFD Dynamic Capacity Release (4908h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: GrpID, the Memory Group to release capacity from; flags, the
+ *	Removal Policy (CXLMI_GFD_REMOVAL_*, under
+ *	CXLMI_GFD_REMOVAL_POLICY_MASK) and CXLMI_GFD_RELEASE_SANITIZE;
+ *	Length; Tag, the capacity to release for Tag-based; Extent Count; Max
+ *	Response Extent List Size; and Extent Count extents, as for
+ *	cxlmi_cmd_memdev_gfd_dc_add(). Length and Tag are reserved for
+ *	Prescriptive, and Extent Count and the extents are meant only for
+ *	Prescriptive: the GFD ignores them then, and they are sent as given.
+ *	Reserved bits and bytes are sent as 0.
+ * @ret: the Memory Group's extents after the release, as for
+ *	cxlmi_cmd_memdev_gfd_dc_add(). The caller allocates it with room for
+ *	@in->max_rsp_extents extents.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * the Removal Policy is a reserved encoding, or if the extents do not fit in
+ * a request (nothing is sent); -EOVERFLOW if the GFD returns more extents
+ * than asked for, or -EPROTO if fewer than it reports.
+ */
+int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+
 /*
  * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
  */

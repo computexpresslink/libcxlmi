@@ -271,8 +271,11 @@ enum {
 	#define GFD_GET_STATUS              0x1
 	#define GFD_GET_DC_REGION_CONFIG    0x2
 	#define GFD_SET_DC_REGION_CONFIG    0x3
+	#define GFD_GET_DC_REGION_EXT_LIST  0x4
 	#define GFD_GET_DMP_CONFIG          0x5
 	#define GFD_SET_DMP_CONFIG          0x6
+	#define GFD_DC_ADD                  0x7
+	#define GFD_DC_RELEASE              0x8
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1

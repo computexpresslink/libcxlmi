@@ -220,6 +220,22 @@ static bool cci_list_fits(struct cxlmi_endpoint *ep, const char *what,
 	return false;
 }
 
+/*
+ * Size of a response message made of a fixed part and of up to @count
+ * entries. A count that is more than a message can carry is brought down
+ * to what fits, as the multiplication would otherwise wrap a 32-bit size_t
+ * and leave the buffer shorter than the entries read from it.
+ */
+static size_t cci_rsp_size(size_t fixed, size_t entry, uint32_t *count)
+{
+	uint32_t max = (CCI_MAX_PAYLOAD - fixed) / entry;
+
+	if (*count > max)
+		*count = max;
+
+	return sizeof(struct cxlmi_cci_msg) + fixed + *count * entry;
+}
+
 CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
 				     struct cxlmi_cmd_get_event_records_req *in,
@@ -2965,6 +2981,248 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+/* CXL r4.0 Table 8-230: bits 5:0 of the Starting DPA are reserved */
+#define CXLMI_GFD_EXTENT_DPA_MASK	(~0x3fULL)
+/* CXL r4.0 Table 8-365 02h: the Selection Policy is bits 3:0 */
+#define CXLMI_GFD_SELECTION_POLICY_MASK	0x0f
+/* CXL r4.0 Table 8-367 02h: the Removal Policy, and Sanitize on Release */
+#define CXLMI_GFD_RELEASE_FLAGS_MASK	\
+	(CXLMI_GFD_REMOVAL_POLICY_MASK | CXLMI_GFD_RELEASE_SANITIZE)
+
+/*
+ * The extent list response of 4904h, 4907h and 4908h (CXL r4.0 Tables
+ * 8-360, 8-366, 8-368), in @rsp, into @ret, which has room for @room
+ * extents
+ */
+static int gfd_extent_list_parse(struct cxlmi_endpoint *ep,
+		struct cxlmi_cci_msg *rsp, uint32_t room,
+		struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *rsp_pl;
+	struct cxlmi_cmd_memdev_gfd_extent *src, *dst;
+	size_t pl_len = cci_msg_pl_length(rsp);
+	uint32_t i, n;
+
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *)rsp->payload;
+	n = le32_to_cpu(rsp_pl->extents_returned);
+
+	/* neither the response nor the caller has room for more */
+	if (!cci_list_fits(ep, "GFD extents", n, room)) {
+		ret->extents_returned = 0;
+		return -EOVERFLOW;
+	}
+	if (pl_len < sizeof(*rsp_pl) + (size_t)n * sizeof(*src)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u GFD extents reported in a %zu byte reply\n",
+			  n, pl_len);
+		ret->extents_returned = 0;
+		return -EPROTO;
+	}
+
+	memset(ret, 0, sizeof(*ret));
+	ret->grp_id = le16_to_cpu(rsp_pl->grp_id);
+	ret->start_ext_index = le32_to_cpu(rsp_pl->start_ext_index);
+	ret->extents_returned = n;
+	ret->total_extents = le32_to_cpu(rsp_pl->total_extents);
+	ret->list_generation_num = le32_to_cpu(rsp_pl->list_generation_num);
+	for (i = 0; i < n; i++) {
+		src = &rsp_pl->extents[i];
+		dst = &ret->extents[i];
+		memset(dst, 0, sizeof(*dst));
+		dst->start_dpa = le64_to_cpu(src->start_dpa) &
+			CXLMI_GFD_EXTENT_DPA_MASK;
+		dst->len = le64_to_cpu(src->len);
+		memcpy(dst->tag, src->tag, sizeof(dst->tag));
+		dst->shared_seq = le16_to_cpu(src->shared_seq);
+	}
+
+	return 0;
+}
+
+/* @n extents of a 4907h or 4908h request, from @src into @dst */
+static void gfd_extents_copy(struct cxlmi_cmd_memdev_gfd_extent *dst,
+			     const struct cxlmi_cmd_memdev_gfd_extent *src,
+			     uint32_t n)
+{
+	uint32_t i;
+
+	for (i = 0; i < n; i++) {
+		dst[i].start_dpa = cpu_to_le64(src[i].start_dpa &
+					       CXLMI_GFD_EXTENT_DPA_MASK);
+		dst[i].len = cpu_to_le64(src[i].len);
+		memcpy(dst[i].tag, src[i].tag, sizeof(dst[i].tag));
+		dst[i].shared_seq = cpu_to_le16(src[i].shared_seq);
+	}
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, rsp_sz, rsp_sz_min;
+	uint32_t count;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x0c);
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x18);
+	CXLMI_BUILD_BUG_ON(sizeof(ret->extents[0]) != 0x28);
+
+	/* a count past what a response carries is sent brought down */
+	count = in->extent_count;
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->extents[0]), &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_sz = sizeof(*req) + sizeof(*req_pl);
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
+			GFD_GET_DC_REGION_EXT_LIST);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *)req->payload;
+	req_pl->grp_id = cpu_to_le16(in->grp_id);
+	req_pl->extent_count = cpu_to_le32(count);
+	req_pl->start_ext_index = cpu_to_le32(in->start_ext_index);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	return gfd_extent_list_parse(ep, rsp, count, ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_add_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, req_pl_sz, rsp_sz, rsp_sz_min;
+	uint8_t policy;
+	uint32_t count;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x24);
+	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x28);
+
+	policy = in->selection_policy & CXLMI_GFD_SELECTION_POLICY_MASK;
+	if (policy > CXLMI_GFD_SELECTION_ENABLE_SHARED_ACCESS) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "GFD Dynamic Capacity Add: reserved Selection Policy %u\n",
+			  policy);
+		return -EINVAL;
+	}
+	/* sent as given whatever the policy, not only for Prescriptive */
+	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Add", in->ext_count,
+				sizeof(*req_pl), sizeof(in->extents[0])))
+		return -EINVAL;
+
+	/* a count past what a response carries is sent brought down */
+	count = in->max_rsp_extents;
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->extents[0]), &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_pl_sz = sizeof(*req_pl) + in->ext_count * sizeof(in->extents[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_DC_ADD);
+	req_pl = (struct cxlmi_cmd_memdev_gfd_dc_add_req *)req->payload;
+	req_pl->grp_id = cpu_to_le16(in->grp_id);
+	req_pl->selection_policy = policy;
+	/* reserved under some policies: sent as given */
+	req_pl->region_num = in->region_num;
+	req_pl->length = cpu_to_le64(in->length);
+	memcpy(req_pl->tag, in->tag, sizeof(req_pl->tag));
+	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->max_rsp_extents = cpu_to_le32(count);
+	gfd_extents_copy(req_pl->extents, in->extents, in->ext_count);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	return gfd_extent_list_parse(ep, rsp, count, ret);
+}
+
+CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+{
+	struct cxlmi_cmd_memdev_gfd_dc_release_req *req_pl;
+	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
+	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	size_t req_sz, req_pl_sz, rsp_sz, rsp_sz_min;
+	uint8_t policy;
+	uint32_t count;
+	int rc;
+
+	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x24);
+	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x28);
+
+	policy = in->flags & CXLMI_GFD_REMOVAL_POLICY_MASK;
+	if (policy > CXLMI_GFD_REMOVAL_PRESCRIPTIVE) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "GFD Dynamic Capacity Release: reserved Removal Policy %u\n",
+			  policy);
+		return -EINVAL;
+	}
+	/* sent as given whatever the policy, not only for Prescriptive */
+	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Release",
+				in->ext_count, sizeof(*req_pl),
+				sizeof(in->extents[0])))
+		return -EINVAL;
+
+	/* a count past what a response carries is sent brought down */
+	count = in->max_rsp_extents;
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->extents[0]), &count);
+	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
+
+	req_pl_sz = sizeof(*req_pl) + in->ext_count * sizeof(in->extents[0]);
+	req_sz = sizeof(*req) + req_pl_sz;
+	req = calloc(1, req_sz);
+	if (!req)
+		return -ENOMEM;
+
+	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_DC_RELEASE);
+	req_pl = (struct cxlmi_cmd_memdev_gfd_dc_release_req *)req->payload;
+	req_pl->grp_id = cpu_to_le16(in->grp_id);
+	req_pl->flags = in->flags & CXLMI_GFD_RELEASE_FLAGS_MASK;
+	/* reserved for Prescriptive: sent as given */
+	req_pl->length = cpu_to_le64(in->length);
+	memcpy(req_pl->tag, in->tag, sizeof(req_pl->tag));
+	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->max_rsp_extents = cpu_to_le32(count);
+	gfd_extents_copy(req_pl->extents, in->extents, in->ext_count);
+
+	rsp = calloc(1, rsp_sz);
+	if (!rsp)
+		return -ENOMEM;
+
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
+	if (rc)
+		return rc;
+
+	return gfd_extent_list_parse(ep, rsp, count, ret);
+}
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 						    struct cxlmi_tunnel_info *ti,
 						    struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret)
@@ -4393,22 +4651,6 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
 
 	return rc;
-}
-
-/*
- * Size of a response message made of a fixed part and of up to @count
- * entries. A count that is more than a message can carry is brought down
- * to what fits, as the multiplication would otherwise wrap a 32-bit size_t
- * and leave the buffer shorter than the entries read from it.
- */
-static size_t cci_rsp_size(size_t fixed, size_t entry, uint32_t *count)
-{
-	uint32_t max = (CCI_MAX_PAYLOAD - fixed) / entry;
-
-	if (*count > max)
-		*count = max;
-
-	return sizeof(struct cxlmi_cci_msg) + fixed + *count * entry;
 }
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *ep,

@@ -330,6 +330,32 @@ for i in range(rsp.extents_returned):
 print("Done")
 ```
 
+A GFD is reached by crawling out to its PID. The extents of a GFD
+Memory Group are read the same way, the extent type named:
+
+```python
+# Through Fabric Crawl Out to the GFD at PID 0x123
+ti = cxlmi.struct_cxlmi_tunnel_info()
+ti.hops[0].type = cxlmi.CXLMI_TUNNEL_HOP_PBR_PID
+ti.hops[0].id = 0x123
+
+req = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req()
+req.grp_id = 0
+req.extent_count = 8
+
+# Allocate one contiguous buffer: header + N extents
+hdr_size = ctypes.sizeof(cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp)
+buf = ctypes.create_string_buffer(hdr_size + req.extent_count *
+                                  ctypes.sizeof(cxlmi.struct_cxlmi_cmd_memdev_gfd_extent))
+rsp = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp.from_buffer(buf)
+extents = (cxlmi.struct_cxlmi_cmd_memdev_gfd_extent * req.extent_count).from_buffer(buf, hdr_size)
+
+rc = cxlmi.cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, ctypes.byref(ti), req, rsp)
+if rc == 0:
+    for i in range(rsp.extents_returned):
+        print(f"Extent {i}: DPA {extents[i].start_dpa:#x}, {extents[i].len:#x} bytes")
+```
+
 Summary
 -------
 
@@ -784,8 +810,11 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_get_gfd_status()` - Get GFD status
 - `cxlmi_cmd_memdev_get_gfd_dc_region_config()` - Get GFD DC region configuration
 - `cxlmi_cmd_memdev_set_gfd_dc_region_config()` - Set GFD DC region configuration
+- `cxlmi_cmd_memdev_get_gfd_dc_region_ext_list()` - Get GFD DC region extent lists
 - `cxlmi_cmd_memdev_get_gfd_dmp_config()` - Get GFD DMP configuration
 - `cxlmi_cmd_memdev_set_gfd_dmp_config()` - Set GFD DMP configuration
+- `cxlmi_cmd_memdev_gfd_dc_add()` - GFD dynamic capacity add
+- `cxlmi_cmd_memdev_gfd_dc_release()` - GFD dynamic capacity release
 
 #### FM-API Commands
 - `cxlmi_cmd_fmapi_identify_sw_device()` - Identify switch device

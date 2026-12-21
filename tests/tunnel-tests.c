@@ -337,6 +337,68 @@ static void test_message_type(struct env *e)
  * a GFD through a PBR switch it is carried by a 5701h, as 07h. One row
  * per command.
  */
+/*
+ * 4904h crawled out twice, to PID 45h and on to its port 3: the inner
+ * reply is checked as a direct one, its extents against the room asked
+ * for and against its length
+ */
+static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_tunnel_info ti = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_PBR_PID, 0x45 },
+		{ CXLMI_TUNNEL_HOP_PBR_PORT, 3 });
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	uint8_t buf[0x18 + 2 * 0x28];
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+		(void *)buf;
+	uint8_t pl[0x18 + 2 * 0x28];
+	int rc;
+
+	memset(pl, 0, sizeof(pl));
+	pl[0x08] = 2;			/* Returned Extent Count */
+	pl[0x0c] = 2;			/* Total Extent Count */
+	pl[0x18 + 0x28 + 0x08] = 0x40;	/* second extent: Length 40h */
+	req.extent_count = 2;
+
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = 0x18 + 2 * 0x28;
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	check(rc == 0 && ret->extents_returned == 2 &&
+	      ret->extents[1].len == 0x40 && fake.send_types == 1 &&
+	      fake.send_type[0] == 0x07 && !strcmp(fake.trace, "send(5701) ") &&
+	      fake.hop[0].opcode == 0x5701 && fake.hop[0].target_type == 1 &&
+	      fake.hop[0].id == 0x45 && fake.hop[1].opcode == 0x5701 &&
+	      fake.hop[1].target_type == 0 && fake.hop[1].id == 3 &&
+	      !fake.hop[2].seen &&
+	      /* a 0Ch-byte 4904h request, in a 5701h request of 6 bytes */
+	      fake.hop[1].command_size == 12 + 0x0c &&
+	      fake.hop[0].command_size == 12 + 6 + 12 + 0x0c &&
+	      fake.inner_opcode == 0x4904 && fake.inner_depth == 2 &&
+	      !fake.bad_request,
+	      "mctp 4904h through PID 45h, port 3: rc=%d, %u extents, trace %s, inner %04x at %d",
+	      rc, ret->extents_returned, fake.send_types ? fake.trace : "",
+	      fake.inner_opcode, fake.inner_depth);
+
+	/* 3 extents reported when 2 were asked for */
+	fake_reset();
+	pl[0x08] = 3;
+	fake.inner_pl = pl;
+	fake.inner_pl_len = 0x18 + 0x28 + 1;
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	check(rc == -EOVERFLOW,
+	      "mctp 4904h through PID 45h, port 3, 3 extents of 2: rc=%d", rc);
+
+	/* 2 extents reported, in a reply cut inside the second */
+	fake_reset();
+	pl[0x08] = 2;
+	fake.inner_pl = pl;
+	fake.inner_pl_len = 0x18 + 0x28 + 1;
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	check(rc == -EPROTO && ret->extents_returned == 0,
+	      "mctp 4904h through PID 45h, port 3, a cut reply: rc=%d", rc);
+}
+
 static void test_gfam_message_types(struct env *e)
 {
 	struct cxlmi_tunnel_info pid = CXLMI_TUNNEL_INITIALIZER(
@@ -365,6 +427,8 @@ static void test_gfam_message_types(struct env *e)
 	      "mctp Identify GFD through PID 123h: rc=%d, %d sent, type %02xh, trace %s, inner %04x",
 	      rc, fake.send_types, fake.send_type[0], fake.trace,
 	      fake.inner_opcode);
+
+	test_gfam_two_hops(ep);
 }
 
 /*
