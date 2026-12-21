@@ -1741,8 +1741,7 @@ static void test_probe_open_failed(void)
 	      fake.socket_hits == hits + 1,
 	      "open, Identify answered with Retry Required: opcode %04x, FM-API %s, %d sockets opened",
 	      fake.inner_opcode, onoff(ep), fake.socket_hits - hits);
-	rewind(log);
-	n = fread(buf, 1, sizeof(buf) - 1, log);
+	n = fseek(log, 0, SEEK_SET) ? 0 : fread(buf, 1, sizeof(buf) - 1, log);
 	buf[n] = '\0';
 	check(strstr(buf, "cxlmi_endpoint_probe") != NULL,
 	      "open, failed probe: the log does not say how to probe again: %s",
@@ -1971,8 +1970,8 @@ static void test_probe_gfd(void)
 		fake_reset();
 		fake.inner_pl = identify_pl(cases[i].type);
 		rc = ep ? cxlmi_endpoint_probe(ep) : -1;
-		rewind(log);
-		n = fread(buf, 1, sizeof(buf) - 1, log);
+		n = fseek(log, 0, SEEK_SET) ? 0 :
+		    fread(buf, 1, sizeof(buf) - 1, log);
 		buf[n] = '\0';
 		check(rc == 0 && !cxlmi_endpoint_has_fmapi(ep) &&
 		      strstr(buf, cases[i].want) && !strstr(buf, cases[i].not),
