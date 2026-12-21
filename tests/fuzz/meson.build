@@ -12,6 +12,7 @@ fs = import('fs')
 fuzz_common = ['fuzz-cmds.c', 'seeds.c']
 fuzz_targets = {
     'cmd': {'sources': ['fuzz-cmd.c', 'fuzz-mock.c'], 'deps': []},
+    'notify': {'sources': ['fuzz-notify.c', 'fuzz-mock.c'], 'deps': []},
 }
 # Over the mailbox ioctl, faked as tests/fake-transport.c does
 if conf.get('HAVE_LINUX_CXL_MEM_H') == 1

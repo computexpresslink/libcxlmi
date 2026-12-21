@@ -282,11 +282,106 @@ static int seeds_tunnel(fz_seed_fn fn, void *priv)
 	return n;
 }
 
+/* an Event Notification request (Table 8-237), Informational */
+static const uint8_t notification[] = {
+	0, 0x03, 0, 0x06, 0x01, 2, 0, 0, 0, 0, 0, 0,
+	0x01, 0x00,
+};
+
+static void put_notify_op(struct seed *s, uint8_t type, const uint8_t *msg,
+			  size_t len)
+{
+	size_t i;
+
+	put8(s, 0);	/* send */
+	put8(s, type);
+	put8(s, 3);	/* tag */
+	put16(s, len);
+	for (i = 0; i < len; i++)
+		put8(s, msg[i]);
+}
+
+static int seeds_notify(fz_seed_fn fn, void *priv)
+{
+	static struct seed s;
+	uint8_t bad[sizeof(notification)];
+	int n = 0;
+
+	/* enable; a notification; process; disable */
+	s.n = 0;
+	put8(&s, 0);
+	put16(&s, CXLMI_EVENT_NOTIFY_INFO);
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	put_notify_op(&s, 0x08, notification, sizeof(notification));
+	put8(&s, 2);	/* process */
+	put8(&s, 4);	/* stop */
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0104h */
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	emit(fn, priv, &s, "notify-%s%s", "one", "");
+	n++;
+
+	/* the handler gets the event records, 2 of them */
+	s.n = 0;
+	put8(&s, 2);
+	put16(&s, CXLMI_EVENT_NOTIFY_DEFINED);
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	put_notify_op(&s, 0x08, notification, sizeof(notification));
+	put8(&s, 2);	/* process: 0100h */
+	{
+		uint8_t pl[0x20 + 2 * 0x80] = { 0 };
+
+		pl[0x14] = 2;
+		put_record(&s, FZ_REC_RAW_LEN, 0, sizeof(pl), pl, sizeof(pl));
+	}
+	put8(&s, 4);	/* stop */
+	emit(fn, priv, &s, "notify-%s%s", "records", "");
+	n++;
+
+	/* on the FM-API message type, and enabled again */
+	s.n = 0;
+	put8(&s, 1);
+	put16(&s, CXLMI_EVENT_NOTIFY_WARN);
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	put_notify_op(&s, 0x07, notification, sizeof(notification));
+	put8(&s, 3 + 5 * CXLMI_EVENT_NOTIFY_FAIL);	/* get, enable */
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0104h */
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	put8(&s, 2);
+	emit(fn, priv, &s, "notify-%s%s", "fmapi", "");
+	n++;
+
+	/* not a notification: a response, and one too short */
+	s.n = 0;
+	put8(&s, 0);
+	put16(&s, CXLMI_EVENT_NOTIFY_INFO);
+	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
+	memcpy(bad, notification, sizeof(bad));
+	bad[0] = 1;
+	put_notify_op(&s, 0x08, bad, sizeof(bad));
+	put_notify_op(&s, 0x08, notification, sizeof(notification) - 1);
+	put8(&s, 2);
+	emit(fn, priv, &s, "notify-%s%s", "dropped", "");
+	n++;
+
+	/* enable refused */
+	s.n = 0;
+	put8(&s, 0);
+	put16(&s, CXLMI_EVENT_NOTIFY_INFO);
+	put_record(&s, FZ_REC_REPLY | FZ_REC_RC, CXLMI_RET_UNSUPPORTED, 0,
+		   NULL, 0);
+	emit(fn, priv, &s, "notify-%s%s", "refused", "");
+	n++;
+
+	return n;
+}
+
 int fz_seeds(const char *target, fz_seed_fn fn, void *priv)
 {
 	if (!strcmp(target, "cmd"))
 		return seeds_cmd(fn, priv);
 	if (!strcmp(target, "tunnel"))
 		return seeds_tunnel(fn, priv);
+	if (!strcmp(target, "notify"))
+		return seeds_notify(fn, priv);
 	return -1;
 }
