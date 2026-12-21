@@ -350,6 +350,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_desc(ep)` - A `POINTER(c_char)` to a description, such as "mctp: net 1 eid 9", that the caller must `free()` (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_set_userdata(ep, data)` - Keep a pointer with the endpoint; the library never frees it, and Python must keep what it points to alive while it is set
 - `cxlmi.cxlmi_endpoint_get_userdata(ep)` - The pointer last set, or None
+- `cxlmi.cxlmi_endpoint_probe(ep)` - Probe the endpoint now (Identify), enabling FM-API for a Switch or a Type 3 Device; 0 on success, the CXL return code Identify was answered with (such as `CXLMI_RET_RETRY`), or -1 on failure
 - `cxlmi.cxlmi_endpoint_has_fmapi(ep)` - Check FM-API support
 - `cxlmi.cxlmi_endpoint_enable_fmapi(ep)` - Enable FM-API command set; 0 on success, -1 on failure
 - `cxlmi.cxlmi_endpoint_disable_fmapi(ep)` - Disable FM-API command set; 0 on success, -1 on failure
@@ -393,6 +394,12 @@ ep = cxlmi.cxlmi_open(ctx, b"mem0")
 # Get/set timeout
 timeout = cxlmi.cxlmi_endpoint_get_timeout(ep)
 cxlmi.cxlmi_endpoint_set_timeout(ep, 5000)  # 5 seconds
+
+# A probe on opening that failed leaves FM-API off: probe again. Retry
+# Required means the component is not ready yet; try later
+rc = cxlmi.cxlmi_endpoint_probe(ep)
+if rc == cxlmi.CXLMI_RET_RETRY:
+    print("component not ready yet")
 
 # Check FM-API support, and enable it if it is off: 0 is success
 if not cxlmi.cxlmi_endpoint_has_fmapi(ep):

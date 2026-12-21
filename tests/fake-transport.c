@@ -122,6 +122,8 @@ static struct {
 static int binds, binds_ever;
 /* recvfrom() calls on fake listeners since fake_reset() */
 static int recvs;
+/* socket(AF_MCTP, ...) calls since fake_reset(), for fake.socket_nth */
+static int sockets;
 
 static uint8_t reqbuf[FAKE_BUF], rspbuf[FAKE_BUF];
 
@@ -174,6 +176,7 @@ void fake_reset(void)
 	fake.bind_hits = bdh;
 	binds = 0;
 	recvs = 0;
+	sockets = 0;
 	fake.inner_opcode = -1;
 	fake.inner_depth = -1;
 	fake.reply_len = -1;
@@ -625,10 +628,12 @@ int socket(int domain, int type, int protocol)
 		return real(domain, type, protocol);
 
 	fake.socket_hits++;
+	sockets++;
 	trace("socket(%s%s%s) ", (type & 0xf) == SOCK_DGRAM ? "dgram" : "?",
 	      type & SOCK_NONBLOCK ? ",nonblock" : "",
 	      type & SOCK_CLOEXEC ? ",cloexec" : "");
-	if (fake.socket_errno) {
+	if (fake.socket_errno &&
+	    (!fake.socket_nth || fake.socket_nth == sockets)) {
 		errno = fake.socket_errno;
 		return -1;
 	}

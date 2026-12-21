@@ -1142,21 +1142,24 @@ CXLMI_EXPORT void cxlmi_set_probe_enabled(struct cxlmi_ctx *ctx, bool enabled)
 	ctx->probe_enabled = enabled;
 }
 
-/* probe cxl component for basic device info */
-static void endpoint_probe_mctp(struct cxlmi_endpoint *ep)
+/*
+ * Identify the component (CXL r4.0 Section 8.2.10.1.1) and, if it is of a
+ * type with FM-API command sets, enable FM-API. This only ever enables it:
+ * a failure, or another type, leaves FM-API as it was. @identified, if
+ * not NULL, is whether Identify succeeded: if so, a failure is that of
+ * cxlmi_endpoint_enable_fmapi(), which logs it.
+ */
+static int endpoint_probe_identify(struct cxlmi_endpoint *ep,
+				   bool *identified)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct sockaddr_mctp fmapi_addr = {
-		.smctp_family = AF_MCTP,
-		.smctp_network = mctp->nid,
-		.smctp_addr.s_addr = mctp->eid,
-		.smctp_type = MCTP_TYPE_CXL_FMAPI,
-		.smctp_tag = MCTP_TAG_OWNER,
-	};
+	int rc;
 
-	if (cxlmi_cmd_identify(ep, NULL, &id))
-		return;
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	if (identified)
+		*identified = !rc;
+	if (rc)
+		return rc;
 
 	/*
 	 * Probing topology is not cached as it may change dynamically.
@@ -1174,22 +1177,36 @@ static void endpoint_probe_mctp(struct cxlmi_endpoint *ep)
 	default:
 		cxlmi_msg(ep->ctx, LOG_WARNING,
 			  "mctp probe found unsupported CXL component\n");
-		return;
+		return 0;
 	}
 
-	/* FM-API errors are ignored and the CCI will only be available */
-	mctp->fmapi_sd = socket(AF_MCTP, SOCK_DGRAM, 0);
-	if (mctp->fmapi_sd < 0) {
-		cxlmi_msg(ep->ctx, LOG_DEBUG,
-			  "FM-API unsupported, CCI-only mode\n");
-		return;
+	return cxlmi_endpoint_enable_fmapi(ep);
+}
+
+CXLMI_EXPORT int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep)
+{
+	if (!ep) {
+		errno = EINVAL;
+		return -1;
 	}
-	mctp->fmapi_addr = fmapi_addr;
-	ep->has_fmapi = true;
+
+	/*
+	 * Nothing is sent on a mailbox, as when it is opened: Identify is
+	 * "PMB = Prohibited on the primary and secondary mailboxes" of a
+	 * Type 1/2/3 Device (Table 8-215), and which component the mailbox
+	 * is of is not known here.
+	 */
+	if (!ep->transport_data)
+		return cxlmi_endpoint_enable_fmapi(ep);
+
+	return endpoint_probe_identify(ep, NULL);
 }
 
 static void endpoint_probe(struct cxlmi_endpoint *ep)
 {
+	bool identified;
+	int rc;
+
 	if (!ep->ctx->probe_enabled)
 		return;
 
@@ -1208,10 +1225,24 @@ static void endpoint_probe(struct cxlmi_endpoint *ep)
 			  "endpoint: applying quirks 0x%08lx\n", ep->quirks);
 	}
 
-	if (ep->transport_data)
-		endpoint_probe_mctp(ep);
-	else
+	if (!ep->transport_data) {
 		ep->has_fmapi = true;
+		return;
+	}
+
+	/*
+	 * A component may not be ready yet, or not answer in time: the
+	 * endpoint is opened all the same, and the application can probe
+	 * again when it chooses.
+	 */
+	rc = endpoint_probe_identify(ep, &identified);
+	if (rc > 0)
+		cxlmi_msg(ep->ctx, LOG_INFO,
+			  "probe failed: %s; FM-API off until cxlmi_endpoint_probe()\n",
+			  cxlmi_cmd_retcode_tostr(rc));
+	else if (rc < 0 && !identified)
+		cxlmi_msg(ep->ctx, LOG_INFO,
+			  "probe failed: %m; FM-API off until cxlmi_endpoint_probe()\n");
 }
 
 static bool mctp_endpoint_is_open(struct cxlmi_ctx *ctx, unsigned int netid,

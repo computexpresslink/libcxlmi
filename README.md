@@ -105,6 +105,19 @@ Component discovery
   `cxlmi_set_probe_enabled()` or with the `$LIBCXLMI_PROBE_ENABLED` environment
   variable. Potential reasons to disable probing are wanting to avoid
   the necessary Identify command and/or disabling the FM-API.
+  A probe that fails, for example because the component answers Identify
+  with Retry Required, as one that is "not yet ready to accept commands"
+  does (CXL r4.0 Section 7.6.6.1), or does not answer in time, does not
+  fail the open: the endpoint is opened with FM-API off. The library does
+  not retry it. `cxlmi_endpoint_probe()` probes an endpoint again, whether
+  or not probing is enabled, and returns what Identify was answered with,
+  so that the application can decide whether and when to try again:
+
+   ```C
+   rc = cxlmi_endpoint_probe(ep);
+   if (rc == CXLMI_RET_RETRY || (rc < 0 && errno == ETIMEDOUT))
+	   fprintf(stderr, "not ready, or no answer: probe again later\n");
+   ```
 
 - Enumerate all MCTP endpoints with `cxlmi_scan_mctp()`. Each found endpoint
   will be subject to the above treatment. The scan can be repeated on the same
@@ -395,8 +408,8 @@ bg command completions can race with hardware starting a new command.
 FM-API Management
 -----------------
 By default, an endpoint will allow FM-API commands, *if* supported by the
-CXL component (disabling probing leaves them disabled, see Component Discovery
-section above). To check if such command set is supported, `cxlmi_endpoint_has_fmapi()`
+CXL component (disabling probing, or a probe that failed, leaves them
+disabled, see Component Discovery section above). To check if such command set is supported, `cxlmi_endpoint_has_fmapi()`
 can be called. Similarly, to control it (disable/enable) dynamically,
 `cxlmi_endpoint_disable_fmapi()` and `cxlmi_endpoint_enable_fmapi()` can be used.
 Like other fallible calls, they return 0 on success, including when FM-API is

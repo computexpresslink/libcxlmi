@@ -51,7 +51,8 @@ struct fake_cxl {
 
 	/* script, cleared by fake_reset() */
 	int ioctl_errno;	/* the ioctl fails with this errno */
-	int socket_errno;	/* socket(AF_MCTP, ...) fails with this errno */
+	int socket_errno;	/* socket(AF_MCTP, ...) fails with this errno ... */
+	int socket_nth;		/* ... the nth since fake_reset(), or all if 0 */
 	int sendto_errno;	/* sendto() on a fake MCTP socket fails */
 	int connect_errno;	/* connect() on a fake MCTP socket fails */
 	int bind_errno;		/* bind() on one fails ... */

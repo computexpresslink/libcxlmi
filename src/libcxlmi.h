@@ -137,8 +137,42 @@ void cxlmi_close(struct cxlmi_endpoint *ep);
  * Controls whether newly-created endpoints are probed upon creation.
  * Defaults to enabled, which results in some initial messaging with the
  * endpoint to determine model-specific details, such as CXL component type.
+ *
+ * Probing an endpoint is what cxlmi_endpoint_probe() does, but a probe that
+ * fails when the endpoint is opened does not fail the open: the endpoint is
+ * opened with FM-API off, until a probe succeeds or
+ * cxlmi_endpoint_enable_fmapi() enables it. With probing disabled, an
+ * endpoint is opened with FM-API off, and nothing is sent to it.
  */
 void cxlmi_set_probe_enabled(struct cxlmi_ctx *ctx, bool enabled);
+
+/**
+ * cxlmi_endpoint_probe() - probe an endpoint now
+ * @ep: endpoint object
+ *
+ * Probes @ep as when it is opened with probing enabled, whatever
+ * cxlmi_set_probe_enabled() was set to: over MCTP, it sends Identify (CXL
+ * r4.0 Section 8.2.10.1.1), and if the Component Type is a Switch (00h) or
+ * a Type 3 Device (03h), enables FM-API, as cxlmi_endpoint_enable_fmapi()
+ * does, also if it was disabled. A GFD (04h) or a reserved type leaves
+ * FM-API as it was. On an endpoint opened with cxlmi_open(), nothing is
+ * sent and FM-API is enabled, as when it is opened: Identify is prohibited
+ * on the mailboxes of a Type 1/2/3 Device (Table 8-215, PMB), and which
+ * component a mailbox is of is not known to the library.
+ *
+ * The probe only enables FM-API: one that fails leaves it as it was, and
+ * it is not retried. "A component that is not ready to process commands
+ * shall return Retry Required" (Section 8.2.10.1.1), and after a command
+ * timeout "the requester may retransmit the request" (Section 9.20.2):
+ * whether and when to probe again is up to the application.
+ *
+ * Return: 0 on success, the return code Identify was answered with if not
+ * Success, such as CXLMI_RET_RETRY or CXLMI_RET_INTERNAL, or -1 with errno
+ * set: EINVAL for no @ep, ETIMEDOUT if no reply came within the endpoint's
+ * timeout, that of a failed send or a malformed reply, such as EPROTO, or
+ * that of socket(2) if the FM-API socket cannot be opened.
+ */
+int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep);
 
 /**
  * cxlmi_endpoint_get_timeout - get the current timeout value for CXL
@@ -278,8 +312,9 @@ void *cxlmi_endpoint_get_userdata(const struct cxlmi_endpoint *ep);
  * the library can send FM-API commands.
  * @ep: endpoint object
  *
- * Returns true if the FM-API commands are accepted/supported by this
- * device (and is opened by the lib). Otherwise, false.
+ * Returns true if FM-API is enabled on this endpoint: by its probe (see
+ * cxlmi_endpoint_probe()) or by cxlmi_endpoint_enable_fmapi(). Otherwise,
+ * including after a probe that failed, false.
  **/
 bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep);
 
@@ -287,9 +322,11 @@ bool cxlmi_endpoint_has_fmapi(struct cxlmi_endpoint *ep);
  * cxlmi_endpoint_enable_fmapi - attempt to enable FM-API command set.
  * @ep: endpoint object
  *
- * Allows FM-API commands to be used if supported by the underlying CXL
- * component. Only makes sense to use if probing was disabled previously.
- * On an MCTP endpoint this opens the socket FM-API commands are sent on.
+ * Allows FM-API commands to be used, without asking the component whether
+ * it supports them, as cxlmi_endpoint_probe() does: for an endpoint opened
+ * with probing disabled, or whose probe failed, when the application knows
+ * the component has FM-API. On an MCTP endpoint this opens the socket
+ * FM-API commands are sent on.
  * On an endpoint with FM-API already enabled, it does nothing.
  *
  * Return: 0 on success, also if FM-API was already enabled, or -1 with

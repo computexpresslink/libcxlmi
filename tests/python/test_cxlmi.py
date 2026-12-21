@@ -606,6 +606,26 @@ class TestFmapiToggle(unittest.TestCase):
         """-1 for no endpoint"""
         self.assertEqual(cxlmi.cxlmi_endpoint_enable_fmapi(None), -1)
         self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(None), -1)
+        self.assertEqual(cxlmi.cxlmi_endpoint_probe(None), -1)
+
+    def test_probe(self):
+        """a return code from Identify is returned; a Type 3 Device enables FM-API"""
+        self.lib.cxlmi_mock_set_response.restype = ctypes.c_int
+        self.lib.cxlmi_mock_set_response.argtypes = [
+            ctypes.POINTER(cxlmi.struct_cxlmi_endpoint), ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint16, ctypes.c_void_p, ctypes.c_size_t]
+        self.assertEqual(cxlmi.cxlmi_endpoint_disable_fmapi(self.ep), 0)
+        self.lib.cxlmi_mock_set_response(self.ep, 0x00, 0x01,
+                                         cxlmi.CXLMI_RET_RETRY, None, 0)
+        self.assertEqual(cxlmi.cxlmi_endpoint_probe(self.ep),
+                         cxlmi.CXLMI_RET_RETRY)
+        self.assertFalse(cxlmi.cxlmi_endpoint_has_fmapi(self.ep))
+        rsp = cxlmi.struct_cxlmi_cmd_identify_rsp()
+        rsp.component_type = 0x03
+        self.lib.cxlmi_mock_set_response(self.ep, 0x00, 0x01, 0,
+                                         ctypes.byref(rsp), ctypes.sizeof(rsp))
+        self.assertEqual(cxlmi.cxlmi_endpoint_probe(self.ep), 0)
+        self.assertTrue(cxlmi.cxlmi_endpoint_has_fmapi(self.ep))
 
 
 class TestEndpointGetters(unittest.TestCase):

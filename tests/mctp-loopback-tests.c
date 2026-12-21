@@ -926,6 +926,55 @@ out:
 	report("late reply", before);
 }
 
+/*
+ * A component that does not answer Identify leaves FM-API off; probed
+ * again once it answers, FM-API is on, and its FM-API commands work.
+ */
+static void test_probe(void)
+{
+	struct responder dead = {
+		.nr_faults = 1,
+		.faults = { { 0x0001, F_DROP } },
+	};
+	struct responder live = { .is_switch = true };
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw = { 0 };
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	int before = failures, rc;
+	pid_t pid;
+
+	/* the probe on opening would wait out the default timeout */
+	cxlmi_set_probe_enabled(ctx, false);
+	pid = start(&dead);
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep) {
+		responder_stop(pid);
+		goto out;
+	}
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	errno = 0;
+	rc = cxlmi_endpoint_probe(ep);
+	CHECK(rc == -1 && errno == ETIMEDOUT && !cxlmi_endpoint_has_fmapi(ep),
+	      "probe, no reply: %d, errno %d, FM-API %d", rc, errno,
+	      cxlmi_endpoint_has_fmapi(ep));
+	responder_stop(pid);
+
+	pid = start(&live);
+	errno = 0;
+	rc = cxlmi_endpoint_probe(ep);
+	CHECK(rc == 0 && cxlmi_endpoint_has_fmapi(ep),
+	      "probe: %d, errno %d, FM-API %d", rc, errno,
+	      cxlmi_endpoint_has_fmapi(ep));
+	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
+	CHECK(rc == 0, "identify switch device after the probe: %d", rc);
+	responder_stop(pid);
+out:
+	cxlmi_free_ctx(ctx);
+	report("probe", before);
+}
+
 /* nothing answers: commands fail, and do not hang */
 static void test_no_responder(uint8_t eid, const char *test)
 {
@@ -989,6 +1038,7 @@ int main(void)
 	test_commands(false);
 	test_bad_replies();
 	test_late_reply();
+	test_probe();
 	test_no_responder(EID, "no responder");
 	test_no_responder(EID_NOBODY, "no such endpoint");
 

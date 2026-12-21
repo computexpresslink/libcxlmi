@@ -8,7 +8,8 @@
  * stands in for mctpd: it owns one of mctpd's bus names and answers
  * ObjectManager.GetManagedObjects with a canned set of endpoints. No MCTP
  * support is needed from the kernel: AF_MCTP sockets are replaced with
- * AF_UNIX ones, and endpoints are not probed.
+ * AF_UNIX ones, and endpoints are not probed, but where a test says so:
+ * then the probe fails at once, as nothing can be sent on them.
  *
  * Exits with 77 (skipped) when dbus-daemon cannot be started.
  */
@@ -83,6 +84,7 @@ static const struct fake_endpoint ep_both_9 = {
 };
 static const struct fake_endpoint ep_pldm_10 = { 1, 10, { TYPE_PLDM }, 1 };
 static const struct fake_endpoint ep_cci_net2 = { 2, 8, { TYPE_CCI }, 1 };
+static const struct fake_endpoint ep_fmapi_11 = { 1, 11, { TYPE_FMAPI }, 1 };
 
 static DBusConnection *ctl;	/* the test's own connection, for bookkeeping */
 
@@ -438,6 +440,61 @@ static void test_rescan(void)
 	printf("%s %s\n", failures == before ? "ok  " : "FAIL", test);
 }
 
+static struct cxlmi_endpoint *find_eid(struct cxlmi_ctx *ctx, uint8_t eid)
+{
+	struct cxlmi_endpoint *ep;
+	uint8_t e;
+
+	cxlmi_for_each_endpoint(ctx, ep) {
+		if (!cxlmi_endpoint_get_mctp_addr(ep, NULL, &e) && e == eid)
+			return ep;
+	}
+
+	return NULL;
+}
+
+/*
+ * An endpoint whose probe failed, as here, where nothing answers Identify,
+ * has FM-API off, whatever message types mctpd reports for it: one with
+ * the FM-API message type (07h) as well as the CCI one is not taken to
+ * have FM-API, for Identify said nothing of it, and "A return of "Retry
+ * Required" indicates that the component is not yet ready to accept
+ * commands" (CXL r4.0 Section 7.6.6.1). It is for the application to
+ * probe again (cxlmi_endpoint_probe()). An endpoint with 07h but not 08h
+ * is not opened.
+ */
+static void test_fmapi_type(bool probe)
+{
+	const char *test = probe ? "FM-API message type, probing enabled" :
+		"FM-API message type, probing disabled";
+	struct fake_mctpd f = {
+		.name = NAME_CC, .path = PATH_CC,
+		.net_type = DBUS_TYPE_UINT32, .eid_type = DBUS_TYPE_BYTE,
+		.nr = 3, .ep = { ep_cci_8, ep_both_9, ep_fmapi_11 },
+	};
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep8, *ep9;
+	int before = failures;
+	pid_t pid;
+
+	cxlmi_set_probe_enabled(ctx, probe);
+	pid = fake_mctpd_start(&f);
+	check(test, "scan result", cxlmi_scan_mctp(ctx), 2);
+	fake_mctpd_stop(&f, pid);
+
+	ep8 = find_eid(ctx, 8);
+	ep9 = find_eid(ctx, 9);
+	check(test, "EID 8 opened", !!ep8, 1);
+	check(test, "EID 9 opened", !!ep9, 1);
+	check(test, "EID 11 opened", !!find_eid(ctx, 11), 0);
+	check(test, "EID 8 FM-API", cxlmi_endpoint_has_fmapi(ep8), 0);
+	check(test, "EID 9 FM-API", cxlmi_endpoint_has_fmapi(ep9), 0);
+
+	cxlmi_free_ctx(ctx);
+
+	printf("%s %s\n", failures == before ? "ok  " : "FAIL", test);
+}
+
 #define MCTPD(_name, _path, _net, _eid, ...)				\
 	&(struct fake_mctpd){ .name = _name, .path = _path,		\
 			      .net_type = _net, .eid_type = _eid,	\
@@ -506,6 +563,8 @@ int main(void)
 	test_scan("no mctpd", MCTPD(NULL, NULL, 0, 0, .nr = 0), -1);
 
 	test_rescan();
+	test_fmapi_type(true);
+	test_fmapi_type(false);
 
 	dbus_connection_close(ctl);
 	dbus_connection_unref(ctl);

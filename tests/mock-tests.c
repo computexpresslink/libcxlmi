@@ -3394,6 +3394,47 @@ static int test_mock_fmapi_toggle_return(void)
 }
 
 /*
+ * cxlmi_endpoint_probe() sends Identify through the mock: a return code it
+ * is answered with is returned, and leaves FM-API as it was; a Type 3
+ * Device enables FM-API, a GFD does not. NULL is EINVAL.
+ */
+static int test_mock_probe(void)
+{
+	struct cxlmi_cmd_identify_rsp id = {0};
+	uint8_t cmd_set, cmd;
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable failed");
+
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_RETRY, NULL, 0);
+	rc = cxlmi_endpoint_probe(test_ep);
+	ASSERT_EQ(rc, CXLMI_RET_RETRY, "probe, Retry Required");
+	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, NULL, NULL);
+	ASSERT_TRUE(cmd_set == 0x00 && cmd == 0x01, "Identify not sent");
+	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "FM-API on");
+
+	id.component_type = 0x04;
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&id, sizeof(id));
+	ASSERT_EQ(cxlmi_endpoint_probe(test_ep), 0, "probe, a GFD");
+	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "a GFD: FM-API on");
+
+	id.component_type = 0x03;
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
+				&id, sizeof(id));
+	ASSERT_EQ(cxlmi_endpoint_probe(test_ep), 0, "probe, a Type 3 Device");
+	ASSERT_TRUE(cxlmi_endpoint_has_fmapi(test_ep), "FM-API off");
+
+	errno = 0;
+	ASSERT_EQ(cxlmi_endpoint_probe(NULL), -1, "probe, no endpoint");
+	ASSERT_EQ(errno, EINVAL, "probe, no endpoint: errno");
+
+	teardown();
+	return 0;
+}
+
+/*
  * FM-API can be disabled and enabled again on a mock endpoint: it has no
  * socket to close or open, and while disabled an FM-API command is
  * refused before it is sent.
@@ -17722,6 +17763,7 @@ int main(void)
 	RUN_TEST(test_tunnel_memcmp);
 	RUN_TEST(test_mock_fmapi_toggle_return);
 	RUN_TEST(test_mock_fmapi_disable);
+	RUN_TEST(test_mock_probe);
 	RUN_TEST(test_mock_mctp_addr);
 	RUN_TEST(test_mock_endpoint_getters);
 	RUN_TEST(test_endpoint_getters_no_endpoint);
