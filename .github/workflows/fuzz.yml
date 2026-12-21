@@ -1,0 +1,94 @@
+name: Fuzz
+
+permissions:
+  contents: read
+
+# The libFuzzer targets of tests/fuzz, run by scripts/fuzz.sh just as it
+# runs locally: for 30 seconds each on every push and pull request, and for
+# 20 minutes each once a week. Every run starts from the corpus the last
+# weekly run saved, minimized, unless GitHub dropped it after 7 days unused.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'  # Every Monday at 03:00 UTC
+  workflow_dispatch:     # Allow manual trigger
+
+jobs:
+  short:
+    name: Fuzz (short)
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson clang
+
+      - name: Restore the corpus
+        uses: actions/cache/restore@v6
+        with:
+          path: fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      - name: Fuzz
+        run: scripts/fuzz.sh --build build --time 30 --corpus fuzz-corpus --out fuzz-out
+        env:
+          CC: clang
+
+      - name: Upload the failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-out
+          path: fuzz-out
+          if-no-files-found: ignore
+
+  long:
+    name: Fuzz (long)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson clang
+
+      - name: Restore the corpus
+        uses: actions/cache/restore@v6
+        with:
+          path: fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      - name: Fuzz
+        run: scripts/fuzz.sh --build build --time 1200 --corpus fuzz-corpus --out fuzz-out
+        env:
+          CC: clang
+
+      # Saved even when a target failed: the corpus it grew is still good.
+      - name: Save the corpus
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+
+      - name: Upload the failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-out
+          path: fuzz-out
+          if-no-files-found: ignore

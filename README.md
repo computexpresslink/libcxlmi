@@ -7,6 +7,7 @@ CXL Management Interface library (libcxlmi).
 [![Analysis](https://github.com/computexpresslink/libcxlmi/actions/workflows/analysis.yml/badge.svg)](https://github.com/computexpresslink/libcxlmi/actions/workflows/analysis.yml)
 [![ABI](https://github.com/computexpresslink/libcxlmi/actions/workflows/abi.yml/badge.svg)](https://github.com/computexpresslink/libcxlmi/actions/workflows/abi.yml)
 [![Spelling](https://github.com/computexpresslink/libcxlmi/actions/workflows/spelling.yml/badge.svg)](https://github.com/computexpresslink/libcxlmi/actions/workflows/spelling.yml)
+[![Fuzz](https://github.com/computexpresslink/libcxlmi/actions/workflows/fuzz.yml/badge.svg)](https://github.com/computexpresslink/libcxlmi/actions/workflows/fuzz.yml)
 [![Coverity](https://scan.coverity.com/projects/31615/badge.svg)](https://scan.coverity.com/projects/computexpresslink-libcxlmi)
 
 CXL Management Interface utility library provides type definitions

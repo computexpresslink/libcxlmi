@@ -90,6 +90,18 @@ jobs:
             --track-origins=yes --errors-for-leak-kinds=definite,possible \
             ./build/tests/scan-mctp-tests
 
+      # The fuzz targets' seeds and regression inputs (tests/fuzz), each
+      # replayed without libFuzzer.
+      - name: Replay the fuzz inputs under Valgrind
+        run: |
+          for t in cmd tunnel notify; do
+            corpus=tests/fuzz/corpus/$t
+            [ -d "$corpus" ] || corpus=
+            valgrind --error-exitcode=1 --leak-check=full --show-leak-kinds=all \
+              --track-origins=yes --errors-for-leak-kinds=definite,possible \
+              ./build/tests/fuzz/fuzz-$t-replay $corpus
+          done
+
   python:
     name: Python bindings
     runs-on: ubuntu-24.04

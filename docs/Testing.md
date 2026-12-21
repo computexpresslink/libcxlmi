@@ -23,10 +23,11 @@ This document covers all testing approaches and how to use them effectively.
    - [Running with QEMU (MCTP)](#running-with-qemu-mctp)
    - [Running with QEMU (MCTP over USB, with mctpd)](#running-with-qemu-mctp-over-usb-with-mctpd)
 2. [Mock Device Testing](#mock-device-testing-infrastructure)
-3. [Code Coverage](#code-coverage)
-4. [ABI Check](#abi-check)
-5. [Doc Checks](#doc-checks)
-6. [Adding New Tests](#adding-new-tests)
+3. [Fuzzing](#fuzzing)
+4. [Code Coverage](#code-coverage)
+5. [ABI Check](#abi-check)
+6. [Doc Checks](#doc-checks)
+7. [Adding New Tests](#adding-new-tests)
 
 ---
 
@@ -1345,6 +1346,92 @@ whatever else the build configuration enables. CI also runs the following, which
   (`scripts/cross/i686-multilib.txt`) and for armhf under qemu-user
   (`scripts/cross/arm-linux-gnueabihf.txt` with `scripts/cross/qemu-arm.txt`).
   See the cross-compiling section of the [README](../README.md).
+- **Valgrind**: the mock, tunnel and MCTP scan tests, and each fuzz target's
+  seeds and regression inputs (`fuzz-<target>-replay`, see
+  [Fuzzing](#fuzzing)), run under Valgrind, from a gcc build.
+
+## Fuzzing
+
+`tests/fuzz` has three libFuzzer targets, which feed the library replies a
+component could send, valid or not, and check with AddressSanitizer and
+UndefinedBehaviorSanitizer that it neither reads nor writes past what it
+has, nor fills in more of a caller's buffer than the command's documentation
+says the caller must make room for:
+
+- `fuzz-cmd`: each command that reads a response, over a mock endpoint whose
+  `cxlmi_mock_set_handler()` handler answers from the input, so the reply
+  goes through the MCTP transport's checks first. Every reply of a command
+  that sends several comes from the input in turn.
+- `fuzz-tunnel`: the same commands, sent through a path of 0 to
+  `CXLMI_TUNNEL_MAX_HOPS` Tunnel Management Command (5300h) and Fabric Crawl
+  Out (5701h) hops over the mailbox ioctl, whose reply, made from the input,
+  the library unwraps. As `tests/fake-transport.c` does, the executable
+  defines `open()`, `close()` and `ioctl()` for `/dev/cxl/fuzz0`, and checks
+  that each hop's request is well formed. Built with `linux/cxl_mem.h` only.
+- `fuzz-notify`: Event Notifications (0106h) and other requests sent to a
+  mock endpoint with `cxlmi_mock_inject_request()`, for
+  `cxlmi_notify_process()` to read, enable and disable among them; the
+  notification callback reads all of what it is given, and can send Get
+  Event Records from it.
+
+Each input picks a command of `tests/fuzz/fuzz-cmds.c`'s table by opcode, its
+input payload, and the replies, each a control byte (reply, malformed reply
+or no reply, a return code, a payload length in or out of the command's
+range), a return code, a length and the payload. The table gives each
+command's output buffer exactly the room `libcxlmi.h` asks for, so a parser
+that writes one byte too many is caught.
+
+The library itself is built with `-fsanitize=fuzzer-no-link` for libFuzzer
+to see its branches, so the targets need their own build, with clang and a
+sanitizer:
+
+```bash
+CC=clang meson setup build-fuzz -Dfuzz=enabled \
+    -Db_sanitize=address,undefined -Db_lundef=false -Ddefault_library=static
+meson compile -C build-fuzz
+./build-fuzz/tests/fuzz/fuzz-cmd -max_total_time=60 corpus/
+```
+
+`scripts/fuzz.sh` does that, and runs each target for `--time` seconds
+from its seeds, the regression inputs in `tests/fuzz/corpus/<target>` and a
+corpus kept between runs (`--corpus`); an input that crashes, leaks or runs
+out of time or memory fails it, and is left in `--out`. A run that found no
+failure then minimizes the corpus (`-merge=1`), to the inputs that cover
+what it covered, so that it does not grow with each run; libFuzzer cannot
+merge paths with spaces, which are left as they are. The
+[Fuzz](../.github/workflows/fuzz.yml) workflow runs it for 30 seconds a
+target on each push and pull request, and for 20 minutes once a week,
+whose corpus the next runs start from. GitHub drops a cache that no run has
+used for 7 days, so a weekly run with no push since the last one may find
+none, and start from the seeds again.
+
+```
+$ CC=clang-19 ./scripts/fuzz.sh --time 60
+[*] Configuring build-fuzz
+...
+329 seeds of cmd in build-fuzz/fuzz-out/seeds/cmd
+[*] Fuzzing cmd for 60 s
+#330    INITED cov: 1527 ft: 1583 corp: 189/6097b exec/s: 0 rss: 47Mb
+#4813136        DONE   cov: 1978 ft: 3343 corp: 538/12548b lim: 42333 exec/s: 78903 rss: 492Mb
+[*] Corpus of cmd: 1331 inputs, 530 once minimized
+...
+[*] No failures: cmd tunnel notify
+```
+
+Without `-Dfuzz`, every build with tests has `fuzz-<target>-replay`, which
+runs the target on its built-in seeds and on the files and directories it
+is given, with no libFuzzer, so that any compiler, sanitizer or Valgrind
+can check them; `meson test` runs it on the seeds and the regression
+inputs, as `fuzz-<target>-corpus`. `fuzz-seeds <target> <dir>` writes the
+seeds out for libFuzzer.
+
+An input that found a bug goes in `tests/fuzz/corpus/<target>/`, named after
+the bug, and the bug gets a mock test of its own in `tests/mock-tests.c`:
+
+```bash
+./build/tests/fuzz/fuzz-cmd-replay --no-seeds crash-1234   # reproduce
+cp crash-1234 tests/fuzz/corpus/cmd/get-head-info-count
+```
 
 ## Code Coverage
 
