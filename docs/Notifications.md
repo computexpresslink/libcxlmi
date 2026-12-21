@@ -95,7 +95,7 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
   with `cfg->events`, as given: it does not add to what the component has
   already. To add bits, read them first with `cxlmi_notify_get_enabled()`.
   If the 0105h fails, the listener is closed again, and the return code
-  (`> 0`), or `-1` and `errno`, is returned. Called again, it keeps the
+  (`> 0`), or a negative errno, is returned. Called again, it keeps the
   listener and sends a new 0105h; the flags must then be the same, and the
   listener is kept as it is, also if FM-API was disabled on the endpoint
   since.
@@ -105,7 +105,7 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
   messages, acknowledges each notification, and calls the handler with it.
   It returns how many it delivered. Anything that is not a well-formed
   0106h request from the endpoint is dropped, unanswered, and counts
-  towards the 32. A failed receive returns `-1` and its `errno`, unless a
+  towards the 32. A failed receive returns its negative errno, unless a
   notification was delivered before it: then the count is returned, and an
   error that lasts comes with the next call.
 - `cxlmi_notify_disable()` reads the bits with 0104h, clears this
@@ -227,7 +227,7 @@ In the handler, any command can be sent, to any endpoint, `ep` included;
 `cxlmi_notify_get_enabled()` and `cxlmi_notify_get_fd()` can be called,
 endpoints opened, and other endpoints' notifications enabled, processed or
 disabled. `cxlmi_notify_process()`, `cxlmi_notify_enable()` and
-`cxlmi_notify_disable()` on `ep` itself fail with `EBUSY`. `cxlmi_free_ctx()`
+`cxlmi_notify_disable()` on `ep` itself fail with `-EBUSY`. `cxlmi_free_ctx()`
 must not be called from the handler, nor `cxlmi_close()` of `ep` or of any
 other endpoint whose `cxlmi_notify_process()` is running (one whose handler
 called, directly or not, the `cxlmi_notify_process()` that called this
@@ -261,30 +261,30 @@ close-on-exec, and must not be used in a forked child.
 On an MCTP endpoint, the listener needs:
 
 - Linux 6.17 or later, which has `connect()` on `AF_MCTP` sockets. Before
-  it, `cxlmi_notify_enable()` fails with `EOPNOTSUPP`, having sent nothing.
-  The same errno is given for an ioctl endpoint; `cxlmi_endpoint_get_transport()`
+  it, `cxlmi_notify_enable()` returns `-EOPNOTSUPP`, having sent nothing.
+  The same is returned for an ioctl endpoint; `cxlmi_endpoint_get_transport()`
   tells the two apart.
-- `CAP_NET_BIND_SERVICE`, else `EACCES`. Sending the acknowledgment, as
+- `CAP_NET_BIND_SERVICE`, else `-EACCES`. Sending the acknowledgment, as
   every command, needs `CAP_NET_RAW`.
 - No other listener to the same endpoint on the same network and MCTP
-  type, in this process or another, else `EADDRINUSE`: the component sends
+  type, in this process or another, else `-EADDRINUSE`: the component sends
   to one agent only.
 
-`cxlmi_notify_enable()` also fails with `EINVAL` for a bad `cfg` (no
+`cxlmi_notify_enable()` also returns `-EINVAL` for a bad `cfg` (no
 handler, no events, reserved event bits, unknown flags, or
 `CXLMI_NOTIFY_FMAPI_TYPE` on an endpoint without FM-API, or other flags than
 the listener has, or a `cfg->size` smaller than that of the first release),
-`E2BIG` for a `cfg` larger than this library knows with nonzero bytes past
-the end it knows, `EBUSY` from the handler,
-`EAFNOSUPPORT` without `AF_MCTP`, `ENOMEM` or `EMFILE`; or with the 0105h's
-own return code or errno.
+`-E2BIG` for a `cfg` larger than this library knows with nonzero bytes past
+the end it knows, `-EBUSY` from the handler,
+`-EAFNOSUPPORT` without `AF_MCTP`, `-ENOMEM` or `-EMFILE`; or the 0105h's
+own return code or negative errno.
 
 ## What cannot be done
 
 - **ioctl endpoints**: 0104h to 0106h are prohibited on mailboxes (Table
   8-215), and the kernel's mailbox has no way to deliver a request from a
-  component. `cxlmi_notify_enable()` and `cxlmi_notify_get_enabled()` fail
-  with `EOPNOTSUPP`.
+  component. `cxlmi_notify_enable()` and `cxlmi_notify_get_enabled()`
+  return `-EOPNOTSUPP`.
 - **Through a tunnel**: 0104h and 0105h are always sent to the endpoint
   itself. Behind a switch's Tunnel Management Command (5300h), the requester
   the component would capture is the switch, and the CXL text defines no

@@ -193,8 +193,8 @@ static void test_addresses(void)
 
 /*
  * A connect() or bind() that fails (on Linux before 6.17, connect() is
- * EOPNOTSUPP) fails enable with its errno, with nothing sent and no fd
- * left open, also when only the second listener fails.
+ * EOPNOTSUPP) fails enable with its negative errno, with nothing sent and
+ * no fd left open, also when only the second listener fails.
  */
 static void test_listen_errors(void)
 {
@@ -218,7 +218,7 @@ static void test_listen_errors(void)
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep = open_mctp(ctx, NET, EID);
 	unsigned int i;
-	int before, rc, err;
+	int before, rc;
 
 	cxlmi_endpoint_enable_fmapi(ep);
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -227,17 +227,15 @@ static void test_listen_errors(void)
 		fake.bind_errno = cases[i].bind_errno;
 		fake.bind_nth = cases[i].bind_nth;
 		before = open_fds();
-		errno = 0;
 		rc = enable(ep, cases[i].flags, 0x000f);
-		err = errno;
-		check(rc == -1 && err == (cases[i].connect_errno ?:
-					  cases[i].bind_errno),
-		      "%s: %d, errno %d", cases[i].what, rc, err);
+		check(rc == -(cases[i].connect_errno ?: cases[i].bind_errno),
+		      "%s: %d", cases[i].what, rc);
 		check(!strcmp(fake.trace, cases[i].trace),
 		      "%s, nothing sent: %s", cases[i].what, fake.trace);
 		check(open_fds() == before, "%s: %d fds open, %d before",
 		      cases[i].what, open_fds(), before);
-		check(cxlmi_notify_get_fd(ep) == -1, "%s: no fd", cases[i].what);
+		check(cxlmi_notify_get_fd(ep) == -EINVAL, "%s: no fd",
+		      cases[i].what);
 	}
 
 	/* and then it works */
@@ -388,7 +386,7 @@ static void test_long(void)
 
 /*
  * A receive that fails, other than with EAGAIN, fails process with its
- * errno; unless a notification was delivered first, and then that count
+ * negative errno; unless a notification was delivered first, and then that count
  * is returned
  */
 static void test_recv_error(void)
@@ -396,7 +394,7 @@ static void test_recv_error(void)
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep = open_mctp(ctx, NET, EID);
 	uint8_t m[14];
-	int rc, err;
+	int rc;
 
 	reset();
 	check(enable(ep, 0, 0x000f) == 0, "enable");
@@ -405,11 +403,9 @@ static void test_recv_error(void)
 	check(!fake_notify(NET, EID, 8, 0x08 | 1, m, note(m, 0x70, 0x0001)),
 	      "notify");
 	fake.recv_errno = EIO;
-	errno = 0;
 	rc = cxlmi_notify_process(ep, NULL);
-	err = errno;
-	check(rc == -1 && err == EIO && !seen.calls,
-	      "EIO: %d, errno %d, %u calls", rc, err, seen.calls);
+	check(rc == -EIO && !seen.calls,
+	      "EIO: %d, %u calls", rc, seen.calls);
 
 	/* the one pending is still there; the receive after it fails */
 	reset();
@@ -445,7 +441,7 @@ static void test_disable(void)
 	      "disable: %s", fake.trace);
 	check(open_fds() == before, "%d fds open, %d before", open_fds(),
 	      before);
-	check(cxlmi_notify_get_fd(ep) == -1, "no fd");
+	check(cxlmi_notify_get_fd(ep) == -EINVAL, "no fd");
 
 	/* close sends nothing, and closes the listener with the endpoint */
 	reset();
@@ -464,7 +460,7 @@ static void test_ioctl(void)
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep = cxlmi_open(ctx, "fake0");
 	uint16_t events;
-	int hits, rc, err;
+	int hits, rc;
 
 	if (!ep) {
 		check(false, "cannot open the fake ioctl endpoint");
@@ -473,15 +469,10 @@ static void test_ioctl(void)
 	}
 	reset();
 	hits = fake.ioctl_hits;
-	errno = 0;
 	rc = enable(ep, 0, 0x000f);
-	err = errno;
-	check(rc == -1 && err == EOPNOTSUPP, "enable: %d, errno %d", rc, err);
-	errno = 0;
+	check(rc == -EOPNOTSUPP, "enable: %d", rc);
 	rc = cxlmi_notify_get_enabled(ep, &events);
-	err = errno;
-	check(rc == -1 && err == EOPNOTSUPP, "get_enabled: %d, errno %d", rc,
-	      err);
+	check(rc == -EOPNOTSUPP, "get_enabled: %d", rc);
 	check(fake.ioctl_hits == hits, "nothing sent: %d ioctls",
 	      fake.ioctl_hits - hits);
 	check(!fake.trace[0], "no socket: %s", fake.trace);

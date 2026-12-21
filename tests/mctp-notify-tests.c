@@ -484,7 +484,7 @@ static void test_deliver(void)
 
 	ctl(CTL_NOTIFY_ON_0105, 0x0001);
 	rc = enable(ep, 0x000f);
-	CHECK(rc == 0, "enable: %d (%s)", rc, strerror(errno));
+	CHECK(rc == 0, "enable: %d (%s)", rc, strerror(-rc));
 	CHECK(obs_find('R', 0x0105, WAIT_MS, &o), "no 0105h seen");
 	CHECK(o.value == 0x000f, "0105h mask %04x", o.value);
 	CHECK(o.net == COMP_NET && o.eid == HOST_EID,
@@ -557,7 +557,7 @@ static void test_exclusive(void)
 {
 	struct cxlmi_ctx *ctx1 = new_ctx(), *ctx2 = new_ctx();
 	struct cxlmi_endpoint *ep1, *ep2;
-	int before = failures, rc, err;
+	int before = failures, rc;
 	struct obs o;
 
 	obs_drain();
@@ -567,15 +567,12 @@ static void test_exclusive(void)
 		die("cannot open the endpoints");
 	CHECK(enable(ep1, 0x000f) == 0, "enable 1");
 	obs_drain();
-	errno = 0;
 	rc = enable(ep2, 0x000f);
-	err = errno;
-	CHECK(rc == -1 && err == EADDRINUSE, "enable 2: %d, errno %d", rc,
-	      err);
+	CHECK(rc == -EADDRINUSE, "enable 2: %d", rc);
 	CHECK(!obs_find('R', 0x0105, QUIET_MS, &o), "0105h sent all the same");
 	CHECK(cxlmi_notify_disable(ep1) == 0, "disable 1");
 	rc = enable(ep2, 0x000f);
-	CHECK(rc == 0, "enable 2, after: %d (%s)", rc, strerror(errno));
+	CHECK(rc == 0, "enable 2, after: %d (%s)", rc, strerror(-rc));
 	cxlmi_notify_disable(ep2);
 	cxlmi_free_ctx(ctx1);
 	cxlmi_free_ctx(ctx2);
@@ -597,7 +594,7 @@ static void test_net_any(void)
 		die("cannot open the endpoint");
 	ctl(CTL_NOTIFY_ON_0105, 0x8000);
 	rc = enable(ep, 0x800f);
-	CHECK(rc == 0, "enable: %d (%s)", rc, strerror(errno));
+	CHECK(rc == 0, "enable: %d (%s)", rc, strerror(-rc));
 	CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err, "0106h not sent");
 	rc = wait_process(ep, WAIT_MS);
 	CHECK(rc == 1 && seen.n.events == 0x8000, "process: %d, events %04x",
@@ -629,7 +626,7 @@ static void test_disable(void)
 	CHECK(obs_find('R', 0x0104, WAIT_MS, &o), "no 0104h");
 	CHECK(obs_find('R', 0x0105, WAIT_MS, &o) && o.value == 0,
 	      "no 0105h clearing the bits (%04x)", o.value);
-	CHECK(cxlmi_notify_get_fd(ep) == -1, "an fd after disable");
+	CHECK(cxlmi_notify_get_fd(ep) == -EINVAL, "an fd after disable");
 
 	ctl(CTL_NOTIFY_NOW, 0x0001);
 	CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err, "0106h not sent");

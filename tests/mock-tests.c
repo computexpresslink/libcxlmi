@@ -17505,7 +17505,7 @@ static struct {
 	int inject_rc;
 	/* call cxlmi_notify_enable() from the next 0105h, once */
 	bool enable_on_0105;
-	int enable_rc, enable_errno;
+	int enable_rc;
 	enum cxlmi_mock_action action_0100;	/* CXLMI_MOCK_PASS: reply */
 	unsigned int delay_0100;
 	uint8_t rsp[64];
@@ -17579,9 +17579,7 @@ static void notify_cmd_handler(struct cxlmi_endpoint *ep,
 			};
 
 			cd.enable_on_0105 = false;
-			errno = 0;
 			cd.enable_rc = cxlmi_notify_enable(ep, &cfg);
-			cd.enable_errno = errno;
 		}
 		if (cd.lost_0105) {
 			rsp->action = CXLMI_MOCK_LOST;
@@ -17628,9 +17626,9 @@ static struct {
 	unsigned int acks_seen;		/* the acks sent, as it was called */
 	/* on its first call: try what a handler may and may not do */
 	bool nested;
-	int process_rc, process_errno;
-	int enable_rc, enable_errno;
-	int disable_rc, disable_errno;
+	int process_rc;
+	int enable_rc;
+	int disable_rc;
 	int get_enabled_rc, get_fd_rc;
 	uint16_t get_enabled_events;
 	int get_records_rc, clear_records_rc, inject_rc;
@@ -17657,15 +17655,9 @@ static void note_nested(struct cxlmi_endpoint *ep)
 	nh.get_records_rc = cxlmi_cmd_get_event_records(ep, NULL, &get,
 							(void *)evbuf);
 	nh.clear_records_rc = cxlmi_cmd_clear_event_records(ep, NULL, &clr);
-	errno = 0;
 	nh.process_rc = cxlmi_notify_process(ep, NULL);
-	nh.process_errno = errno;
-	errno = 0;
 	nh.enable_rc = cxlmi_notify_enable(ep, &cfg);
-	nh.enable_errno = errno;
-	errno = 0;
 	nh.disable_rc = cxlmi_notify_disable(ep);
-	nh.disable_errno = errno;
 	nh.get_enabled_rc = cxlmi_notify_get_enabled(ep,
 						     &nh.get_enabled_events);
 	nh.get_fd_rc = cxlmi_notify_get_fd(ep);
@@ -17771,43 +17763,43 @@ static int test_notify_invalid(void)
 
 	ASSERT_EQ(notify_setup(), 0, "setup failed");
 
-	ASSERT_ERR(cxlmi_notify_get_fd(NULL), EINVAL, "get_fd(NULL)");
-	ASSERT_ERR(cxlmi_notify_process(NULL, NULL), EINVAL, "process(NULL)");
-	ASSERT_ERR(cxlmi_notify_disable(NULL), EINVAL, "disable(NULL)");
-	ASSERT_ERR(cxlmi_notify_get_enabled(NULL, &events), EINVAL,
+	ASSERT_NERR(cxlmi_notify_get_fd(NULL), EINVAL, "get_fd(NULL)");
+	ASSERT_NERR(cxlmi_notify_process(NULL, NULL), EINVAL, "process(NULL)");
+	ASSERT_NERR(cxlmi_notify_disable(NULL), EINVAL, "disable(NULL)");
+	ASSERT_NERR(cxlmi_notify_get_enabled(NULL, &events), EINVAL,
 		   "get_enabled(NULL)");
-	ASSERT_ERR(cxlmi_notify_get_enabled(test_ep, NULL), EINVAL,
+	ASSERT_NERR(cxlmi_notify_get_enabled(test_ep, NULL), EINVAL,
 		   "get_enabled with no output");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "get_fd, not enabled");
-	ASSERT_ERR(cxlmi_notify_process(test_ep, NULL), EINVAL,
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "get_fd, not enabled");
+	ASSERT_NERR(cxlmi_notify_process(test_ep, NULL), EINVAL,
 		   "process, not enabled");
 
-	ASSERT_ERR(cxlmi_notify_enable(NULL, &good), EINVAL, "no endpoint");
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, NULL), EINVAL, "no config");
+	ASSERT_NERR(cxlmi_notify_enable(NULL, &good), EINVAL, "no endpoint");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, NULL), EINVAL, "no config");
 	cfg = good;
 	cfg.handler = NULL;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no handler");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no handler");
 	cfg = good;
 	cfg.size = sizeof(cfg) - 1;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size too small");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size too small");
 	cfg.size = 0;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size 0");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "size 0");
 	cfg = good;
 	cfg.flags = 1 << 1;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "unknown flag");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "unknown flag");
 	cfg.flags = 1u << 31;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "flag 31");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "flag 31");
 	cfg = good;
 	cfg.events = 0;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no events");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "no events");
 	cfg.events = 0x0020;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[5]");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[5]");
 	cfg.events = 0x4001;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[14]");
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL, "Bit[14]");
 	cfg = good;
 	cfg.flags = CXLMI_NOTIFY_FMAPI_TYPE;
 	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable FM-API");
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL,
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &cfg), EINVAL,
 		   "FM-API type on an endpoint without FM-API");
 	ASSERT_EQ(cxlmi_endpoint_enable_fmapi(test_ep), 0, "enable FM-API");
 
@@ -17815,11 +17807,11 @@ static int test_notify_invalid(void)
 	big.cfg = good;
 	big.cfg.size = sizeof(big);
 	big.more = 1;
-	ASSERT_ERR(cxlmi_notify_enable(test_ep, &big.cfg), E2BIG,
+	ASSERT_NERR(cxlmi_notify_enable(test_ep, &big.cfg), E2BIG,
 		   "a larger config, with bytes not 0");
 
 	ASSERT_EQ(commands_sent(test_ep), 0, "nothing was sent");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "still not enabled");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "still not enabled");
 
 	/* a larger config whose bytes past ours are 0 is taken */
 	big.more = 0;
@@ -17880,14 +17872,14 @@ static int test_notify_enable_refused(void)
 	cd.rc_0105 = CXLMI_RET_UNSUPPORTED;
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler),
 		  CXLMI_RET_UNSUPPORTED, "0105h Unsupported");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
 	ASSERT_NERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT, "no listener");
 
 	cd.rc_0105 = 0;
 	cd.lost_0105 = true;
-	ASSERT_ERR(notify_enable(test_ep, 0, 0x000f, note_handler), ETIMEDOUT,
+	ASSERT_NERR(notify_enable(test_ep, 0, 0x000f, note_handler), ETIMEDOUT,
 		   "0105h lost");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd, lost");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd, lost");
 	ASSERT_NERR(inject_note(test_ep, 8, 0, 0, 1), ENOENT,
 		   "no listener, lost");
 
@@ -18122,7 +18114,7 @@ static int test_notify_fmapi_type(void)
 	ASSERT_EQ(inject_note(test_ep, 7, 5, 0x77, 0x0008), 0,
 		  "type 07h, still listened on");
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
-	ASSERT_ERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
+	ASSERT_NERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f,
 				 note_handler), EINVAL, "no FM-API to open 07h on");
 	teardown();
 	return 0;
@@ -18137,8 +18129,7 @@ static int test_notify_enable_nested(void)
 	ASSERT_EQ(notify_setup(), 0, "setup failed");
 	cd.enable_on_0105 = true;
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
-	ASSERT_EQ(cd.enable_rc, -1, "the nested enable");
-	ASSERT_EQ(cd.enable_errno, EBUSY, "the nested enable: errno");
+	ASSERT_EQ(cd.enable_rc, -EBUSY, "the nested enable");
 	ASSERT_EQ(cd.n_0105, 1, "one 0105h");
 	ASSERT_EQ(cd.last_0105, 0x000f, "the outer mask");
 	ASSERT_EQ(inject_note(test_ep, 8, 1, 0x01, 0x0001), 0, "inject");
@@ -18161,12 +18152,9 @@ static int test_notify_reentrancy(void)
 	ASSERT_EQ(nh.events[1], 0x0004, "the second");
 	ASSERT_EQ(nh.get_records_rc, 0, "Get Event Records in the handler");
 	ASSERT_EQ(nh.clear_records_rc, 0, "Clear Event Records in the handler");
-	ASSERT_EQ(nh.process_rc, -1, "process in the handler");
-	ASSERT_EQ(nh.process_errno, EBUSY, "process in the handler: errno");
-	ASSERT_EQ(nh.enable_rc, -1, "enable in the handler");
-	ASSERT_EQ(nh.enable_errno, EBUSY, "enable in the handler: errno");
-	ASSERT_EQ(nh.disable_rc, -1, "disable in the handler");
-	ASSERT_EQ(nh.disable_errno, EBUSY, "disable in the handler: errno");
+	ASSERT_EQ(nh.process_rc, -EBUSY, "process in the handler");
+	ASSERT_EQ(nh.enable_rc, -EBUSY, "enable in the handler");
+	ASSERT_EQ(nh.disable_rc, -EBUSY, "disable in the handler");
 	ASSERT_EQ(nh.get_enabled_rc, 0, "get_enabled in the handler");
 	ASSERT_EQ(nh.get_enabled_events, 0x000f, "its events");
 	ASSERT_TRUE(nh.get_fd_rc >= 0, "get_fd in the handler");
@@ -18260,8 +18248,8 @@ static int test_notify_disable(void)
 	ASSERT_EQ(cd.n_0104, 1, "0104h read");
 	ASSERT_EQ(cd.n_0105, 2, "0105h sent");
 	ASSERT_EQ(cd.last_0105, 0x8010, "the others' bits kept");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
-	ASSERT_ERR(cxlmi_notify_process(test_ep, NULL), EINVAL, "no process");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "no fd");
+	ASSERT_NERR(cxlmi_notify_process(test_ep, NULL), EINVAL, "no process");
 	ASSERT_NERR(inject_note(test_ep, 8, 1, 0x01, 1), ENOENT, "no listener");
 	sent = commands_sent(test_ep);
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disabled again");
@@ -18273,9 +18261,9 @@ static int test_notify_disable(void)
 
 	/* 0104h fails: every bit is cleared, and its failure returned */
 	cd.lost_0104 = true;
-	ASSERT_ERR(cxlmi_notify_disable(test_ep), ETIMEDOUT, "0104h lost");
+	ASSERT_NERR(cxlmi_notify_disable(test_ep), ETIMEDOUT, "0104h lost");
 	ASSERT_EQ(cd.last_0105, 0x0000, "every bit cleared");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed");
 	cd.lost_0104 = false;
 	cd.rc_0104 = CXLMI_RET_INTERNAL;
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
@@ -18283,7 +18271,7 @@ static int test_notify_disable(void)
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_INTERNAL,
 		  "0104h refused");
 	ASSERT_EQ(cd.last_0105, 0x0000, "every bit cleared, refused");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, refused");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, refused");
 
 	/* 0105h fails: its failure, and the listener is closed all the same */
 	cd.rc_0104 = 0;
@@ -18291,7 +18279,7 @@ static int test_notify_disable(void)
 	cd.rc_0105 = CXLMI_RET_RETRY;
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_RETRY,
 		  "0105h refused");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed anyway");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed anyway");
 
 	/* both fail: the 0105h failure is the one returned */
 	cd.rc_0105 = 0;
@@ -18300,11 +18288,11 @@ static int test_notify_disable(void)
 	cd.rc_0105 = CXLMI_RET_RETRY;
 	ASSERT_EQ(cxlmi_notify_disable(test_ep), CXLMI_RET_RETRY,
 		  "both refused: 0105h's");
-	ASSERT_ERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, both refused");
+	ASSERT_NERR(cxlmi_notify_get_fd(test_ep), EINVAL, "closed, both refused");
 	cd.rc_0105 = 0;
 	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
 	cd.lost_0105 = true;
-	ASSERT_ERR(cxlmi_notify_disable(test_ep), ETIMEDOUT,
+	ASSERT_NERR(cxlmi_notify_disable(test_ep), ETIMEDOUT,
 		   "0104h refused, 0105h lost: 0105h's");
 	teardown();
 	return 0;
@@ -18330,7 +18318,7 @@ static int test_notify_reenable(void)
 
 	/* other flags: refused, nothing sent, the old config kept */
 	n_0105 = cd.n_0105;
-	ASSERT_ERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x0003,
+	ASSERT_NERR(notify_enable(test_ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x0003,
 				 note_handler), EINVAL, "other flags");
 	ASSERT_EQ(cd.n_0105, n_0105, "nothing sent");
 	ASSERT_EQ(cxlmi_notify_get_fd(test_ep), fd, "the same fd, still");
@@ -18365,7 +18353,7 @@ static int test_notify_get_enabled(void)
 		  "its return code");
 	cd.rc_0104 = 0;
 	cd.lost_0104 = true;
-	ASSERT_ERR(cxlmi_notify_get_enabled(test_ep, &events), ETIMEDOUT,
+	ASSERT_NERR(cxlmi_notify_get_enabled(test_ep, &events), ETIMEDOUT,
 		   "lost");
 	teardown();
 	return 0;

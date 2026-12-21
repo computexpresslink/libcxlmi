@@ -897,7 +897,7 @@ struct cxlmi_notification {
  * @ep or any other endpoint whose cxlmi_notify_process() is running (one
  * whose handler called, directly or not, the cxlmi_notify_process() that
  * called this one). cxlmi_notify_enable(), cxlmi_notify_disable() and
- * cxlmi_notify_process() on @ep fail in it with EBUSY.
+ * cxlmi_notify_process() on @ep fail in it with -EBUSY.
  */
 typedef void (*cxlmi_notify_handler_t)(struct cxlmi_endpoint *ep,
 				       const struct cxlmi_notification *n,
@@ -938,7 +938,7 @@ struct cxlmi_notify_config {
  * Called again on an enabled endpoint, the listener is kept (and the fd),
  * 0105h is sent with the new @cfg->events, and @cfg replaces the old one.
  * @cfg->flags must then equal those of the first call: other flags fail
- * with EINVAL, and nothing is sent (disable first to change them). The
+ * with -EINVAL, and nothing is sent (disable first to change them). The
  * listener is kept as it is, also if FM-API was disabled on @ep since
  * (cxlmi_endpoint_disable_fmapi()). If the 0105h fails, the old
  * configuration stays.
@@ -949,15 +949,15 @@ struct cxlmi_notify_config {
  * logs on a timer too.
  *
  * Return: 0 on success. The 0105h return code (&enum cxlmi_cmd_retcode) if
- * the component refused it, or -1 with errno set, and then the listener is
- * closed if this call opened it. errno: EINVAL (@ep or @cfg not valid:
- * see struct cxlmi_notify_config), E2BIG (@cfg->size larger, with bytes
- * not 0), EBUSY (from the handler of @ep), EOPNOTSUPP (an ioctl
- * endpoint; or Linux before 6.17, whose AF_MCTP has no connect(): tell
- * them apart with cxlmi_endpoint_get_transport()), EACCES (no
- * CAP_NET_BIND_SERVICE), EADDRINUSE (another socket, in this or another
- * process, already listens to this endpoint on that type), EAFNOSUPPORT (no
- * AF_MCTP), ENOMEM/EMFILE, or that of the 0105h (e.g. ETIMEDOUT).
+ * the component refused it, or a negative errno, and then the listener is
+ * closed if this call opened it: -EINVAL (@ep or @cfg not valid: see
+ * struct cxlmi_notify_config), -E2BIG (@cfg->size larger, with bytes not
+ * 0), -EBUSY (from the handler of @ep), -EOPNOTSUPP (an ioctl endpoint; or
+ * Linux before 6.17, whose AF_MCTP has no connect(): tell them apart with
+ * cxlmi_endpoint_get_transport()), -EACCES (no CAP_NET_BIND_SERVICE),
+ * -EADDRINUSE (another socket, in this or another process, already listens
+ * to this endpoint on that type), -EAFNOSUPPORT (no AF_MCTP),
+ * -ENOMEM/-EMFILE, or that of the 0105h (e.g. -ETIMEDOUT).
  */
 int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
 			const struct cxlmi_notify_config *cfg);
@@ -973,7 +973,7 @@ int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
  * it out of any poll or epoll set, and stop polling it in every thread,
  * before those. It is close-on-exec.
  *
- * Return: the fd, or -1 with errno EINVAL (@ep NULL or not enabled).
+ * Return: the fd, or -EINVAL (@ep NULL or not enabled).
  */
 int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep);
 
@@ -990,7 +990,7 @@ int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep);
  * them; the fd then stays readable.
  *
  * Return: the number of notifications given to the handler (0 if none was
- * pending), or -1 with errno: EINVAL (@ep NULL or not enabled), EBUSY
+ * pending), or a negative errno: -EINVAL (@ep NULL or not enabled), -EBUSY
  * (called from the handler of @ep), or that of a failed receive. A receive
  * that fails after a notification was given to the handler ends the call,
  * which returns the number given: an error that lasts is returned by the
@@ -1010,11 +1010,11 @@ int cxlmi_notify_process(struct cxlmi_endpoint *ep, void *userdata);
  * through a tunnel. On an endpoint not enabled, sends nothing and returns
  * 0.
  *
- * Return: 0; the 0105h return code, or -1 with errno, if it failed; else
- * the 0104h return code, or -1 with errno, if that failed (and every bit
- * was then cleared). -1 with errno EINVAL (@ep NULL) or EBUSY (from the
+ * Return: 0; the 0105h return code, or a negative errno, if it failed;
+ * else the 0104h return code, or a negative errno, if that failed (and
+ * every bit was then cleared). -EINVAL (@ep NULL) or -EBUSY (from the
  * handler of @ep; nothing is done). The listener is closed in every case
- * but EINVAL and EBUSY.
+ * but -EINVAL and -EBUSY.
  */
 int cxlmi_notify_disable(struct cxlmi_endpoint *ep);
 
@@ -1027,8 +1027,8 @@ int cxlmi_notify_disable(struct cxlmi_endpoint *ep);
  * Says what the component will notify, not that it notifies this host
  * (Section 8.2.10.2.7: the last requester of 0105h).
  *
- * Return: 0, the 0104h return code, or -1 with errno: EINVAL, EOPNOTSUPP
- * (an ioctl endpoint), or that of the command.
+ * Return: 0, the 0104h return code, or a negative errno: -EINVAL,
+ * -EOPNOTSUPP (an ioctl endpoint), or that of the command.
  */
 int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
 

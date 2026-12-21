@@ -59,7 +59,7 @@ static void handler(struct cxlmi_endpoint *ep,
 		abort();
 
 	/* the listener refuses to be used from its own handler */
-	if (cxlmi_notify_process(ep, NULL) != -1 || errno != EBUSY)
+	if (cxlmi_notify_process(ep, NULL) != -EBUSY)
 		abort();
 
 	if (!get_records)
@@ -118,7 +118,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 	if (cxlmi_notify_enable(ep, &cfg)) {
 		/* the 0105h failed: the listener is not open */
-		if (cxlmi_notify_get_fd(ep) != -1)
+		if (cxlmi_notify_get_fd(ep) >= 0)
 			abort();
 		goto out;
 	}

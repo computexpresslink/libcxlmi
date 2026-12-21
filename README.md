@@ -485,7 +485,7 @@ after the 0105h are notified, so every enabled log should be read once after
 enabling, and, as a notification can be lost, on a timer as well.
 
 Notifications need an MCTP endpoint, not an ioctl one or a tunnel, Linux 6.17
-or later (before it, `cxlmi_notify_enable()` fails with `EOPNOTSUPP`), and
+or later (before it, `cxlmi_notify_enable()` returns `-EOPNOTSUPP`), and
 `CAP_NET_BIND_SERVICE`. See [Event Notifications](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Notifications.md)
 for the details and an example.
 

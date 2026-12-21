@@ -261,8 +261,8 @@ static int config_copy(const struct cxlmi_notify_config *cfg,
 	return 0;
 }
 
-static int notify_enable(struct cxlmi_endpoint *ep,
-			 const struct cxlmi_notify_config *cfg)
+CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
+				     const struct cxlmi_notify_config *cfg)
 {
 	struct cxlmi_notify_config c;
 	bool opened = false;
@@ -308,18 +308,10 @@ static int notify_enable(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
-CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
-				     const struct cxlmi_notify_config *cfg)
-{
-	return cxlmi_errno_compat(notify_enable(ep, cfg));
-}
-
 CXLMI_EXPORT int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep)
 {
-	if (!ep || !ep_is_enabled(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !ep_is_enabled(ep))
+		return -EINVAL;
 
 	return ep->notify->epfd;
 }
@@ -502,7 +494,8 @@ static int take(struct cxlmi_endpoint *ep, struct cxlmi_notify *n, int src,
 	return take_mock(ep, n, userdata);
 }
 
-static int notify_process(struct cxlmi_endpoint *ep, void *userdata)
+CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
+				      void *userdata)
 {
 	struct cxlmi_notify *n;
 	int taken = 0, delivered = 0, rc, src;
@@ -536,13 +529,7 @@ static int notify_process(struct cxlmi_endpoint *ep, void *userdata)
 	return delivered;
 }
 
-CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
-				      void *userdata)
-{
-	return cxlmi_errno_compat(notify_process(ep, userdata));
-}
-
-static int notify_disable(struct cxlmi_endpoint *ep)
+CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
 {
 	uint16_t cur = 0;
 	int rc_get, rc_set;
@@ -565,12 +552,8 @@ static int notify_disable(struct cxlmi_endpoint *ep)
 	return rc_set ? rc_set : rc_get;
 }
 
-CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
-{
-	return cxlmi_errno_compat(notify_disable(ep));
-}
-
-static int notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events)
+CXLMI_EXPORT int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep,
+					  uint16_t *events)
 {
 	if (!ep || !events)
 		return -EINVAL;
@@ -578,12 +561,6 @@ static int notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events)
 		return -EOPNOTSUPP;
 
 	return get_policy(ep, events);
-}
-
-CXLMI_EXPORT int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep,
-					  uint16_t *events)
-{
-	return cxlmi_errno_compat(notify_get_enabled(ep, events));
 }
 
 int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
