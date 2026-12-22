@@ -993,7 +993,7 @@ struct cxlmi_cmd_memdev_get_dc_config_rsp {
 
 /* CXL r3.1 Section 8.2.9.9.9.2 Get Dynamic Capacity Extent List (Opcode 4801h) */
 struct cxlmi_cmd_memdev_get_dc_extent_list_req {
-       uint32_t extent_cnt;
+       uint32_t extent_count;
        uint32_t start_extent_idx;
 } __attribute__((packed));
 
@@ -1251,7 +1251,7 @@ struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
  * cxlmi_gfd_selection_policy. Extent Count and the Extent List are
  * "present only when the Selection Policy is set to Prescriptive"; Extent
  * Count and Max Response Extent List Size are at 1Ch and 20h whatever the
- * policy, and the request carries ext_count extents.
+ * policy, and the request carries extent_count extents.
  */
 struct cxlmi_cmd_memdev_gfd_dc_add_req {
 	uint16_t grp_id;
@@ -1259,7 +1259,7 @@ struct cxlmi_cmd_memdev_gfd_dc_add_req {
 	uint8_t region_num;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	uint32_t max_rsp_extents;
 	struct cxlmi_cmd_memdev_gfd_extent extents[];
 } __attribute__((packed));
@@ -1283,7 +1283,7 @@ struct cxlmi_cmd_memdev_gfd_dc_release_req {
 	uint8_t rsvd;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	uint32_t max_rsp_extents;
 	struct cxlmi_cmd_memdev_gfd_extent extents[];
 } __attribute__((packed));
@@ -2050,7 +2050,7 @@ struct cxlmi_cmd_fmapi_initiate_dc_add_req {
 	uint8_t region_num;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	struct {
 	       uint64_t start_dpa;
 	       uint64_t len;
@@ -2067,7 +2067,7 @@ struct cxlmi_cmd_fmapi_initiate_dc_release_req {
 	uint8_t rsvd;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	struct {
 	       uint64_t start_dpa;
 	       uint64_t len;

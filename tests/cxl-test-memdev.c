@@ -539,7 +539,7 @@ static void test_get_dc_extent_list(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	req.extent_cnt = 8;
+	req.extent_count = 8;
 	req.start_extent_idx = 0;
 
 	rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, get_tunnel_info(), &req, rsp);

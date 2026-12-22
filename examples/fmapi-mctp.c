@@ -132,7 +132,7 @@ int send_add(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
 
     add_req->host_id = 0;
     add_req->selection_policy = CXL_EXTENT_SELECTION_POLICY_PRESCRIPTIVE;
-    add_req->ext_count = num_extents;
+    add_req->extent_count = num_extents;
 
     for (i = 0; i < num_extents; i++) {
         add_req->extents[i].start_dpa = ext_list[i].start_dpa;
@@ -170,7 +170,7 @@ int send_release(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
 
     release_req->host_id = 0;
     release_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
-    release_req->ext_count = num_extents;
+    release_req->extent_count = num_extents;
 
     for (i = 0; i < num_extents; i++) {
         release_req->extents[i].start_dpa = ext_list[i].start_dpa;

@@ -1028,7 +1028,7 @@ static void test_initiate_dc_add(struct cxlmi_endpoint *ep)
 	req->selection_policy = 0;
 	req->region_num = 0;
 	req->length = 0;
-	req->ext_count = 0;
+	req->extent_count = 0;
 
 	rc = cxlmi_cmd_fmapi_initiate_dc_add(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {
@@ -1060,7 +1060,7 @@ static void test_initiate_dc_release(struct cxlmi_endpoint *ep)
 	req->host_id = 0;
 	req->flags = 0;
 	req->length = 0;
-	req->ext_count = 0;
+	req->extent_count = 0;
 
 	rc = cxlmi_cmd_fmapi_initiate_dc_release(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {

@@ -2723,7 +2723,7 @@ static int test_cmd_memdev_get_dc_extent_list(void)
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp rsp = {0}, ret;
 	int rc;
 
-	req.extent_cnt = 8;
+	req.extent_count = 8;
 	req.start_extent_idx = 0;
 
 	/* Return 0 extents to avoid accessing flexible array member */
@@ -3277,7 +3277,7 @@ static int test_cmd_fmapi_initiate_dc_add(void)
 	req.selection_policy = 0;
 	req.region_num = 0;
 	req.length = 0x10000;
-	req.ext_count = 0;
+	req.extent_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
@@ -3295,7 +3295,7 @@ static int test_cmd_fmapi_initiate_dc_release(void)
 
 	req.host_id = 0;
 	req.flags = 0;
-	req.ext_count = 0;
+	req.extent_count = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
@@ -8887,7 +8887,7 @@ static int test_edge_get_dc_extent_list_empty(void)
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp rsp = {0}, ret;
 	int rc;
 
-	req.extent_cnt = 8;
+	req.extent_count = 8;
 	req.start_extent_idx = 0;
 
 	rsp.num_extents_returned = 0;
@@ -10993,12 +10993,12 @@ static int dc_init_send(int op, uint32_t count, uint64_t last_dpa)
 
 	memset(dc_req_buf, 0, sizeof(dc_req_buf));
 	if (op == 0) {
-		add->ext_count = count;
+		add->extent_count = count;
 		if (last_dpa)
 			add->extents[count - 1].start_dpa = last_dpa;
 		return cxlmi_cmd_fmapi_initiate_dc_add(test_ep, NULL, add);
 	}
-	rel->ext_count = count;
+	rel->extent_count = count;
 	if (last_dpa)
 		rel->extents[count - 1].start_dpa = last_dpa;
 	return cxlmi_cmd_fmapi_initiate_dc_release(test_ep, NULL, rel);
@@ -11352,8 +11352,8 @@ static int test_payload_memdev_get_dc_extent_list(void)
 	uint32_t cnt, start;
 	int rc;
 
-	/* Note: library clamps extent_cnt > 8 to 8, so use a value <= 8 */
-	req.extent_cnt = 6;
+	/* Note: library clamps extent_count > 8 to 8, so use a value <= 8 */
+	req.extent_count = 6;
 	req.start_extent_idx = 5;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -11367,7 +11367,7 @@ static int test_payload_memdev_get_dc_extent_list(void)
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
 	cnt = read_le32(&payload[0]);
 	start = read_le32(&payload[4]);
-	ASSERT_EQ(cnt, 6, "extent_cnt mismatch");
+	ASSERT_EQ(cnt, 6, "extent_count mismatch");
 	ASSERT_EQ(start, 5, "start_extent_idx mismatch");
 
 	return 0;
@@ -11459,7 +11459,7 @@ static int test_payload_fmapi_initiate_dc_add(void)
 	size_t payload_size = sizeof(payload);
 	uint16_t host_id;
 	uint64_t length, dpa, len;
-	uint32_t ext_count;
+	uint32_t extent_count;
 	int rc;
 
 	memset(req_buf, 0, sizeof(req_buf));
@@ -11468,7 +11468,7 @@ static int test_payload_fmapi_initiate_dc_add(void)
 	req->region_num = 0x02;
 	req->length = 0x0000000100000000ULL;
 	memset(req->tag, 0xEE, sizeof(req->tag));
-	req->ext_count = 1;
+	req->extent_count = 1;
 	req->extents[0].start_dpa = 0x0000600000000000ULL;
 	req->extents[0].len = 0x0000000040000000ULL;
 	memset(req->extents[0].tag, 0xFF, sizeof(req->extents[0].tag));
@@ -11492,8 +11492,8 @@ static int test_payload_fmapi_initiate_dc_add(void)
 	length = read_le64(&payload[4]);
 	ASSERT_TRUE(length == 0x0000000100000000ULL, "length mismatch");
 	ASSERT_EQ(payload[12], 0xEE, "tag[0] mismatch");
-	ext_count = read_le32(&payload[28]);
-	ASSERT_EQ(ext_count, 1, "ext_count mismatch");
+	extent_count = read_le32(&payload[28]);
+	ASSERT_EQ(extent_count, 1, "extent_count mismatch");
 
 	/* Check extent at offset 32 */
 	dpa = read_le64(&payload[32]);
@@ -11514,7 +11514,7 @@ static int test_payload_fmapi_initiate_dc_release(void)
 	size_t payload_size = sizeof(payload);
 	uint16_t host_id;
 	uint64_t length, dpa, len;
-	uint32_t ext_count;
+	uint32_t extent_count;
 	int rc;
 
 	memset(req_buf, 0, sizeof(req_buf));
@@ -11522,7 +11522,7 @@ static int test_payload_fmapi_initiate_dc_release(void)
 	req->flags = 0x03;
 	req->length = 0x0000000200000000ULL;
 	memset(req->tag, 0xDD, sizeof(req->tag));
-	req->ext_count = 1;
+	req->extent_count = 1;
 	req->extents[0].start_dpa = 0x0000700000000000ULL;
 	req->extents[0].len = 0x0000000080000000ULL;
 
@@ -11543,8 +11543,8 @@ static int test_payload_fmapi_initiate_dc_release(void)
 	length = read_le64(&payload[4]);
 	ASSERT_TRUE(length == 0x0000000200000000ULL, "length mismatch");
 	ASSERT_EQ(payload[12], 0xDD, "tag[0] mismatch");
-	ext_count = read_le32(&payload[28]);
-	ASSERT_EQ(ext_count, 1, "ext_count mismatch");
+	extent_count = read_le32(&payload[28]);
+	ASSERT_EQ(extent_count, 1, "extent_count mismatch");
 
 	/* Check extent at offset 32 */
 	dpa = read_le64(&payload[32]);
@@ -13322,7 +13322,7 @@ static int test_response_memdev_get_dc_extent_list(void)
 	rsp.total_num_extents = cpu_to_le32(10);
 	rsp.generation_num = cpu_to_le32(5);
 
-	req.extent_cnt = 8;
+	req.extent_count = 8;
 	req.start_extent_idx = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -15564,7 +15564,7 @@ static int test_endian_get_dc_extent_list_request(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	req.extent_cnt = 0x12345678;
+	req.extent_count = 0x12345678;
 	req.start_extent_idx = 0xDEADBEEF;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -15581,7 +15581,7 @@ static int test_endian_get_dc_extent_list_request(void)
 	ASSERT_EQ(cmd, 0x01, "wrong command");
 
 	/*
-	 * Note: Library clamps extent_cnt to 8 if > 8 or 0, so we check
+	 * Note: Library clamps extent_count to 8 if > 8 or 0, so we check
 	 * that at least start_extent_idx is encoded correctly.
 	 * start_extent_idx: 0xDEADBEEF -> EF BE AD DE (32-bit LE at offset 4)
 	 */
@@ -15636,7 +15636,7 @@ static int test_endian_get_dc_extent_list_response(void)
 	wire_rsp.extents[1].len = cpu_to_le64(0x8877665544332211ULL);
 	wire_rsp.extents[1].shared_seq = cpu_to_le16(0xF00D);
 
-	req.extent_cnt = 2;
+	req.extent_count = 2;
 	req.start_extent_idx = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -16059,7 +16059,7 @@ static int test_endian_fmapi_initiate_dc_add_request(void)
 	req->selection_policy = 0x01;
 	req->region_num = 0x02;
 	req->length = 0x123456789ABCDEF0ULL;
-	req->ext_count = 1;
+	req->extent_count = 1;
 
 	req->extents[0].start_dpa = 0xFEDCBA9876543210ULL;
 	req->extents[0].len = 0x1122334455667788ULL;
@@ -16091,11 +16091,14 @@ static int test_endian_fmapi_initiate_dc_add_request(void)
 	ASSERT_EQ(payload[10], 0x34, "length byte 6 wrong");
 	ASSERT_EQ(payload[11], 0x12, "length byte 7 wrong");
 
-	/* Check ext_count encoding (32-bit LE at offset 28: after 4+8+16=28) */
-	ASSERT_EQ(payload[28], 0x01, "ext_count byte 0 wrong");
-	ASSERT_EQ(payload[29], 0x00, "ext_count byte 1 wrong");
-	ASSERT_EQ(payload[30], 0x00, "ext_count byte 2 wrong");
-	ASSERT_EQ(payload[31], 0x00, "ext_count byte 3 wrong");
+	/*
+	 * Check extent_count encoding (32-bit LE at offset 28: after
+	 * 4+8+16=28)
+	 */
+	ASSERT_EQ(payload[28], 0x01, "extent_count byte 0 wrong");
+	ASSERT_EQ(payload[29], 0x00, "extent_count byte 1 wrong");
+	ASSERT_EQ(payload[30], 0x00, "extent_count byte 2 wrong");
+	ASSERT_EQ(payload[31], 0x00, "extent_count byte 3 wrong");
 
 	/* Check extent[0].start_dpa (64-bit LE at offset 32) */
 	ASSERT_EQ(payload[32], 0x10, "extent[0].start_dpa byte 0 wrong");
@@ -16141,7 +16144,7 @@ static int test_endian_fmapi_initiate_dc_release_request(void)
 	req->host_id = 0xDEAD;
 	req->flags = 0x01;
 	req->length = 0xCAFEBABE12345678ULL;
-	req->ext_count = 1;
+	req->extent_count = 1;
 
 	req->extents[0].start_dpa = 0xABCDEF0123456789ULL;
 	req->extents[0].len = 0x9876543210FEDCBAULL;
@@ -16173,9 +16176,9 @@ static int test_endian_fmapi_initiate_dc_release_request(void)
 	ASSERT_EQ(payload[10], 0xFE, "length byte 6 wrong");
 	ASSERT_EQ(payload[11], 0xCA, "length byte 7 wrong");
 
-	/* Check ext_count encoding (32-bit LE at offset 28) */
-	ASSERT_EQ(payload[28], 0x01, "ext_count byte 0 wrong");
-	ASSERT_EQ(payload[29], 0x00, "ext_count byte 1 wrong");
+	/* Check extent_count encoding (32-bit LE at offset 28) */
+	ASSERT_EQ(payload[28], 0x01, "extent_count byte 0 wrong");
+	ASSERT_EQ(payload[29], 0x00, "extent_count byte 1 wrong");
 
 	/* Check extent[0].start_dpa (64-bit LE at offset 32) */
 	ASSERT_EQ(payload[32], 0x89, "extent[0].start_dpa byte 0 wrong");
@@ -16807,14 +16810,18 @@ static int call_4402(void *ret)
 
 static int call_4801(void *ret)
 {
-	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = { .extent_cnt = 1 };
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
+		.extent_count = 1
+	};
 
 	return cxlmi_cmd_memdev_get_dc_extent_list(test_ep, NULL, &req, ret);
 }
 
 static int call_4801_none(void *ret)
 {
-	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = { .extent_cnt = 0 };
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
+		.extent_count = 0
+	};
 
 	return cxlmi_cmd_memdev_get_dc_extent_list(test_ep, NULL, &req, ret);
 }
@@ -20169,7 +20176,7 @@ static int test_cmd_memdev_gfd_dc_add(void)
 	req->region_num = 0;
 	req->length = 0;
 	memset(req->tag, 0, sizeof(req->tag));
-	req->ext_count = 2;
+	req->extent_count = 2;
 	req->max_rsp_extents = 3;
 	gfd_req_extent(&req->extents[0], 0);
 	gfd_req_extent(&req->extents[1], 1);
@@ -20231,7 +20238,7 @@ static int test_cmd_memdev_gfd_dc_add_as_given(void)
 		req->length = 0x0102030405060708ULL;
 		for (k = 0; k < 0x10; k++)
 			req->tag[k] = 0xc0 + k;
-		req->ext_count = 1;
+		req->extent_count = 1;
 		req->max_rsp_extents = 1;
 		gfd_req_extent(&req->extents[0], 0);
 
@@ -20302,9 +20309,9 @@ static int test_cmd_memdev_gfd_dc_too_many_extents(void)
 		memset(add_buf, 0, sizeof(add_buf));
 		memset(rel_buf, 0, sizeof(rel_buf));
 		add->selection_policy = CXLMI_GFD_SELECTION_PRESCRIPTIVE;
-		add->ext_count = counts[i];
+		add->extent_count = counts[i];
 		rel->flags = CXLMI_GFD_REMOVAL_PRESCRIPTIVE;
-		rel->ext_count = counts[i];
+		rel->extent_count = counts[i];
 
 		ASSERT_EQ(setup(), 0, "setup failed");
 		rc = cxlmi_cmd_memdev_gfd_dc_add(test_ep, NULL, add,
@@ -20360,7 +20367,7 @@ static int test_cmd_memdev_gfd_dc_release(void)
 	req->flags = 0xf0 | CXLMI_GFD_REMOVAL_PRESCRIPTIVE;
 	req->length = 0;
 	memset(req->tag, 0, sizeof(req->tag));
-	req->ext_count = 2;
+	req->extent_count = 2;
 	req->max_rsp_extents = 1;
 	gfd_req_extent(&req->extents[0], 0);
 	gfd_req_extent(&req->extents[1], 1);
@@ -20418,7 +20425,7 @@ static int test_cmd_memdev_gfd_dc_release_as_given(void)
 		req->length = 0x1112131415161718ULL;
 		for (k = 0; k < 0x10; k++)
 			req->tag[k] = 0xd0 + k;
-		req->ext_count = 1;
+		req->extent_count = 1;
 		gfd_req_extent(&req->extents[0], 0);
 
 		payload_size = sizeof(payload);
@@ -20551,7 +20558,7 @@ static int test_endian_gfd_dc_add(void)
 	req->grp_id = 0x1234;
 	req->selection_policy = CXLMI_GFD_SELECTION_PRESCRIPTIVE;
 	req->length = 0x0102030405060708ULL;
-	req->ext_count = 1;
+	req->extent_count = 1;
 	req->max_rsp_extents = 0x01;
 	req->extents[0].start_dpa = 0x0102030405060740ULL;
 	req->extents[0].len = 0x0102030405060708ULL;
@@ -24575,7 +24582,7 @@ static int count_call_dc_extent_list(struct cxlmi_endpoint *ep, uint32_t n,
 				     uint32_t *got)
 {
 	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
-		.extent_cnt = n,
+		.extent_count = n,
 	};
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret =
 		(void *)count_ret;

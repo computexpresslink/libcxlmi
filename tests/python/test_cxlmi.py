@@ -374,10 +374,10 @@ class TestMemdevCommands(unittest.TestCase):
     def test_dc_extent_list_request(self):
         """Test DC extent list request"""
         req = cxlmi.struct_cxlmi_cmd_memdev_get_dc_extent_list_req()
-        req.extent_cnt = 10
+        req.extent_count = 10
         req.start_extent_idx = 0
 
-        self.assertEqual(req.extent_cnt, 10)
+        self.assertEqual(req.extent_count, 10)
         self.assertEqual(req.start_extent_idx, 0)
 
     def test_poison_structures(self):
@@ -456,10 +456,10 @@ class TestMemdevCommands(unittest.TestCase):
     def test_dc_extent_list(self):
         """Test Get Dynamic Capacity Extent List (Opcode 4801h)"""
         req = cxlmi.struct_cxlmi_cmd_memdev_get_dc_extent_list_req()
-        req.extent_cnt = 10
+        req.extent_count = 10
         req.start_extent_idx = 0
 
-        self.assertEqual(req.extent_cnt, 10)
+        self.assertEqual(req.extent_count, 10)
         self.assertEqual(req.start_extent_idx, 0)
 
 

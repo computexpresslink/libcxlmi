@@ -509,11 +509,11 @@ VAR_IN(cxlmi_cmd_memdev_get_dc_extent_list,
        sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_req))
 VAR_FIX(cxlmi_cmd_memdev_get_dc_extent_list,
 	cxlmi_cmd_memdev_get_dc_extent_list_req,
-	in->extent_cnt = FZ_P16(p, 0) | (p[2] & 1 ? 0x80000000u : 0))
+	in->extent_count = FZ_P16(p, 0) | (p[2] & 1 ? 0x80000000u : 0))
 VAR_RET(cxlmi_cmd_memdev_get_dc_extent_list,
 	cxlmi_cmd_memdev_get_dc_extent_list_req,
 	sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_rsp) +
-	(in->extent_cnt > 8 ? 8 : in->extent_cnt) *
+	(in->extent_count > 8 ? 8 : in->extent_count) *
 	ELEM(cxlmi_cmd_memdev_get_dc_extent_list_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_get_dc_extent_list)
 
@@ -582,7 +582,7 @@ VAR_IN(cxlmi_cmd_memdev_gfd_dc_add,
        sizeof(struct cxlmi_cmd_memdev_gfd_dc_add_req) +
        GFD_REQ_EXTS(p) * ELEM(cxlmi_cmd_memdev_gfd_dc_add_req, extents))
 VAR_FIX(cxlmi_cmd_memdev_gfd_dc_add, cxlmi_cmd_memdev_gfd_dc_add_req,
-	in->ext_count = GFD_REQ_EXTS(p);
+	in->extent_count = GFD_REQ_EXTS(p);
 	in->max_rsp_extents = GFD_RSP_EXTS(p);
 	if (!(p[3] & 1)) in->selection_policy &= 0x03)
 VAR_RET(cxlmi_cmd_memdev_gfd_dc_add, cxlmi_cmd_memdev_gfd_dc_add_req,
@@ -595,7 +595,7 @@ VAR_IN(cxlmi_cmd_memdev_gfd_dc_release,
        sizeof(struct cxlmi_cmd_memdev_gfd_dc_release_req) +
        GFD_REQ_EXTS(p) * ELEM(cxlmi_cmd_memdev_gfd_dc_release_req, extents))
 VAR_FIX(cxlmi_cmd_memdev_gfd_dc_release, cxlmi_cmd_memdev_gfd_dc_release_req,
-	in->ext_count = GFD_REQ_EXTS(p);
+	in->extent_count = GFD_REQ_EXTS(p);
 	in->max_rsp_extents = GFD_RSP_EXTS(p);
 	if (!(p[3] & 1)) in->flags &= 0xf1)
 VAR_RET(cxlmi_cmd_memdev_gfd_dc_release, cxlmi_cmd_memdev_gfd_dc_release_req,

@@ -831,7 +831,7 @@ Input payload:
 
    ```C
 struct cxlmi_cmd_memdev_get_dc_extent_list_req {
-		uint32_t extent_cnt;
+		uint32_t extent_count;
 		uint32_t start_extent_idx;
 };
    ```
@@ -1187,7 +1187,7 @@ struct cxlmi_cmd_memdev_gfd_dc_add_req {
 	uint8_t region_num;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	uint32_t max_rsp_extents;
 	struct cxlmi_cmd_memdev_gfd_extent extents[];
 };
@@ -1244,7 +1244,7 @@ struct cxlmi_cmd_memdev_gfd_dc_release_req {
 	uint8_t rsvd;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	uint32_t max_rsp_extents;
 	struct cxlmi_cmd_memdev_gfd_extent extents[];
 };

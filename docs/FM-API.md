@@ -1051,7 +1051,7 @@ struct cxlmi_cmd_fmapi_initiate_dc_add_req {
 	uint8_t region_num;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	struct {
 	       uint64_t start_dpa;
 	       uint64_t len;
@@ -1079,7 +1079,7 @@ struct cxlmi_cmd_fmapi_initiate_dc_release_req {
 	uint8_t rsvd;
 	uint64_t length;
 	uint8_t tag[0x10];
-	uint32_t ext_count;
+	uint32_t extent_count;
 	struct {
 	       uint64_t start_dpa;
 	       uint64_t len;

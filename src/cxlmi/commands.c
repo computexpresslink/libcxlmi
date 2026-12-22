@@ -2672,11 +2672,11 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	 * the Total Extent Count and Extent List Generation Number without
 	 * returning any extent data" (Table 8-348).
 	 */
-	count = in->extent_cnt > 8 ? 8 : in->extent_cnt;
+	count = in->extent_count > 8 ? 8 : in->extent_count;
 
 	arm_cci_request(ep, req, sizeof(*req_pl), DCD_CONFIG, GET_DYN_CAP_EXTENT_LIST);
 	req_pl = (struct cxlmi_cmd_memdev_get_dc_extent_list_req *)req->payload;
-	req_pl->extent_cnt = cpu_to_le32(count);
+	req_pl->extent_count = cpu_to_le32(count);
 	req_pl->start_extent_idx = cpu_to_le32(in->start_extent_idx);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + count * sizeof(rsp_pl->extents[0]);
@@ -3355,8 +3355,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 		return -EINVAL;
 	}
 	/* sent as given whatever the policy, not only for Prescriptive */
-	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Add", in->ext_count,
-				sizeof(*req_pl), sizeof(in->extents[0])))
+	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Add",
+				in->extent_count, sizeof(*req_pl),
+				sizeof(in->extents[0])))
 		return -EINVAL;
 
 	/* a count past what a response carries is sent brought down */
@@ -3364,7 +3365,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->extents[0]), &count);
 	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
 
-	req_pl_sz = sizeof(*req_pl) + in->ext_count * sizeof(in->extents[0]);
+	req_pl_sz = sizeof(*req_pl) + in->extent_count * sizeof(in->extents[0]);
 	req_sz = sizeof(*req) + req_pl_sz;
 	req = calloc(1, req_sz);
 	if (!req)
@@ -3378,9 +3379,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	req_pl->region_num = in->region_num;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, sizeof(req_pl->tag));
-	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->extent_count = cpu_to_le32(in->extent_count);
 	req_pl->max_rsp_extents = cpu_to_le32(count);
-	gfd_extents_copy(req_pl->extents, in->extents, in->ext_count);
+	gfd_extents_copy(req_pl->extents, in->extents, in->extent_count);
 
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -3418,7 +3419,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	}
 	/* sent as given whatever the policy, not only for Prescriptive */
 	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Release",
-				in->ext_count, sizeof(*req_pl),
+				in->extent_count, sizeof(*req_pl),
 				sizeof(in->extents[0])))
 		return -EINVAL;
 
@@ -3427,7 +3428,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->extents[0]), &count);
 	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
 
-	req_pl_sz = sizeof(*req_pl) + in->ext_count * sizeof(in->extents[0]);
+	req_pl_sz = sizeof(*req_pl) + in->extent_count * sizeof(in->extents[0]);
 	req_sz = sizeof(*req) + req_pl_sz;
 	req = calloc(1, req_sz);
 	if (!req)
@@ -3440,9 +3441,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	/* reserved for Prescriptive: sent as given */
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, sizeof(req_pl->tag));
-	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->extent_count = cpu_to_le32(in->extent_count);
 	req_pl->max_rsp_extents = cpu_to_le32(count);
-	gfd_extents_copy(req_pl->extents, in->extents, in->ext_count);
+	gfd_extents_copy(req_pl->extents, in->extents, in->extent_count);
 
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -5662,11 +5663,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
 
 	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Add",
-				in->ext_count, sizeof(*req_pl),
+				in->extent_count, sizeof(*req_pl),
 				sizeof(*in->extents)))
 		return -EINVAL;
 
-	req_pl_size = sizeof(*req_pl) + in->ext_count * sizeof(*in->extents);
+	req_pl_size = sizeof(*req_pl) + in->extent_count * sizeof(*in->extents);
 	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
@@ -5680,9 +5681,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	req_pl->region_num = in->region_num;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
-	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->extent_count = cpu_to_le32(in->extent_count);
 
-	for (i = 0; i < in->ext_count; i++) {
+	for (i = 0; i < in->extent_count; i++) {
 		req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
 		req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
 		memcpy(req_pl->extents[i].tag, in->extents[i].tag, 0x10);
@@ -5710,11 +5711,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
 
 	if (dc_extents_too_many(ep, "Initiate Dynamic Capacity Release",
-				in->ext_count, sizeof(*req_pl),
+				in->extent_count, sizeof(*req_pl),
 				sizeof(*in->extents)))
 		return -EINVAL;
 
-	req_pl_size = sizeof(*req_pl) + in->ext_count * sizeof(*in->extents);
+	req_pl_size = sizeof(*req_pl) + in->extent_count * sizeof(*in->extents);
 	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
@@ -5727,9 +5728,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	req_pl->flags = in->flags;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
-	req_pl->ext_count = cpu_to_le32(in->ext_count);
+	req_pl->extent_count = cpu_to_le32(in->extent_count);
 
-	for (i = 0; i < in->ext_count; i++) {
+	for (i = 0; i < in->extent_count; i++) {
 		req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
 		req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
 		memcpy(req_pl->extents[i].tag, in->extents[i].tag, 0x10);

@@ -805,7 +805,7 @@ static void test_short_list(void)
 {
 	static uint8_t pl[0x10 + 2 * 0x28 + 8];
 	struct cxlmi_cmd_memdev_get_dc_extent_list_req ext_req = {
-		.extent_cnt = 2,
+		.extent_count = 2,
 	};
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ext =
 		RSP(cxlmi_cmd_memdev_get_dc_extent_list_rsp);

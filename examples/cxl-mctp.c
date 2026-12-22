@@ -392,7 +392,7 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 	bool first = true;
 
 	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
-		.extent_cnt = 0,
+		.extent_count = 0,
 		.start_extent_idx = 0,
 	};
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *out;
@@ -403,7 +403,7 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 	do {
 		printf("Try to read %d extents starting with id: %d\n",
-				req.extent_cnt, req.start_extent_idx);
+				req.extent_count, req.start_extent_idx);
 		rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &req, out);
 		if (rc)
 			goto free_out;
@@ -425,7 +425,7 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 		extent_returned += out->num_extents_returned;
 		req.start_extent_idx = extent_returned;
-		req.extent_cnt = total_cnt - extent_returned;
+		req.extent_count = total_cnt - extent_returned;
 	} while (extent_returned < total_cnt);
 
 free_out:
@@ -771,7 +771,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	add_req->host_id = 0;
 	add_req->selection_policy = CXL_EXTENT_SELECTION_POLICY_PRESCRIPTIVE;
 	add_req->length = 0;
-	add_req->ext_count = 1;
+	add_req->extent_count = 1;
 
 	add_req->extents[0].start_dpa = 0;
 	add_req->extents[0].len = 128 * MiB;
@@ -805,7 +805,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	rls_req->host_id = 0;
 	rls_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
 	rls_req->length = 0;
-	rls_req->ext_count = 1;
+	rls_req->extent_count = 1;
 	rls_req->extents[0].start_dpa = 128 * MiB;
 	rls_req->extents[0].len = 256 * MiB;
 
@@ -822,7 +822,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	rls_req->host_id = 0;
 	rls_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
 	rls_req->length = 0;
-	rls_req->ext_count = 1;
+	rls_req->extent_count = 1;
 	rls_req->extents[0].start_dpa = 56 * MiB;
 	rls_req->extents[0].len = 7 * MiB;
 
@@ -839,7 +839,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	rls_req->host_id = 0;
 	rls_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
 	rls_req->length = 0;
-	rls_req->ext_count = 2;
+	rls_req->extent_count = 2;
 	rls_req->extents[0].start_dpa = 0;
 	rls_req->extents[0].len = 128 * MiB;
 	rls_req->extents[1].start_dpa = 56 * MiB;
@@ -865,7 +865,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	rls_req->host_id = 0;
 	rls_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
 	rls_req->length = 0;
-	rls_req->ext_count = 1;
+	rls_req->extent_count = 1;
 	rls_req->extents[0].start_dpa = 0;
 	rls_req->extents[0].len = 128 * MiB;
 
@@ -891,7 +891,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	add_req->host_id = 0;
 	add_req->selection_policy = CXL_EXTENT_SELECTION_POLICY_PRESCRIPTIVE;
 	add_req->length = 0;
-	add_req->ext_count = 1;
+	add_req->extent_count = 1;
 	add_req->extents[0].start_dpa = 0;
 	add_req->extents[0].len = 384 * MiB;
 
@@ -917,7 +917,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 	rls_req->host_id = 0;
 	rls_req->flags = CXL_EXTENT_REMOVAL_POLICY_PRESCRIPTIVE;
 	rls_req->length = 0;
-	rls_req->ext_count = 1;
+	rls_req->extent_count = 1;
 	rls_req->extents[0].start_dpa = 128 * MiB;
 	rls_req->extents[0].len = 128 * MiB;
 

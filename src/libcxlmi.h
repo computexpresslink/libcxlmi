@@ -1625,7 +1625,7 @@ int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_memdev_get_dc_config_req *in,
 			struct cxlmi_cmd_memdev_get_dc_config_rsp *ret);
 /*
- * At most 8 extents are asked for at a time: @in->extent_cnt above 8 asks
+ * At most 8 extents are asked for at a time: @in->extent_count above 8 asks
  * for 8, and @ret has room for that many. 0 asks for none, for the Total
  * Extent Count and Generation Number alone. A device that returns more
  * extents than were asked for fails the command with -EOVERFLOW, and a
