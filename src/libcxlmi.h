@@ -318,6 +318,35 @@ int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 				 unsigned int *net, uint8_t *eid);
 
 /**
+ * cxlmi_endpoint_get_last_status - get the status of the last reply
+ * @ep: endpoint object
+ * @bo: set to the Background Operation (BO) bit of the reply (may be NULL)
+ * @vendor_status: set to its Vendor Specific Extended Status (may be NULL)
+ *
+ * The BO bit and Vendor Specific Extended Status of the CCI message header
+ * (CXL r4.0 Table 7-16, as defined for the Mailbox Status register in
+ * Section 8.2.9.4.6) of the reply to the last command sent on @ep: of the
+ * reply whose Return Code the command returned, whether it succeeded or
+ * not. Of a tunneled command, that is the command's own reply, or the
+ * reply of the hop that failed; of a command proxied through a GAE, the
+ * GFD's response, or the reply of the GAE command that failed.
+ *
+ * A reply the transport took, whose payload the command then refuses
+ * (-EPROTO, -EOVERFLOW), still has them.
+ *
+ * Return: 0; -EINVAL for no @ep; or -ENODATA if the last command had no
+ * such reply: none was sent yet; it failed with an errno before a reply
+ * came, or the transport refused its reply (it is not a response to the
+ * command, or its length does not add up); or it was sent directly over
+ * the Linux mailbox ioctl, which returns no more than the return code (so
+ * does it for the first hop of a tunnel: through one whose first hop
+ * fails, there is none either). A mock endpoint has them only in strict
+ * mode (cxlmi_mock_set_strict()).
+ */
+int cxlmi_endpoint_get_last_status(const struct cxlmi_endpoint *ep, bool *bo,
+				   uint16_t *vendor_status);
+
+/**
  * enum cxlmi_transport - How an endpoint is reached
  * @CXLMI_TRANSPORT_IOCTL: The primary mailbox of a Linux CXL memory device,
  *	through the kernel's ioctl: opened with cxlmi_open() or cxlmi_scan().

@@ -454,6 +454,18 @@ struct cxlmi_ctx {
 struct cxlmi_notify;
 
 /*
+ * The status a reply's CCI message header carries besides its Return Code
+ * (CXL r4.0 Table 7-16): set by sanity_check_mctp_rsp() for each reply it
+ * checks, so that it is that of the last reply checked, and cleared by
+ * send_cmd_cci() before a command is sent and when one fails with an errno
+ */
+struct cxlmi_reply_status {
+	bool valid;
+	bool bo;
+	uint16_t vendor_status;
+};
+
+/*
  * The command IDs of the Linux mailbox ioctl's named commands, those of
  * the enum in include/uapi/linux/cxl_mem.h, which only grows at its end.
  * They are spelled out here: the header the library is built with can be
@@ -535,6 +547,9 @@ struct cxlmi_endpoint {
 	void *proxy_va;
 	uint64_t proxy_bus_addr;
 	size_t proxy_len;
+
+	/* the last reply's status, for cxlmi_endpoint_get_last_status() */
+	struct cxlmi_reply_status last_status;
 };
 
 #if (LOG_FUNCNAME == 1)
@@ -563,6 +578,8 @@ cxlmi__msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, .
  * with the Background Operation flag in bit 7.
  */
 #define CXLMI_CCI_PL_LENGTH_HI_MASK	0x1f
+/* byte 7 Bit[7], of pl_length[2]: Background Operation (BO) */
+#define CXLMI_CCI_BO			0x80
 /* the longest payload that Message Payload Length[20:0] can give */
 #define CXLMI_CCI_PL_LENGTH_MAX		0x1fffff
 
