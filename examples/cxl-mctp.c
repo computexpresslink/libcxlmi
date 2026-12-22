@@ -67,6 +67,8 @@ static int get_physical_port_state(struct cxlmi_endpoint *ep)
 
 	req_pps = calloc(1, sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) +
 				   swid.num_physical_ports * sizeof(uint8_t));
+	if (!req_pps)
+		return -1;
 
 	req_pps->num_ports = swid.num_physical_ports;
 	for (int byte_index = 0; byte_index < 32; byte_index++) {
@@ -81,6 +83,10 @@ static int get_physical_port_state(struct cxlmi_endpoint *ep)
 
 	rsp_pps = calloc(1, sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
 				   req_pps->num_ports * sizeof(struct cxlmi_cmd_fmapi_port_state_info_block));
+	if (!rsp_pps) {
+		free(req_pps);
+		return -1;
+	}
 
 	rc = cxlmi_cmd_fmapi_get_phys_port_state(ep, NULL, req_pps, rsp_pps);
 	if (rc)
@@ -121,6 +127,9 @@ static int physical_port_control(struct cxlmi_endpoint *ep)
 		return rc_p;
 
 	ppc = calloc(1, sizeof(struct cxlmi_cmd_fmapi_phys_port_control_req));
+	if (!ppc)
+		return -1;
+
 	for (int byte_index = 0; byte_index < 32; byte_index++) {
 		unsigned char byte = swid.active_port_bitmask[byte_index];
 		for (int bit_index = 0; bit_index < 8; bit_index++, port_number++) {
@@ -129,8 +138,10 @@ static int physical_port_control(struct cxlmi_endpoint *ep)
 				for (int op = ASSERT_PERST; op < MAX_PPC_OPCODE; op++) {
 					ppc->port_opcode = op;
 					rc = cxlmi_cmd_fmapi_phys_port_control(ep, NULL, ppc);
-					if (rc)
+					if (rc) {
+						free(ppc);
 						return rc;
+					}
 					printf("request for port:%d and opcode:%d sent successfully\n",port_number,op);
 				}
 			}
