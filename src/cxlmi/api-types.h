@@ -58,6 +58,13 @@ struct cxlmi_cmd_set_response_msg_limit_rsp {
 /*
  * Common Event Record Format
  * CXL r4.0 Section 8.2.10.2.1: Event Records; Table 8-221
+ *
+ * Get Event Records (0100h) returns handle, related_handle, timestamp and
+ * ld_id in CPU byte order, and the bytes of flags as the device sent
+ * them. data, the Event Record Data at 30h, whose "Format depends on the
+ * Event Record Identifier", is returned as the device sent it too: its
+ * multi-byte fields are little-endian, as the table of the record uuid
+ * names lays them out.
  */
 struct cxlmi_event_record {
 	uint8_t uuid[0x10];
