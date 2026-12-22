@@ -20,6 +20,8 @@
 #include <string.h>
 #include <syslog.h>
 
+#include <ccan/array_size/array_size.h>
+
 #include <libcxlmi.h>
 
 #include "fake-transport.h"
@@ -791,6 +793,79 @@ static void test_raw_payload_max(void)
 	cxlmi_close(ep);
 }
 
+/*
+ * The ioctl does not enforce a command's minimum, and gives the payload
+ * as long as the device's: a list reply that holds fewer entries than
+ * its count says fails with -EPROTO, and a count of 0, by a named
+ * command (Get Supported Logs, CXL r4.0 Table 8-249) and a raw one (Get
+ * Dynamic Capacity Extent List, Table 8-349); one that holds them all,
+ * or bytes after them (Section 8.2.10), is taken.
+ */
+static void test_short_list(void)
+{
+	static uint8_t pl[0x10 + 2 * 0x28 + 8];
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req ext_req = {
+		.extent_cnt = 2,
+	};
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ext =
+		RSP(cxlmi_cmd_memdev_get_dc_extent_list_rsp);
+	struct cxlmi_cmd_get_supported_logs_rsp *logs =
+		RSP(cxlmi_cmd_get_supported_logs_rsp);
+	static const struct {
+		size_t len;
+		int rc;
+		unsigned int n;
+	} logs_cases[] = {
+		{ 8 + 0x14, -EPROTO, 0 },
+		{ 8 + 2 * 0x14 - 1, -EPROTO, 0 },
+		{ 8 + 2 * 0x14, 0, 2 },
+		{ 8 + 2 * 0x14 + 8, 0, 2 },
+	}, ext_cases[] = {
+		{ 0x10 + 0x28, -EPROTO, 0 },
+		{ 0x10 + 2 * 0x28 - 1, -EPROTO, 0 },
+		{ 0x10 + 2 * 0x28, 0, 2 },
+		{ 0x10 + 2 * 0x28 + 8, 0, 2 },
+	};
+	struct cxlmi_endpoint *ep;
+	unsigned int i;
+	int rc;
+
+	script_kernel(LINUX_7_4, true);
+	ep = open_ep("mem0");
+	fake.inner_pl = pl;
+
+	memset(pl, 0, sizeof(pl));
+	pl[0] = 2;			/* Number of Supported Log Entries */
+	for (i = 0; i < ARRAY_SIZE(logs_cases); i++) {
+		memset(rsp_buf, 0xff, sizeof(rsp_buf));
+		fake.inner_pl_len = logs_cases[i].len;
+		rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+		check(rc == logs_cases[i].rc &&
+		      logs->num_supported_log_entries == logs_cases[i].n,
+		      "Get Supported Logs, %zu bytes: rc %d, %u entries",
+		      logs_cases[i].len, rc, logs->num_supported_log_entries);
+		check_sent("Get Supported Logs", 3, 0x0400);
+	}
+
+	memset(pl, 0, sizeof(pl));
+	pl[0] = 2;			/* Returned Extent Count */
+	for (i = 0; i < ARRAY_SIZE(ext_cases); i++) {
+		memset(rsp_buf, 0xff, sizeof(rsp_buf));
+		fake.inner_pl_len = ext_cases[i].len;
+		rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &ext_req,
+							 ext);
+		check(rc == ext_cases[i].rc &&
+		      ext->num_extents_returned == ext_cases[i].n,
+		      "Get DC Extent List, %zu bytes: rc %d, %u extents",
+		      ext_cases[i].len, rc, ext->num_extents_returned);
+		check_sent("Get DC Extent List", RAW, 0x4801);
+	}
+
+	fake.inner_pl = NULL;
+	fake.inner_pl_len = 0;
+	cxlmi_close(ep);
+}
+
 int main(void)
 {
 	logf = tmpfile();
@@ -814,6 +889,7 @@ int main(void)
 	test_every_named();
 	test_linux_6_4();
 	test_raw_payload_max();
+	test_short_list();
 
 	cxlmi_free_ctx(ctx);
 	fclose(logf);
