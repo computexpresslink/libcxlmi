@@ -318,10 +318,13 @@ CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 			.smctp_tag = MCTP_TAG_OWNER,
 		};
 
-		mctp->fmapi_sd = socket(AF_MCTP, SOCK_DGRAM, 0);
-		if (mctp->fmapi_sd < 0)
+		/* owned by the endpoint once stored: disable or close frees it */
+		int sd = socket(AF_MCTP, SOCK_DGRAM, 0);
+
+		if (sd < 0)
 			goto err;
 
+		mctp->fmapi_sd = sd;
 		mctp->fmapi_addr = fmapi_addr;
 	}
 
