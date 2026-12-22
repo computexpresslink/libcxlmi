@@ -211,3 +211,31 @@ jobs:
 
       - name: Run mock tests
         run: meson test -C build
+
+  build-each-commit:
+    name: Build each commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # All history, so that every commit of the range is there to check out.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson libdbus-1-dev dbus
+
+      # The other jobs build only the tip (or the PR merged into main):
+      # this builds and tests each commit of the pull request, or each
+      # one a push to main added, so that one which only builds or
+      # passes with a later commit is caught before it breaks
+      # bisection. The script logs which commits it builds, and why
+      # (new branch, force push, more than its cap).
+      - name: Build and test each commit
+        run: scripts/check-each-commit.sh "$BASE_SHA" "$HEAD_SHA"
+        env:
+          CC: gcc
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event.after }}

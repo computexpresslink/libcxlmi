@@ -1337,6 +1337,13 @@ whatever else the build configuration enables. CI also runs the following, which
   small parent project, in C and C++ with `warning_level=3` and `werror`, that
   gets libcxlmi through `dependency('libcxlmi')` and a wrap file, and builds
   and runs it.
+- **Each commit**: `scripts/check-each-commit.sh origin/main HEAD` builds
+  each commit of the range, oldest first, with `-Dlibdbus=enabled --werror`
+  (or the meson options given after `--`), and runs `meson test` on it, so
+  that a commit which only builds or passes with a later one is caught. It
+  checks the commits out in a clone of its own, so uncommitted changes are
+  not built. CI runs it on the commits of each pull request and of each
+  push to main.
 - **Python bindings**: with `-Dpython=enabled`, `meson test` also runs
   `tests/python/test_cxlmi.py` as the `python-bindings` test. See
   [Python.md](Python.md#testing).
