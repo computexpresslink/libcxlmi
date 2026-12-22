@@ -1666,6 +1666,10 @@ int cxlmi_cmd_memdev_get_partition_info(struct cxlmi_endpoint *ep,
  * @in: Volatile Capacity, and Flags: bit 0 Immediate; bits 7:1 are
  *	reserved, and sent as 0.
  *
+ * The input payload is 9 bytes (CXL r4.0 Table 8-311). Over the Linux
+ * mailbox ioctl it goes as 0Ah bytes, padded with a zero byte, the only
+ * size the kernel takes for it.
+ *
  * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_memdev_set_partition_info(struct cxlmi_endpoint *ep,
