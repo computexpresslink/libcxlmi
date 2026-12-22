@@ -6079,6 +6079,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* CXL r4.0 Table 7-114 Bh: bits 2:0, 6 and 7 are defined, 5:3 reserved */
+#define PBR_ROUTING_MODES_DEFINED	0xc7
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp *ret)
@@ -6107,7 +6110,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
 	ret->num_drts = rsp_pl->num_drts;
 	ret->num_rgts = rsp_pl->num_rgts;
 	ret->rsvd = 0;
-	ret->routing_modes_supported = rsp_pl->routing_modes_supported;
+	ret->routing_modes_supported = rsp_pl->routing_modes_supported &
+				       PBR_ROUTING_MODES_DEFINED;
 
 	return rc;
 }

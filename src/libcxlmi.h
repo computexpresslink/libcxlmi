@@ -2685,7 +2685,7 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
  *	DRTs, Number of RGTs, and the dynamic routing modes supported: bit 0
  *	Random, bit 1 Congestion Avoidance, bit 2 Advanced Congestion
  *	Avoidance, bit 6 Vendor-specific Routing Mode 1, bit 7 Vendor-specific
- *	Routing Mode 2.
+ *	Routing Mode 2; bits 5:3, reserved, are returned as 0.
  *
  * Return: 0 on success; a CXL return code; or a negative errno.
  */
