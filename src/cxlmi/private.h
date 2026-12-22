@@ -5,6 +5,8 @@
 #ifndef _LIBCXLMI_PRIVATE_H
 #define _LIBCXLMI_PRIVATE_H
 
+#include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -548,6 +550,34 @@ static inline void cci_msg_set_pl_length(struct cxlmi_cci_msg *msg,
 #define mock_record_ack		cxlmi__mock_record_ack
 #define mock_close		cxlmi__mock_close
 
+/*
+ * The library's internal functions return 0, a CXL return code (> 0) or a
+ * negative errno. Until every exported function does, one that still
+ * returns -1 with errno turns such a result into that at its return. A
+ * result past the errno range would not be one: that is a bug.
+ */
+static inline int cxlmi_errno_compat(int rc)
+{
+	if (rc < 0) {
+		assert(rc >= -4095);
+		errno = -rc;
+		return -1;
+	}
+	return rc;
+}
+
+/*
+ * The other way: the result of a command, which still returns -1 with
+ * errno, as the internal functions return it. A -1 with no errno set is
+ * not taken for success.
+ */
+static inline int cxlmi_compat_to_errno(int rc)
+{
+	if (rc < 0)
+		return errno > 0 ? -errno : -EIO;
+	return rc;
+}
+
 /* for commands.c */
 struct cxlmi_tunnel_info;
 void arm_cci_request(struct cxlmi_endpoint *ep, struct cxlmi_cci_msg *req,
@@ -559,7 +589,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 
 /*
  * for mock.c: check a reply as the MCTP transport receives it, len bytes of
- * it; -1 with errno EPROTO if it fails
+ * it; -EPROTO if it fails
  */
 int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
@@ -576,7 +606,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		  struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 		  struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 		  size_t rsp_msg_sz_min);
-/* The MCTP address a test gave a mock endpoint: -1, EINVAL, if none */
+/* The MCTP address a test gave a mock endpoint: -EINVAL if none */
 int mock_get_mctp_addr(const struct cxlmi_endpoint *ep, unsigned int *net,
 		       uint8_t *eid);
 /* Record a response the Event Notification listener of @ep sent */

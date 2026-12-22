@@ -225,10 +225,8 @@ int mock_get_mctp_addr(const struct cxlmi_endpoint *ep, unsigned int *net,
 {
 	const struct cxlmi_transport_mock *mock = ep->transport_data;
 
-	if (!mock->has_mctp_addr) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!mock->has_mctp_addr)
+		return -EINVAL;
 	if (net)
 		*net = mock->mctp_net;
 	if (eid)
@@ -416,8 +414,7 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "mock: no reply to cmd %02x:%02x\n",
 			  req_msg->command_set, req_msg->command);
-		errno = rsp.err > 0 ? rsp.err : ETIMEDOUT;
-		*rc = -1;
+		*rc = rsp.err > 0 ? -rsp.err : -ETIMEDOUT;
 		return true;
 	}
 
@@ -425,8 +422,7 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 		  "mock: the handler answered cmd %02x:%02x with action %d, bad %d, err %d\n",
 		  req_msg->command_set, req_msg->command, rsp.action, rsp.bad,
 		  rsp.err);
-	errno = EINVAL;
-	*rc = -1;
+	*rc = -EINVAL;
 	return true;
 }
 
@@ -500,8 +496,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "mock: cmd %02x:%02x has no room for a response header\n",
 			  req_msg->command_set, req_msg->command);
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 
 	if (mock->handler) {
@@ -534,8 +529,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 				  "mock: reply to cmd %02x:%02x %u ms late, timed out\n",
 				  req_msg->command_set, req_msg->command,
 				  delay_ms);
-			errno = ETIMEDOUT;
-			return -1;
+			return -ETIMEDOUT;
 		}
 		if (answered)
 			return rc;
@@ -564,11 +558,9 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 					 rsp_msg_sz_min, resp->return_code,
 					 resp->payload, resp->payload_size,
 					 -1);
-		int errno_save = errno;
 
 		free(resp->payload);
 		free(resp);
-		errno = errno_save;
 		return rc;
 	}
 
@@ -589,8 +581,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 			  resp->payload_size, req_msg->command_set, req_msg->command);
 		free(resp->payload);
 		free(resp);
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 
 	/* Build response message */
@@ -628,7 +619,8 @@ CXLMI_EXPORT int cxlmi_mock_inject_request(struct cxlmi_endpoint *ep,
 		return -1;
 	}
 
-	return notify_mock_inject(ep, mctp_type, mctp_tag, msg, len);
+	return cxlmi_errno_compat(notify_mock_inject(ep, mctp_type, mctp_tag,
+						     msg, len));
 }
 
 void mock_record_ack(struct cxlmi_endpoint *ep, uint8_t mctp_type,

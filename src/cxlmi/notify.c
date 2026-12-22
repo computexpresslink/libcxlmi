@@ -87,7 +87,7 @@ static int epoll_add(struct cxlmi_notify *n, int fd)
 {
 	struct epoll_event ev = { .events = EPOLLIN, .data.fd = fd };
 
-	return epoll_ctl(n->epfd, EPOLL_CTL_ADD, fd, &ev);
+	return epoll_ctl(n->epfd, EPOLL_CTL_ADD, fd, &ev) ? -errno : 0;
 }
 
 static int listen_mock(struct cxlmi_notify *n)
@@ -96,7 +96,7 @@ static int listen_mock(struct cxlmi_notify *n)
 
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC,
 		       0, sv))
-		return -1;
+		return -errno;
 	n->mock_rx = sv[0];
 	n->mock_tx = sv[1];
 	return epoll_add(n, n->mock_rx);
@@ -122,24 +122,29 @@ static int listen_mctp_type(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 		.smctp_type = type,
 	};
 	const char *what;
+	int rc;
 
 	n->sd[i] = socket(AF_MCTP, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
 			  0);
 	if (n->sd[i] < 0) {
+		rc = -errno;
 		what = "socket";
 		goto err;
 	}
 	/* EOPNOTSUPP before Linux 6.17 */
 	if (connect(n->sd[i], (struct sockaddr *)&peer, sizeof(peer))) {
+		rc = -errno;
 		what = "connect";
 		goto err;
 	}
 	/* EACCES without CAP_NET_BIND_SERVICE; EADDRINUSE if another has it */
 	if (bind(n->sd[i], (struct sockaddr *)&local, sizeof(local))) {
+		rc = -errno;
 		what = "bind";
 		goto err;
 	}
-	if (epoll_add(n, n->sd[i])) {
+	rc = epoll_add(n, n->sd[i]);
+	if (rc) {
 		what = "epoll_ctl";
 		goto err;
 	}
@@ -147,18 +152,20 @@ static int listen_mctp_type(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 
 err:
 	cxlmi_msg(ep->ctx, LOG_INFO,
-		  "notify: %s for %d:%d type %02xh failed: %m\n", what,
-		  mctp->nid, mctp->eid, type);
-	return -1;
+		  "notify: %s for %d:%d type %02xh failed: %s\n", what,
+		  mctp->nid, mctp->eid, type, strerror(-rc));
+	return rc;
 }
 
 static int listen_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n)
 {
-	if (listen_mctp_type(ep, n, 0, MCTP_TYPE_CXL_CCI))
-		return -1;
-	if ((n->flags & CXLMI_NOTIFY_FMAPI_TYPE) &&
-	    listen_mctp_type(ep, n, 1, MCTP_TYPE_CXL_FMAPI))
-		return -1;
+	int rc;
+
+	rc = listen_mctp_type(ep, n, 0, MCTP_TYPE_CXL_CCI);
+	if (rc)
+		return rc;
+	if (n->flags & CXLMI_NOTIFY_FMAPI_TYPE)
+		return listen_mctp_type(ep, n, 1, MCTP_TYPE_CXL_FMAPI);
 	return 0;
 }
 
@@ -170,14 +177,15 @@ static int notify_open(struct cxlmi_endpoint *ep, uint32_t flags)
 
 	n = calloc(1, sizeof(*n));
 	if (!n)
-		return -1;
+		return -ENOMEM;
 	n->sd[0] = n->sd[1] = n->mock_rx = n->mock_tx = -1;
 	n->flags = flags;
 
 	n->epfd = epoll_create1(EPOLL_CLOEXEC);
 	if (n->epfd < 0) {
+		rc = -errno;
 		free(n);
-		return -1;
+		return rc;
 	}
 	ep->notify = n;
 
@@ -187,7 +195,7 @@ static int notify_open(struct cxlmi_endpoint *ep, uint32_t flags)
 		rc = listen_mctp(ep, n);
 	if (rc) {
 		notify_close(ep);
-		return -1;
+		return rc;
 	}
 
 	return 0;
@@ -200,7 +208,8 @@ static int set_policy(struct cxlmi_endpoint *ep, uint16_t events)
 	};
 
 	/* never through a tunnel: the component notifies its requester */
-	return cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &req);
+	return cxlmi_compat_to_errno(
+		cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &req));
 }
 
 static int get_policy(struct cxlmi_endpoint *ep, uint16_t *events)
@@ -208,7 +217,8 @@ static int get_policy(struct cxlmi_endpoint *ep, uint16_t *events)
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = { 0 };
 	int rc;
 
-	rc = cxlmi_cmd_get_mctp_event_interrupt_policy(ep, NULL, &rsp);
+	rc = cxlmi_compat_to_errno(
+		cxlmi_cmd_get_mctp_event_interrupt_policy(ep, NULL, &rsp));
 	if (!rc)
 		*events = rsp.event_interrupt_settings;
 	return rc;
@@ -230,17 +240,13 @@ static int config_copy(const struct cxlmi_notify_config *cfg,
 	const uint8_t *tail;
 	size_t i;
 
-	if (cfg->size < NOTIFY_CONFIG_SIZE_V1) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (cfg->size < NOTIFY_CONFIG_SIZE_V1)
+		return -EINVAL;
 	if (cfg->size > sizeof(*out)) {
 		tail = (const uint8_t *)cfg + sizeof(*out);
 		for (i = 0; i < cfg->size - sizeof(*out); i++) {
-			if (tail[i]) {
-				errno = E2BIG;
-				return -1;
-			}
+			if (tail[i])
+				return -E2BIG;
 		}
 	}
 	memset(out, 0, sizeof(*out));
@@ -249,51 +255,44 @@ static int config_copy(const struct cxlmi_notify_config *cfg,
 	if ((out->flags & ~(uint32_t)CXLMI_NOTIFY_FMAPI_TYPE) ||
 	    !out->events || (out->events & ~CXLMI_EVENT_NOTIFY_DEFINED) ||
 	    !out->handler) {
-		errno = EINVAL;
-		return -1;
+		return -EINVAL;
 	}
 
 	return 0;
 }
 
-CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
-				     const struct cxlmi_notify_config *cfg)
+static int notify_enable(struct cxlmi_endpoint *ep,
+			 const struct cxlmi_notify_config *cfg)
 {
 	struct cxlmi_notify_config c;
 	bool opened = false;
 	int rc;
 
-	if (!ep || !cfg) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !cfg)
+		return -EINVAL;
 	if (ep->notify && (ep->notify->in_handler || !ep->notify->handler)) {
 		/* from its handler, or from within the enable that opens it */
-		errno = EBUSY;
-		return -1;
+		return -EBUSY;
 	}
-	if (config_copy(cfg, &c))
-		return -1;
+	rc = config_copy(cfg, &c);
+	if (rc)
+		return rc;
 	/* 0104h-0106h are prohibited on the mailboxes: Table 8-215, PMB */
-	if (ep_is_ioctl(ep)) {
-		errno = EOPNOTSUPP;
-		return -1;
-	}
+	if (ep_is_ioctl(ep))
+		return -EOPNOTSUPP;
 
 	if (ep->notify) {
 		/* the listener stays as opened, FM-API on the endpoint or not */
-		if (c.flags != ep->notify->flags) {
-			errno = EINVAL;
-			return -1;
-		}
+		if (c.flags != ep->notify->flags)
+			return -EINVAL;
 	} else {
 		if ((c.flags & CXLMI_NOTIFY_FMAPI_TYPE) &&
 		    !cxlmi_endpoint_has_fmapi(ep)) {
-			errno = EINVAL;
-			return -1;
+			return -EINVAL;
 		}
-		if (notify_open(ep, c.flags))
-			return -1;
+		rc = notify_open(ep, c.flags);
+		if (rc)
+			return rc;
 		opened = true;
 	}
 
@@ -307,6 +306,12 @@ CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
 	ep->notify->events = c.events;
 	ep->notify->handler = c.handler;
 	return 0;
+}
+
+CXLMI_EXPORT int cxlmi_notify_enable(struct cxlmi_endpoint *ep,
+				     const struct cxlmi_notify_config *cfg)
+{
+	return cxlmi_errno_compat(notify_enable(ep, cfg));
 }
 
 CXLMI_EXPORT int cxlmi_notify_get_fd(struct cxlmi_endpoint *ep)
@@ -385,8 +390,8 @@ static void deliver(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 
 /*
  * Take one message from the mock listener: 1 if a notification was
- * delivered, 0 if a message was dropped, -1 with errno EAGAIN if none was
- * pending, or that of the receive.
+ * delivered, 0 if a message was dropped, -EAGAIN if none was pending, or
+ * the receive's negative errno.
  */
 static int take_mock(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 		     void *userdata)
@@ -401,7 +406,7 @@ static int take_mock(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 			   MSG_DONTWAIT | MSG_TRUNC);
 	} while (len < 0 && errno == EINTR);
 	if (len < 0)
-		return -1;
+		return -errno;
 	if (len < NOTIFY_MOCK_HDR || (size_t)len > sizeof(n->buf)) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping a %zd byte record\n", len);
@@ -444,7 +449,7 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 			       (struct sockaddr *)&from, &from_len);
 	} while (len < 0 && errno == EINTR);
 	if (len < 0)
-		return -1;
+		return -errno;
 	if (len > NOTIFY_MSG_MAX) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping a %zd byte message\n", len);
@@ -469,52 +474,59 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 	make_ack(msg, &ack);
 	from.smctp_tag &= MCTP_TAG_MASK;
 	if (sendto(n->sd[i], &ack, sizeof(ack), MSG_DONTWAIT,
-		   (struct sockaddr *)&from, sizeof(from)) < 0)
+		   (struct sockaddr *)&from, sizeof(from)) < 0) {
+		int rc = -errno;
+
 		cxlmi_msg(ep->ctx, LOG_WARNING,
-			  "notify: cannot acknowledge %d:%d: %m\n",
-			  mctp->nid, mctp->eid);
+			  "notify: cannot acknowledge %d:%d: %s\n",
+			  mctp->nid, mctp->eid, strerror(-rc));
+	}
 
 	deliver(ep, n, msg, len, i ? MCTP_TYPE_CXL_FMAPI : MCTP_TYPE_CXL_CCI,
 		userdata);
 	return 1;
 }
 
-/* take one message from the source @src: see take_mock() */
+/* whether the source @src is open: sd[0], sd[1], then the mock listener */
+static bool source_open(const struct cxlmi_notify *n, int src)
+{
+	return (src < 2 ? n->sd[src] : n->mock_rx) >= 0;
+}
+
+/* take one message from the open source @src: see take_mock() */
 static int take(struct cxlmi_endpoint *ep, struct cxlmi_notify *n, int src,
 		void *userdata)
 {
 	if (src < 2)
-		return n->sd[src] < 0 ? -2 : take_mctp(ep, n, src, userdata);
-	return n->mock_rx < 0 ? -2 : take_mock(ep, n, userdata);
+		return take_mctp(ep, n, src, userdata);
+	return take_mock(ep, n, userdata);
 }
 
-CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
-				      void *userdata)
+static int notify_process(struct cxlmi_endpoint *ep, void *userdata)
 {
 	struct cxlmi_notify *n;
 	int taken = 0, delivered = 0, rc, src;
 	bool any;
 
-	if (!ep || !ep_is_enabled(ep)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep || !ep_is_enabled(ep))
+		return -EINVAL;
 	n = ep->notify;
-	if (n->in_handler) {
-		errno = EBUSY;
-		return -1;
-	}
+	if (n->in_handler)
+		return -EBUSY;
 
 	/* in turn from each source, until none has any or enough were taken */
 	do {
 		any = false;
 		for (src = 0; src < 3 && taken < NOTIFY_MAX_PER_PROCESS; src++) {
+			if (!source_open(n, src))
+				continue;
+			/* EWOULDBLOCK is EAGAIN on Linux */
 			rc = take(ep, n, src, userdata);
-			if (rc == -2 || (rc == -1 && errno == EAGAIN))
+			if (rc == -EAGAIN)
 				continue;
 			/* what was delivered is told; a lasting error comes again */
 			if (rc < 0)
-				return delivered ? delivered : -1;
+				return delivered ? delivered : rc;
 			any = true;
 			taken++;
 			delivered += rc;
@@ -524,55 +536,54 @@ CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
 	return delivered;
 }
 
-CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
+CXLMI_EXPORT int cxlmi_notify_process(struct cxlmi_endpoint *ep,
+				      void *userdata)
+{
+	return cxlmi_errno_compat(notify_process(ep, userdata));
+}
+
+static int notify_disable(struct cxlmi_endpoint *ep)
 {
 	uint16_t cur = 0;
-	int rc_get, rc_set, errno_get = 0, errno_set = 0;
+	int rc_get, rc_set;
 
-	if (!ep) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (!ep)
+		return -EINVAL;
 	if (!ep_is_enabled(ep))
 		return 0;
-	if (ep->notify->in_handler) {
-		errno = EBUSY;
-		return -1;
-	}
+	if (ep->notify->in_handler)
+		return -EBUSY;
 
 	/* clear the bits enable() set, keep the others: none if unknown */
 	rc_get = get_policy(ep, &cur);
-	if (rc_get) {
-		errno_get = errno;
+	if (rc_get)
 		cur = 0;
-	}
 	rc_set = set_policy(ep, cur & ~ep->notify->events);
-	if (rc_set)
-		errno_set = errno;
 
 	notify_close(ep);
 
-	if (rc_set) {
-		errno = errno_set;
-		return rc_set;
-	}
-	errno = errno_get;
-	return rc_get;
+	return rc_set ? rc_set : rc_get;
+}
+
+CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
+{
+	return cxlmi_errno_compat(notify_disable(ep));
+}
+
+static int notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events)
+{
+	if (!ep || !events)
+		return -EINVAL;
+	if (ep_is_ioctl(ep))
+		return -EOPNOTSUPP;
+
+	return get_policy(ep, events);
 }
 
 CXLMI_EXPORT int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep,
 					  uint16_t *events)
 {
-	if (!ep || !events) {
-		errno = EINVAL;
-		return -1;
-	}
-	if (ep_is_ioctl(ep)) {
-		errno = EOPNOTSUPP;
-		return -1;
-	}
-
-	return get_policy(ep, events);
+	return cxlmi_errno_compat(notify_get_enabled(ep, events));
 }
 
 int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
@@ -580,34 +591,30 @@ int notify_mock_inject(struct cxlmi_endpoint *ep, uint8_t mctp_type,
 {
 	struct cxlmi_notify *n = ep->notify;
 	uint8_t *rec;
-	int err;
+	int rc;
 
-	if (mctp_tag > MCTP_TAG_MASK || (!msg && len)) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (mctp_tag > MCTP_TAG_MASK || (!msg && len))
+		return -EINVAL;
 	/* as the kernel drops a request no socket is bound for */
 	if (!n || n->mock_tx < 0 ||
 	    !(mctp_type == MCTP_TYPE_CXL_CCI ||
 	      (mctp_type == MCTP_TYPE_CXL_FMAPI &&
 	       (n->flags & CXLMI_NOTIFY_FMAPI_TYPE)))) {
-		errno = ENOENT;
-		return -1;
+		return -ENOENT;
 	}
 
 	rec = malloc(NOTIFY_MOCK_HDR + len);
 	if (!rec)
-		return -1;
+		return -ENOMEM;
 	rec[0] = mctp_type;
 	rec[1] = mctp_tag | MCTP_TAG_OWNER;
 	if (len)
 		memcpy(rec + NOTIFY_MOCK_HDR, msg, len);
 
 	if (send(n->mock_tx, rec, NOTIFY_MOCK_HDR + len, MSG_DONTWAIT) < 0) {
-		err = errno == EWOULDBLOCK ? EAGAIN : errno;
+		rc = -errno;
 		free(rec);
-		errno = err;
-		return -1;
+		return rc == -EWOULDBLOCK ? -EAGAIN : rc;
 	}
 
 	free(rec);

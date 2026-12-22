@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <time.h>
@@ -183,7 +184,7 @@ CXLMI_EXPORT int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 		return -1;
 	}
 	if (cxlmi_is_mock_endpoint(ep))
-		return mock_get_mctp_addr(ep, net, eid);
+		return cxlmi_errno_compat(mock_get_mctp_addr(ep, net, eid));
 	if (!ep->transport_data) {
 		errno = EINVAL;
 		return -1;
@@ -401,8 +402,8 @@ CXLMI_EXPORT void cxlmi_close(struct cxlmi_endpoint *ep)
 }
 
 /*
- * A reply that fails these checks is not one the library can trust: -1, with
- * errno EPROTO, as for any other malformed reply. A reply that passes them
+ * A reply that fails these checks is not one the library can trust:
+ * -EPROTO, as for any other malformed reply. A reply that passes them
  * returns its return code.
  */
 int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
@@ -415,26 +416,22 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 
 	if (len < sizeof(*rsp)) {
 		cxlmi_msg(ctx, LOG_ERR, "Too short to read error code\n");
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 
 	if (rsp->category != CXL_MCTP_CATEGORY_RSP) {
 		cxlmi_msg(ctx, LOG_ERR, "Message not a response\n");
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 	if (rsp->tag != req->tag) {
 		cxlmi_msg(ctx, LOG_ERR, "Reply has wrong tag %d %d\n",
 			  rsp->tag, req->tag);
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 	if ((rsp->command != req->command) ||
 	    (rsp->command_set != req->command_set)) {
 		cxlmi_msg(ctx, LOG_ERR, "Response to wrong command\n");
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 
 	return_code = le16_to_cpu(rsp->return_code);
@@ -450,15 +447,13 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Unexpected fixed length of response. %zu %zu\n",
 				  len, min_length);
-			errno = EPROTO;
-			return -1;
+			return -EPROTO;
 		}
 	} else {
 		if (len < min_length) {
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Unexpected minimum length of response\n");
-			errno = EPROTO;
-			return -1;
+			return -EPROTO;
 		}
 	}
 	pl_length = cci_msg_pl_length(rsp);
@@ -466,8 +461,7 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ctx, LOG_ERR,
 			"Payload length not matching expected part of full message %zu %d\n",
 			  len - sizeof(*rsp), pl_length);
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 
 	return 0;
@@ -486,7 +480,7 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
  * reply instead, it would leave this command's own reply queued for the
  * next one, and so on: every later command would fail.
  *
- * Returns the length received, or -1 with errno set (ETIMEDOUT for none).
+ * Returns the length received, or a negative errno (-ETIMEDOUT for none).
  */
 static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 			     struct cxlmi_cci_msg *req,
@@ -497,7 +491,7 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 	struct sockaddr_mctp addrrx;
 	bool has_deadline = false;
 	socklen_t addrlen;
-	int rc, errno_save, timeout = -1;
+	int rc, timeout = -1;
 	ssize_t len;
 
 	if (ep->timeout_ms && !clock_gettime(CLOCK_MONOTONIC, &deadline)) {
@@ -530,13 +524,13 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 		if (rc == 0) {
 			break;
 		} else if (rc < 0) {
-			if (errno == EINTR)
+			rc = -errno;
+			if (rc == -EINTR)
 				continue;
-			errno_save = errno;
 			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Failed polling on MCTP socket");
-			errno = errno_save;
-			return -1;
+				  "Failed polling on MCTP socket: %s\n",
+				  strerror(-rc));
+			return rc;
 		}
 
 		memset(rsp, 0, rsp_sz);
@@ -544,11 +538,11 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 		len = recvfrom(sd, rsp, rsp_sz, 0,
 			       (struct sockaddr *)&addrrx, &addrlen);
 		if (len < 0) {
-			errno_save = errno;
+			rc = -errno;
 			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Failed to receive on MCTP socket: %m\n");
-			errno = errno_save;
-			return -1;
+				  "Failed to receive on MCTP socket: %s\n",
+				  strerror(-rc));
+			return rc;
 		}
 
 		/* the tag is all a reply needs to show it is another's */
@@ -563,9 +557,8 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 		return len;
 	}
 
-	cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket");
-	errno = ETIMEDOUT;
-	return -1;
+	cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket\n");
+	return -ETIMEDOUT;
 }
 
 static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
@@ -573,8 +566,8 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 			    size_t rsp_msg_sz_min)
 {
-	int errno_save;
 	ssize_t len;
+	int rc;
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
 	int sd = !fmapi ? mctp->sd : mctp->fmapi_sd;
 	struct sockaddr_mctp addr = !fmapi ? mctp->addr : mctp->fmapi_addr;
@@ -583,15 +576,15 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 
 	if (sendto(sd, req_msg, req_msg_sz, 0,
 		   (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-		errno_save = errno;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send on MCTP socket");
-		errno = errno_save;
-		return -1;
+		rc = -errno;
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Failed to send on MCTP socket: %s\n", strerror(-rc));
+		return rc;
 	}
 
 	len = mctp_recv_rsp(ep, sd, req_msg, rsp_msg, rsp_msg_sz);
 	if (len < 0)
-		return -1;
+		return len;
 
 	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
 				rsp_msg_sz == rsp_msg_sz_min, rsp_msg_sz_min);
@@ -648,8 +641,8 @@ static long tunnel_hop_max_id(uint8_t type)
 }
 
 /*
- * The number of hops of @ti, or -1 with errno EINVAL if @ti is not a path
- * the library can send: see struct cxlmi_tunnel_info.
+ * The number of hops of @ti, or -EINVAL if @ti is not a path the library
+ * can send: see struct cxlmi_tunnel_info.
  */
 static int tunnel_num_hops(const struct cxlmi_tunnel_info *ti)
 {
@@ -671,8 +664,7 @@ static int tunnel_num_hops(const struct cxlmi_tunnel_info *ti)
 			goto inval;
 	return n;
 inval:
-	errno = EINVAL;
-	return -1;
+	return -EINVAL;
 }
 
 static bool tunnel_hop_is_crawl_out(const struct cxlmi_tunnel_hop *h)
@@ -707,7 +699,7 @@ static void tunnel_msgs_free(struct tunnel_msgs *t)
 }
 
 /*
- * Wrap @req_msg in the @n (at least 1) hops of @ti. Fails with E2BIG if a
+ * Wrap @req_msg in the @n (at least 1) hops of @ti. Fails with -E2BIG if a
  * message to carry is larger than the 16-bit Command Size of the hop that
  * carries it. On failure nothing is left to free; on success, the caller
  * frees @t with tunnel_msgs_free().
@@ -727,10 +719,8 @@ static int tunnel_wrap(struct cxlmi_endpoint *ep,
 	CXLMI_BUILD_BUG_ON(sizeof(struct tunnel_rsp) != 0x04);
 
 	*t = (struct tunnel_msgs) { 0 };
-	if (n < 1 || n > CXLMI_TUNNEL_MAX_HOPS) {
-		errno = EINVAL;
-		return -1;
-	}
+	if (n < 1 || n > CXLMI_TUNNEL_MAX_HOPS)
+		return -EINVAL;
 
 	/* the sizes, from the command out */
 	sz = req_msg_sz;
@@ -740,8 +730,7 @@ static int tunnel_wrap(struct cxlmi_endpoint *ep,
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Tunneled message of %zu bytes is larger than a Command Size\n",
 				  sz);
-			errno = E2BIG;
-			return -1;
+			return -E2BIG;
 		}
 		sz += sizeof(struct cxlmi_cci_msg) +
 			tunnel_req_hdr_size(&ti->hops[i]);
@@ -750,7 +739,7 @@ static int tunnel_wrap(struct cxlmi_endpoint *ep,
 
 	buf = calloc(1, sz);
 	if (!buf)
-		return -1;
+		return -ENOMEM;
 	t->n = n;
 
 	/* the requests, from hop 0 in, each followed by the one it carries */
@@ -814,8 +803,8 @@ static size_t tunnel_rsp_size(const struct tunnel_msgs *t, size_t rsp_msg_sz)
  * answer the request the hop carried. The command's reply is copied to
  * @rsp_msg, and the rest of @rsp_msg set to 0.
  *
- * Returns 0; a return code from a hop or the command; or -1 with errno
- * EPROTO for a reply that does not add up.
+ * Returns 0; a return code from a hop or the command; or -EPROTO for a
+ * reply that does not add up.
  */
 static int tunnel_unwrap(struct cxlmi_endpoint *ep,
 			 const struct tunnel_msgs *t,
@@ -833,16 +822,14 @@ static int tunnel_unwrap(struct cxlmi_endpoint *ep,
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Tunnel response %d too short: %zu bytes\n",
 				  i, pl_len);
-			errno = EPROTO;
-			return -1;
+			return -EPROTO;
 		}
 		len = pl_len - sizeof(*t_rsp);
 		if (le16_to_cpu(t_rsp->length) != len) {
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Tunnel %d length %u not consistent with received length %zu\n",
 				  i, le16_to_cpu(t_rsp->length), len);
-			errno = EPROTO;
-			return -1;
+			return -EPROTO;
 		}
 		inner = (struct cxlmi_cci_msg *)t_rsp->message;
 
@@ -867,8 +854,7 @@ static int tunnel_unwrap(struct cxlmi_endpoint *ep,
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Tunneled response of %zu bytes, more than %zu\n",
 				  len, rsp_msg_sz);
-			errno = EPROTO;
-			return -1;
+			return -EPROTO;
 		}
 		memcpy(rsp_msg, inner, len);
 		memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
@@ -903,7 +889,7 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 	t_rsp_msg_sz = tunnel_rsp_size(&t, rsp_msg_sz);
 	t_rsp_msg = calloc(1, t_rsp_msg_sz);
 	if (!t_rsp_msg) {
-		rc = -1;
+		rc = -ENOMEM;
 		goto out;
 	}
 
@@ -911,17 +897,17 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 		     (struct sockaddr *)&mctp->fmapi_addr,
 		     sizeof(mctp->fmapi_addr));
 	if (len != (ssize_t)t.size[0]) {
-		if (len >= 0)	/* sent in part: no errno from sendto() */
-			errno = EIO;
-		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request\n");
-		rc = -1;
+		/* sent in part: no errno from sendto() */
+		rc = len < 0 ? -errno : -EIO;
+		cxlmi_msg(ep->ctx, LOG_ERR, "Failed to send whole request: %s\n",
+			  strerror(-rc));
 		goto out;
 	}
 
 	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t.msg[0], t_rsp_msg,
 			    t_rsp_msg_sz);
 	if (len < 0) {
-		rc = -1;
+		rc = len;
 		goto out;
 	}
 
@@ -993,8 +979,8 @@ static const uint16_t ioctl_named_opcode[CXLMI_IOCTL_ID_NR] = {
  * for: RAW without CONFIG_CXL_MEM_RAW_COMMANDS, and from Linux 6.4 the
  * deprecated poison and scan media ones. Those, RAW and IDs past the last
  * this library knows are left out. A device whose ioctl has no
- * CXL_MEM_QUERY_COMMANDS (ENOTTY) has no named commands. Returns 0, or -1
- * with errno set.
+ * CXL_MEM_QUERY_COMMANDS (ENOTTY) has no named commands. Returns 0, or a
+ * negative errno.
  */
 static int ioctl_query_named(struct cxlmi_endpoint *ep)
 {
@@ -1002,7 +988,7 @@ static int ioctl_query_named(struct cxlmi_endpoint *ep)
 	struct cxl_mem_query_commands *q;
 	struct cxlmi_ctx *ctx = ep->ctx;
 	uint32_t i, n;
-	int errno_save;
+	int rc;
 
 	/* as the header the library is built with has them */
 	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_IDENTIFY !=
@@ -1016,17 +1002,16 @@ static int ioctl_query_named(struct cxlmi_endpoint *ep)
 			   CXLMI_IOCTL_ID_GET_SCAN_MEDIA_CAPS);
 
 	if (ioctl(ep->fd, CXL_MEM_QUERY_COMMANDS, &count) < 0) {
-		if (errno == ENOTTY) {
+		rc = -errno;
+		if (rc == -ENOTTY) {
 			cxlmi_msg(ctx, LOG_DEBUG,
 				  "%s: no command query, all commands raw\n",
 				  ep->devname);
 			return 0;
 		}
-		errno_save = errno;
 		cxlmi_msg(ctx, LOG_ERR, "%s: command query failed: %s\n",
-			  ep->devname, strerror(errno_save));
-		errno = errno_save;
-		return -1;
+			  ep->devname, strerror(-rc));
+		return rc;
 	}
 
 	n = count.n_commands;
@@ -1036,16 +1021,15 @@ static int ioctl_query_named(struct cxlmi_endpoint *ep)
 	/* SIZE_MAX, which calloc() fails, if it overflows */
 	q = calloc(1, struct_size(q, commands, n));
 	if (!q)
-		return -1;
+		return -ENOMEM;
 	q->n_commands = n;
 
 	if (ioctl(ep->fd, CXL_MEM_QUERY_COMMANDS, q) < 0) {
-		errno_save = errno;
+		rc = -errno;
 		cxlmi_msg(ctx, LOG_ERR, "%s: command query failed: %s\n",
-			  ep->devname, strerror(errno_save));
+			  ep->devname, strerror(-rc));
 		free(q);
-		errno = errno_save;
-		return -1;
+		return rc;
 	}
 
 	/* the kernel fills in n entries, and leaves n_commands as it was */
@@ -1129,7 +1113,7 @@ static int ioctl_cmd_init(struct cxlmi_endpoint *ep,
 	    in_sz < named->size_in) {
 		*pad = calloc(1, named->size_in);
 		if (!*pad)
-			return -1;
+			return -ENOMEM;
 		if (in_sz)
 			memcpy(*pad, in, in_sz);
 		cmd->in.size = named->size_in;
@@ -1144,26 +1128,26 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 		      struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 		      size_t rsp_msg_sz_min)
 {
-	int rc, errno_save;
+	int rc;
 	struct cxlmi_ctx *ctx = ep->ctx;
 	uint16_t opcode = req_msg->command | (req_msg->command_set << 8);
 	struct cxl_send_command cmd;
 	void *pad;
 
 	/* The payload is the same, but take off the CCI message header */
-	if (ioctl_cmd_init(ep, &cmd, opcode, req_msg->payload,
-			   req_msg_sz - sizeof(*req_msg), rsp_msg->payload,
-			   rsp_msg_sz - sizeof(*rsp_msg), &pad)) {
-		errno_save = errno;
-		goto err;
-	}
+	rc = ioctl_cmd_init(ep, &cmd, opcode, req_msg->payload,
+			    req_msg_sz - sizeof(*req_msg), rsp_msg->payload,
+			    rsp_msg_sz - sizeof(*rsp_msg), &pad);
+	if (rc)
+		return rc;
 
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
 	if (rc < 0) {
-		errno_save = errno;
+		rc = -errno;
 		cxlmi_msg(ctx, LOG_ERR, "ioctl failed for opcode %04x: %s\n",
-			  opcode, strerror(errno_save));
-		goto err;
+			  opcode, strerror(-rc));
+		free(pad);
+		return rc;
 	}
 	free(pad);
 
@@ -1172,8 +1156,7 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ctx, LOG_ERR,
 			  "ioctl returned retval %#x, not a return code\n",
 			  cmd.retval);
-		errno = EPROTO;
-		return -1;
+		return -EPROTO;
 	}
 	if (cmd.retval != 0) {
 		if (cmd.retval != CXLMI_RET_BACKGROUND)
@@ -1195,10 +1178,6 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 	}
 
 	return 0;
-err:
-	free(pad);
-	errno = errno_save;
-	return -1;
 }
 
 /*
@@ -1231,7 +1210,7 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 	t_rsp_sz = tunnel_rsp_size(&t, rsp_msg_sz) - sizeof(struct cxlmi_cci_msg);
 	t_rsp = calloc(1, t_rsp_sz);
 	if (!t_rsp) {
-		rc = -1;
+		rc = -ENOMEM;
 		goto out;
 	}
 
@@ -1245,12 +1224,10 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
 	if (rc < 0) {
-		int errno_save = errno;
-
+		rc = -errno;
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "ioctl failed for opcode %04x: %s\n", opcode,
-			  strerror(errno_save));
-		errno = errno_save;
+			  strerror(-rc));
 		goto out;
 	}
 
@@ -1258,8 +1235,7 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "ioctl returned retval %#x, not a return code\n",
 			  cmd.retval);
-		errno = EPROTO;
-		rc = -1;
+		rc = -EPROTO;
 		goto out;
 	}
 	if (cmd.retval) {
@@ -1308,28 +1284,24 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		 struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
 		 size_t rsp_msg_sz_min)
 {
-	int rc = -1, hops;
+	int rc, hops;
 	bool fmapi_cmd = cxlmi_cmd_is_fmapi(req_msg->command_set);
 
-	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep)) {
-		errno = EOPNOTSUPP;
-		return -1;
-	}
+	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep))
+		return cxlmi_errno_compat(-EOPNOTSUPP);
 
 	/* ensure a valid tunnel path before anything else */
 	hops = tunnel_num_hops(ti);
 	if (hops < 0)
-		return -1;
+		return cxlmi_errno_compat(hops);
 
 	/*
 	 * Over MCTP every hop of a tunnel is an FM-API command (5300h or
 	 * 5701h), sent on the FM-API socket whatever it carries.
 	 */
 	if (hops && ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
-	    !cxlmi_endpoint_has_fmapi(ep)) {
-		errno = EOPNOTSUPP;
-		return -1;
-	}
+	    !cxlmi_endpoint_has_fmapi(ep))
+		return cxlmi_errno_compat(-EOPNOTSUPP);
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_insert_delay(ep);
@@ -1356,7 +1328,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_record_resp_time(ep);
 
-	return rc;
+	return cxlmi_errno_compat(rc);
 }
 
 CXLMI_EXPORT void cxlmi_set_probe_enabled(struct cxlmi_ctx *ctx, bool enabled)
@@ -1566,11 +1538,9 @@ static int cxlmi_mctp_add(struct cxlmi_ctx *ctx, unsigned int netid, __u8 eid)
 {
 	struct cxlmi_endpoint *ep = NULL;
 
+	/* it returns a pointer, so it fails with errno set */
 	ep = cxlmi_open_mctp(ctx, netid, eid);
-	if (!ep)
-		return -1;
-
-	return 0;
+	return ep ? 0 : -errno;
 }
 
 static bool dbus_object_is_type(DBusMessageIter *obj, int type)
@@ -1587,7 +1557,7 @@ static bool dbus_object_is_dict(DBusMessageIter *obj)
 static int read_variant_basic(DBusMessageIter *var, int type, void *val)
 {
 	if (!dbus_object_is_type(var, type))
-		return -1;
+		return -EPROTO;
 
 	dbus_message_iter_get_basic(var, val);
 
@@ -1633,7 +1603,7 @@ static int handle_mctp_endpoint(struct cxlmi_ctx *ctx, const char* objpath,
 		if (!dbus_object_is_type(&prop, DBUS_TYPE_STRING)) {
 			cxlmi_msg(ctx, LOG_ERR,
 				 "error unmashalling object (propname)\n");
-			return -1;
+			return -EPROTO;
 		}
 
 		dbus_message_iter_get_basic(&prop, &propname);
@@ -1642,7 +1612,7 @@ static int handle_mctp_endpoint(struct cxlmi_ctx *ctx, const char* objpath,
 		if (!dbus_object_is_type(&prop, DBUS_TYPE_VARIANT)) {
 			cxlmi_msg(ctx, LOG_ERR,
 				 "error unmashalling object (propval)\n");
-			return -1;
+			return -EPROTO;
 		}
 
 		dbus_message_iter_recurse(&prop, &val);
@@ -1665,8 +1635,7 @@ static int handle_mctp_endpoint(struct cxlmi_ctx *ctx, const char* objpath,
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Unexpected type for property %s of %s\n",
 				  propname, objpath);
-			errno = EPROTO;
-			return rc;
+			return -EPROTO;
 		}
 
 		dbus_message_iter_next(props);
@@ -1676,8 +1645,7 @@ static int handle_mctp_endpoint(struct cxlmi_ctx *ctx, const char* objpath,
 		if (!(have_eid && have_net)) {
 			cxlmi_msg(ctx, LOG_ERR,
 				 "Missing property for %s\n", objpath);
-			errno = ENOENT;
-			return -1;
+			return -ENOENT;
 		}
 
 		/* already known, eg. from an earlier scan */
@@ -1685,12 +1653,11 @@ static int handle_mctp_endpoint(struct cxlmi_ctx *ctx, const char* objpath,
 			return 0;
 
 		rc = cxlmi_mctp_add(ctx, net, eid);
-		if (rc < 0) {
-			int errno_save = errno;
+		if (rc < 0)
 			cxlmi_msg(ctx, LOG_ERR,
-				 "Error adding net %d eid %d: %m\n", net, eid);
-			errno = errno_save;
-		} else
+				  "Error adding net %d eid %d: %s\n", net, eid,
+				  strerror(-rc));
+		else
 			*opened = 1;
 	} else {
 		/* Ignore other endpoints */
@@ -1712,7 +1679,7 @@ static int handle_mctp_obj(struct cxlmi_ctx *ctx, DBusMessageIter *obj,
 
 	if (!dbus_object_is_type(obj, DBUS_TYPE_OBJECT_PATH)) {
 		cxlmi_msg(ctx, LOG_ERR, "error unmashalling object (path)\n");
-		return -1;
+		return -EPROTO;
 	}
 
 	dbus_message_iter_get_basic(obj, &objpath);
@@ -1720,7 +1687,7 @@ static int handle_mctp_obj(struct cxlmi_ctx *ctx, DBusMessageIter *obj,
 
 	if (!dbus_object_is_dict(obj)) {
 		cxlmi_msg(ctx, LOG_ERR, "error unmashalling object (intfs)\n");
-		return -1;
+		return -EPROTO;
 	}
 
 	dbus_message_iter_recurse(obj, &intfs);
@@ -1735,7 +1702,7 @@ static int handle_mctp_obj(struct cxlmi_ctx *ctx, DBusMessageIter *obj,
 		if (!dbus_object_is_type(&intf, DBUS_TYPE_STRING)) {
 			cxlmi_msg(ctx, LOG_ERR,
 				 "error unmashalling object (intf)\n");
-			return -1;
+			return -EPROTO;
 		}
 
 		dbus_message_iter_get_basic(&intf, &intfname);
@@ -1750,7 +1717,7 @@ static int handle_mctp_obj(struct cxlmi_ctx *ctx, DBusMessageIter *obj,
 		if (!dbus_object_is_dict(&intf)) {
 			cxlmi_msg(ctx, LOG_ERR,
 				 "error unmarshalling object (props)\n");
-			return -1;
+			return -EPROTO;
 		}
 
 		dbus_message_iter_recurse(&intf, &props);
@@ -1780,9 +1747,29 @@ static bool mctpd_error_is_unowned(DBusError *err)
 		dbus_error_has_name(err, DBUS_ERROR_NAME_HAS_NO_OWNER);
 }
 
+/*
+ * A D-Bus error as a negative errno: -ECONNREFUSED if nothing owns the
+ * name, -ETIMEDOUT for no reply in time, -EACCES if the bus policy denies
+ * it, -ENOMEM, or -EIO for any other.
+ */
+static int dbus_error_errno(DBusError *err)
+{
+	if (mctpd_error_is_unowned(err))
+		return -ECONNREFUSED;
+	if (dbus_error_has_name(err, DBUS_ERROR_NO_REPLY) ||
+	    dbus_error_has_name(err, DBUS_ERROR_TIMEOUT))
+		return -ETIMEDOUT;
+	if (dbus_error_has_name(err, DBUS_ERROR_ACCESS_DENIED))
+		return -EACCES;
+	if (dbus_error_has_name(err, DBUS_ERROR_NO_MEMORY))
+		return -ENOMEM;
+	return -EIO;
+}
+
+/* The reply of mctpd, or NULL with a negative errno in *@rc */
 static DBusMessage *mctpd_get_managed_objects(struct cxlmi_ctx *ctx,
 					      DBusConnection *bus,
-					      DBusError *berr)
+					      DBusError *berr, int *rc)
 {
 	DBusMessage *msg, *resp;
 	DBusError err;
@@ -1800,7 +1787,7 @@ static DBusMessage *mctpd_get_managed_objects(struct cxlmi_ctx *ctx,
 		if (!msg) {
 			cxlmi_msg(ctx, LOG_ERR,
 				  "Failed creating call message\n");
-			errno = ENOMEM;
+			*rc = -ENOMEM;
 			return NULL;
 		}
 
@@ -1830,6 +1817,7 @@ static DBusMessage *mctpd_get_managed_objects(struct cxlmi_ctx *ctx,
 
 	cxlmi_msg(ctx, LOG_ERR, "Failed querying MCTP D-Bus: %s (%s)\n",
 		  berr->message, berr->name);
+	*rc = dbus_error_errno(berr);
 	return NULL;
 }
 
@@ -1840,7 +1828,7 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 	DBusMessageIter args, objs;
 	dbus_bool_t drc;
 	DBusError berr;
-	int errno_save, nopen = 0, rc = -1;
+	int nopen = 0, rc;
 
 	if (!ctx) {
 		errno = EINVAL;
@@ -1853,10 +1841,13 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 	if (!bus) {
 		cxlmi_msg(ctx, LOG_ERR, "Failed connecting to D-Bus: %s (%s)\n",
 			  berr.message, berr.name);
+		/* no system bus to ask mctpd on */
+		rc = dbus_error_has_name(&berr, DBUS_ERROR_NO_MEMORY) ?
+			-ENOMEM : -ECONNREFUSED;
 		goto out;
 	}
 
-	resp = mctpd_get_managed_objects(ctx, bus, &berr);
+	resp = mctpd_get_managed_objects(ctx, bus, &berr, &rc);
 	if (!resp)
 		goto out;
 
@@ -1864,11 +1855,13 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 	drc = dbus_message_iter_init(resp, &args);
 	if (!drc) {
 		cxlmi_msg(ctx, LOG_ERR, "can't read dbus reply args\n");
+		rc = -EPROTO;
 		goto out;
 	}
 
 	if (!dbus_object_is_dict(&args)) {
 		cxlmi_msg(ctx, LOG_ERR, "error unmashalling args\n");
+		rc = -EPROTO;
 		goto out;
 	}
 
@@ -1890,19 +1883,13 @@ CXLMI_EXPORT int cxlmi_scan_mctp(struct cxlmi_ctx *ctx)
 		dbus_message_iter_next(&objs);
 	}
 out:
-	errno_save = errno;
 	if (resp)
 		dbus_message_unref(resp);
 	if (bus)
 		dbus_connection_unref(bus);
 	dbus_error_free(&berr);
 
-	if (rc < 0)
-		errno = errno_save;
-	else
-		rc = nopen;
-
-	return rc;
+	return cxlmi_errno_compat(rc < 0 ? rc : nopen);
 }
 
 #else /* CONFIG_DBUS */
@@ -1967,10 +1954,9 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx,
 		goto err_close_ep;
 	}
 
-	if (ioctl_query_named(ep)) {
-		errno_save = errno;
+	errno_save = -ioctl_query_named(ep);
+	if (errno_save)
 		goto err_close_ep;
-	}
 
 	endpoint_probe(ep);
 
