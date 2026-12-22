@@ -2434,6 +2434,11 @@ int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_phys_port_control(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_phys_port_control_req *in);
+/*
+ * Send PPB CXL.io Configuration Request (5103h) and Send LD CXL.io
+ * Configuration Request (5301h) send bits 22:16 of the field at 1h, which
+ * are reserved, as 0 (CXL r4.0 Tables 7-23 and 7-41).
+ */
 int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req *in,
@@ -2492,15 +2497,19 @@ cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
 int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_bind_vppb_req *in);
+/*
+ * Unbind vPPB (5202h) sends bits 7:4 of the Unbind Option byte, which are
+ * reserved, as 0 (CXL r4.0 Table 7-36).
+ */
 int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_unbind_vppb_req *in);
 /*
  * Generate AER Event (5203h): aer_error bits 4:0 are the bit position of
  * the error in the AER Correctable (Severity 0) or Uncorrectable (Severity
- * 1) Error Status register, bit 31 is the Severity; aer_header is the TLP
- * header to place in the AER registers, sent as given with no byte
- * swapping.
+ * 1) Error Status register, bit 31 is the Severity, and bits 30:5, which
+ * are reserved, are sent as 0; aer_header is the TLP header to place in
+ * the AER registers, sent as given with no byte swapping.
  */
 int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -2519,7 +2528,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
  *	set), by @in->transaction_len bytes of Transaction Data. A read
  *	sends none: Transaction Data is "Valid only for write transactions"
  *	(CXL r4.0 Table 7-43). Transaction Length is sent as given, above
- *	its "maximum of 4 KB (1000h)" too: the device answers that.
+ *	its "maximum of 4 KB (1000h)" too: the device answers that. Bits
+ *	11:0 and 22:20 of the field at 01h are reserved, and sent as 0.
  * @ret: Return Size, and for a read the Return Data: it must have room for
  *	@in->transaction_len bytes of return_data. For a write
  *	(Bit[23] of the field at 01h set), Return Data is not valid and is
@@ -2554,6 +2564,10 @@ int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_get_qos_control(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
 				    struct cxlmi_cmd_fmapi_get_qos_control_rsp *ret);
+/*
+ * Set QoS Control (5404h) sends bits 7:2 of QoS Telemetry Control, which
+ * are reserved, as 0 (CXL r4.0 Table 7-52).
+ */
 int cxlmi_cmd_fmapi_set_qos_control(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
 				    struct cxlmi_cmd_fmapi_set_qos_control_req *in,
@@ -2621,6 +2635,7 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: the Region ID, Region Block Size and Sanitize on Release to set.
+ *	Bits 7:1 of the Sanitize on Release byte are reserved, and sent as 0.
  * @ret: the response payload, in the request's layout (CXL r4.0 Table
  *	7-69), or NULL. A reply without it, as QEMU sends, is taken, and
  *	leaves @ret zeroed.

@@ -4385,6 +4385,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_phys_port_control(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+/*
+ * The CXL.io field at 1h, CXL r4.0 Tables 7-23 and 7-41: Register Number,
+ * Extended Register Number, First Dword Byte Enable and Transaction Type;
+ * bits 22:16 are reserved. And Table 7-43: First and Last Dword Byte
+ * Enable and Transaction Type; bits 11:0 and 22:20 are reserved.
+ */
+#define CXLIO_CONFIG_FIELDS_DEFINED	0x80ffffU
+#define CXLIO_MEM_FIELDS_DEFINED	0x8ff000U
+
 CXLMI_EXPORT
 int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
@@ -4400,6 +4409,15 @@ int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+	CXLMI_BUILD_BUG_ON(CXLIO_CONFIG_FIELDS_DEFINED !=
+			   (CXLMI_CXLIO_REG_NUM_MASK |
+			    CXLMI_CXLIO_EXT_REG_NUM_MASK |
+			    CXLMI_CXLIO_FIRST_DW_BE_MASK |
+			    CXLMI_CXLIO_TRANSACTION_WRITE));
+	CXLMI_BUILD_BUG_ON(CXLIO_MEM_FIELDS_DEFINED !=
+			   (CXLMI_CXLIO_FIRST_DW_BE_MASK |
+			    CXLMI_CXLIO_LAST_DW_BE_MASK |
+			    CXLMI_CXLIO_TRANSACTION_WRITE));
 
 	req_sz = sizeof(*req_pl) + sizeof(*req);
 	req = calloc(1, req_sz);
@@ -4411,8 +4429,9 @@ int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req *)req->payload;
 
 	req_pl->ppb_id = in->ppb_id;
-	memcpy(req_pl->transaction_fields, in->transaction_fields,
-	       sizeof(in->transaction_fields));
+	CXLMI_CXLIO_FIELDS_SET(req_pl->transaction_fields,
+			       CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
+			       CXLIO_CONFIG_FIELDS_DEFINED);
 	req_pl->transaction_data = cpu_to_le32(in->transaction_data);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
@@ -4717,6 +4736,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
 
+/* CXL r4.0 Table 7-36 2h: Unbind Option is bits 3:0, bits 7:4 are reserved */
+#define UNBIND_OPTION_DEFINED	0x0f
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti,
 			    struct cxlmi_cmd_fmapi_unbind_vppb_req *in)
@@ -4739,10 +4761,16 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_unbind_vppb_req *)req->payload;
 	req_pl->vcs_id = in->vcs_id;
 	req_pl->vppb_id = in->vppb_id;
-	req_pl->option = in->option;
+	req_pl->option = in->option & UNBIND_OPTION_DEFINED;
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
+
+/*
+ * CXL r4.0 Table 7-37 4h: AER Error bits 4:0 are the error's bit position,
+ * bit 31 the Severity; bits 30:5 are reserved
+ */
+#define AER_ERROR_DEFINED	0x8000001fU
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti,
@@ -4766,7 +4794,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_generate_aer_event_req *)req->payload;
 	req_pl->vcs_id = in->vcs_id;
 	req_pl->vppb_instance = in->vppb_instance;
-	req_pl->aer_error = cpu_to_le32(in->aer_error);
+	req_pl->aer_error = cpu_to_le32(in->aer_error & AER_ERROR_DEFINED);
 	memcpy(req_pl->aer_header, in->aer_header, sizeof(req_pl->aer_header));
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
@@ -4797,8 +4825,9 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req *)req->payload;
 
 	req_pl->ppb_id = in->ppb_id;
-	memcpy(req_pl->transaction_fields, in->transaction_fields,
-	       sizeof(in->transaction_fields));
+	CXLMI_CXLIO_FIELDS_SET(req_pl->transaction_fields,
+			       CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
+			       CXLIO_CONFIG_FIELDS_DEFINED);
 	req_pl->ld_id = cpu_to_le16(in->ld_id);
 	req_pl->transaction_data = cpu_to_le32(in->transaction_data);
 
@@ -4858,8 +4887,9 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *)req->payload;
 
 	req_pl->port_id = in->port_id;
-	memcpy(req_pl->transaction_fields, in->transaction_fields,
-	       sizeof(in->transaction_fields));
+	CXLMI_CXLIO_FIELDS_SET(req_pl->transaction_fields,
+			       CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
+			       CXLIO_MEM_FIELDS_DEFINED);
 	req_pl->ld_id = cpu_to_le16(in->ld_id);
 	req_pl->transaction_len = cpu_to_le16(in->transaction_len);
 	req_pl->transaction_addr = cpu_to_le64(in->transaction_addr);
@@ -5147,7 +5177,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_control(struct cxlmi_endpoint *ep,
 			MLD_COMPONENTS, SET_QOS_CONTROL);
 	req_pl = (struct cxlmi_cmd_fmapi_set_qos_control_req *)req->payload;
 
-	req_pl->qos_telemetry_control = in->qos_telemetry_control;
+	req_pl->qos_telemetry_control = in->qos_telemetry_control &
+				      QOS_TELEMETRY_CONTROL_DEFINED;
 	req_pl->egress_moderate_percentage = in->egress_moderate_percentage;
 	req_pl->egress_severe_percentage = in->egress_severe_percentage;
 	req_pl->backpressure_sample_interval = in->backpressure_sample_interval;
@@ -5731,7 +5762,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_fmapi_set_dc_region_config_req *)req->payload;
 	req_pl->region_id = in->region_id;
 	req_pl->block_size = cpu_to_le64(in->block_size);
-	req_pl->sanitize_on_release = in->sanitize_on_release;
+	/* Sanitize on Release is bit 0, bits 7:1 are reserved (Table 7-69) */
+	req_pl->sanitize_on_release = in->sanitize_on_release & 0x01;
 
 	/*
 	 * Table 7-69 is the "Request and Response Payload": the reply echoes
