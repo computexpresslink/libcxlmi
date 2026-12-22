@@ -16993,6 +16993,16 @@ static int room_0400(void *ret, size_t room)
 	return cxlmi_cmd_get_supported_logs(test_ep, NULL, ret, room);
 }
 
+static int room_4300(void *ret, size_t room)
+{
+	struct cxlmi_cmd_memdev_get_poison_list_req req = {
+		.get_poison_list_phy_addr_len = 0x1000,
+	};
+
+	return cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret,
+						room);
+}
+
 /*
  * Lists the request cannot limit: the device returns what fits in its
  * output payload, and the caller says how many entries @ret has room for.
@@ -17016,6 +17026,8 @@ static int test_cmd_list_capacity(void)
 		  CXLMI_MAX_SUPPORTED_EVENT_RECORDS, room_0100 },
 		{ "0400h", 0x04, 0x00, 0x08, 0x14, 0x00,
 		  CXLMI_MAX_SUPPORTED_LOGS, room_0400 },
+		{ "4300h", 0x43, 0x00, 0x20, 0x10, 0x0a,
+		  CXLMI_MAX_POISON_RECORDS, room_4300 },
 	};
 	size_t i, j, t;
 	int bad = 0;
