@@ -3179,24 +3179,30 @@ static int test_cmd_fmapi_set_qos_bw_limit(void)
 static int test_cmd_fmapi_get_multiheaded_info(void)
 {
 	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {0};
-	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp rsp = {0}, ret;
+	/*
+	 * 2 LDs, 2 heads; LD Map Length = Min(4, 2 - 0) = 2 (Table 7-61):
+	 * LD 0 on the head at port 1, LD 1 on none
+	 */
+	uint8_t rsp[8 + 2] = { 2, 2, 0, 0, 0, 2, 0, 0, 1, 0xff };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 4];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
 	int rc;
 
 	req.start_ld_id = 0;
 	req.ld_map_list_limit = 4;
 
-	rsp.num_lds = 2;
-	rsp.num_heads = 2;
-	rsp.start_ld_id = 0;
-
 	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
 	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, &ret);
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.num_heads, 2, "num_heads mismatch");
+	ASSERT_EQ(ret->num_heads, 2, "num_heads mismatch");
+	ASSERT_EQ(ret->ld_map_len, 2, "LD Map Length");
+	ASSERT_EQ(ret->ld_map[0], 1, "LD 0's head");
+	ASSERT_EQ(ret->ld_map[1], 0xff, "LD 1 on no head");
 	return 0;
 }
 
@@ -12897,7 +12903,10 @@ static int test_payload_memdev_security_receive(void)
 static int test_payload_fmapi_get_multiheaded_info(void)
 {
 	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {0};
-	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp rsp = {0}, ret = {0};
+	/* 4 LDs from LD 2: Min(8, 4 - 2) = 2 LD Map entries */
+	uint8_t rsp[8 + 2] = { 4, 2, 0, 0, 2, 2, 0, 0, 0, 1 };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 8];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
 	uint8_t payload[16];
 	size_t payload_size = sizeof(payload);
 	int rc;
@@ -12906,8 +12915,10 @@ static int test_payload_fmapi_get_multiheaded_info(void)
 	req.ld_map_list_limit = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, &ret);
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -12938,6 +12949,7 @@ static int test_payload_fmapi_get_head_info(void)
 
 	req.start_head = 1;
 	req.num_heads = 2;
+	rsp_buf[0] = 2;		/* Number of Heads, the blocks returned */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x55, 0x01, CXLMI_RET_SUCCESS, rsp_buf, sizeof(rsp_buf));
@@ -14785,26 +14797,27 @@ static int test_response_fmapi_get_dcd_info(void)
 static int test_response_fmapi_get_multiheaded_info(void)
 {
 	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {0};
-	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp rsp = {0}, ret = {0};
+	/* 4 LDs, 2 heads: Min(4, 4 - 0) = 4 LD Map entries */
+	uint8_t rsp[8 + 4] = { 4, 2, 0, 0, 0, 4, 0, 0, 0, 0, 1, 1 };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 4];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
 	int rc;
-
-	rsp.num_lds = 4;
-	rsp.num_heads = 2;
-	rsp.start_ld_id = 0;
-	rsp.ld_map_len = 0;
 
 	req.start_ld_id = 0;
 	req.ld_map_list_limit = 4;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
 	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, &ret);
+				rsp, sizeof(rsp));
+	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.num_lds, 4, "num_lds mismatch");
-	ASSERT_EQ(ret.num_heads, 2, "num_heads mismatch");
+	ASSERT_EQ(ret->num_lds, 4, "num_lds mismatch");
+	ASSERT_EQ(ret->num_heads, 2, "num_heads mismatch");
+	ASSERT_EQ(ret->ld_map_len, 4, "LD Map Length");
+	ASSERT_EQ(ret->ld_map[3], 1, "LD 3's head");
 
 	return 0;
 }
