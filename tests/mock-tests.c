@@ -20426,13 +20426,17 @@ static int test_cmd_memdev_gfd_dc_list_tags_remainder(void)
 }
 
 /*
- * More tags than asked for: the strict mock refuses the reply, the other
- * cuts it to the room asked for, whose tags are returned
+ * More tags than asked for: the strict mock refuses the reply, as MCTP
+ * cuts the datagram off; the other cuts it to the room asked for, as the
+ * ioctl does, and the byte past count tags shows it longer: -EOVERFLOW,
+ * as for any list of more entries than were asked for, by one tag or by
+ * a byte of one
  */
 static int test_cmd_memdev_gfd_dc_list_tags_long(void)
 {
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
 	uint8_t rsp[GFD_TAGS_SZ(3)], ret_buf[GFD_TAGS_SZ(2)];
+	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret = (void *)ret_buf;
 	size_t len;
 	int rc;
 
@@ -20449,11 +20453,16 @@ static int test_cmd_memdev_gfd_dc_list_tags_long(void)
 	cxlmi_mock_set_strict(test_ep, false);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
 				len);
-	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
-					       (void *)ret_buf);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req, ret);
+	ASSERT_EQ(rc, -EOVERFLOW, "a third tag, cut to the room");
+	ASSERT_EQ(ret->num_tags_returned, 0, "tags reported");
+
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
+				GFD_TAGS_SZ(2) + 1);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req, ret);
 	teardown();
-	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
-	return gfd_tags_check((void *)ret_buf, 2);
+	ASSERT_EQ(rc, -EOVERFLOW, "a byte of a third tag");
+	return 0;
 }
 
 /* A Max Tags past what a response carries is sent brought down */

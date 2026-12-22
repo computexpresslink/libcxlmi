@@ -3463,9 +3463,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x0c);
 	CXLMI_BUILD_BUG_ON(sizeof(ret->tags_list[0]) != 0x14);
 
-	/* a count past what a response carries is sent brought down */
+	/*
+	 * A count past what a response carries is sent brought down. One
+	 * byte more than count tags: see below.
+	 */
 	count = in->max_tags;
-	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->tags_list[0]), &count);
+	rsp_sz = cci_rsp_size(sizeof(*ret), sizeof(ret->tags_list[0]), &count) + 1;
 	rsp_sz_min = sizeof(*rsp) + sizeof(*ret);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
@@ -3489,12 +3492,23 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 
 	/*
 	 * The response does not count its tags (8h is Reserved): its length
-	 * does. No receive path returns more than the buffer, sized for
-	 * count, so the length is the check of the count; the ioctl does
-	 * return less than the header.
+	 * does, so that a field appended after the Tags List could not be
+	 * told from tags, and there is none to accept (CXL r4.0 Section
+	 * 8.2.10). The buffer has room for one byte more than count tags:
+	 * a receive path cuts a longer reply to the buffer, and the ioctl
+	 * returns no more than it is asked for, so a reply of more tags than
+	 * Max Tags is still seen as one. The ioctl does return less than the
+	 * header.
 	 */
 	rsp_pl = (struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *)rsp->payload;
 	pl_len = cci_msg_pl_length(rsp);
+	if (pl_len > sizeof(*rsp_pl) + (size_t)count * sizeof(*src)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "a %zu byte GFD tag list, more than %u tags\n",
+			  pl_len, count);
+		ret->num_tags_returned = 0;
+		return -EOVERFLOW;
+	}
 	if (pl_len < sizeof(*rsp_pl) ||
 	    (pl_len - sizeof(*rsp_pl)) % sizeof(*src)) {
 		cxlmi_msg(ep->ctx, LOG_ERR,

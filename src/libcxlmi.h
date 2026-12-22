@@ -1901,7 +1901,8 @@ int cxlmi_cmd_memdev_gfd_dc_remove_reference(struct cxlmi_endpoint *ep,
  * A Max Tags past what a response can carry is sent brought down to that.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the response is not as long as some number of whole tags.
+ * the response is not as long as some number of whole tags, -EOVERFLOW if
+ * it is longer than Max Tags tags.
  */
 int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

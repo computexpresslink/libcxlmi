@@ -410,7 +410,7 @@ static void test_gfam_list_tags_length(struct env *e)
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req = {0};
 	uint8_t buf[0x0c + 4 * 0x14];
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret = (void *)buf;
-	uint8_t pl[0x0c + 4 * 0x14];
+	uint8_t pl[0x0c + 5 * 0x14];
 	int t, rc;
 
 	memset(pl, 0, sizeof(pl));
@@ -445,6 +445,48 @@ static void test_gfam_list_tags_length(struct env *e)
 		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[t], NULL, &req, ret);
 		check(rc == -EPROTO, "%s 490Bh, a reply cut in its header: rc=%d",
 		      tname[t], rc);
+	}
+
+	/*
+	 * More tags than Max Tags: the ioctl copies no more than it is
+	 * asked for, one byte past 4 tags, and that byte shows it
+	 */
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[T_IOCTL], NULL, &req, ret);
+	check(rc == -EOVERFLOW && ret->num_tags_returned == 0 &&
+	      fake.send_out_size == 0x0c + 4 * 0x14 + 1,
+	      "ioctl 490Bh, 5 tags for a Max Tags of 4: rc=%d, out.size %u",
+	      rc, fake.send_out_size);
+
+	/*
+	 * Max Tags tags that fill the mailbox, of 512 bytes: the byte past
+	 * them is not asked for, as the kernel refuses a raw out.size past
+	 * the payload size and copies no more of any command
+	 */
+	{
+		static uint8_t full[512], big[512];
+		struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *r = (void *)big;
+		struct cxlmi_cmd_memdev_gfd_dc_list_tags_req req25 = {
+			.max_tags = 25,
+		};
+		/* its own endpoint: payload_max is read once for each */
+		struct cxlmi_endpoint *ep = cxlmi_open(e->ctx, "fake9");
+
+		check(ep != NULL, "490Bh: cannot open fake9");
+		if (!ep)
+			return;
+		fake_reset();
+		fake.payload_max = "512\n";
+		fake.inner_pl = full;
+		fake.inner_pl_len = sizeof(full);
+		rc = cxlmi_cmd_memdev_gfd_dc_list_tags(ep, NULL, &req25, r);
+		check(rc == 0 && r->num_tags_returned == 25 &&
+		      fake.send_out_size == 512,
+		      "ioctl 490Bh, 25 tags in a 512 byte mailbox: rc=%d, %u tags, out.size %u",
+		      rc, r->num_tags_returned, fake.send_out_size);
+		cxlmi_close(ep);
 	}
 }
 
