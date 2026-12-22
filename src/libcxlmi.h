@@ -913,7 +913,7 @@ struct cxlmi_tunnel_info {
 #endif
 
 /*
- * Definitions for Generic Component Commands, per CXL r3.1 Table 8-37.
+ * Definitions for Generic Component Commands, per CXL r4.0 Table 8-215.
  */
 
 /**
@@ -1629,7 +1629,7 @@ int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_read_cdat_rsp *ret);
 
 /*
- * Definitions for Memory Device Commands, per CXL r3.1 Table 8-126.
+ * Definitions for Memory Device Commands, per CXL r4.0 Table 8-308.
  */
 int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
@@ -2417,7 +2417,7 @@ int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_set_gdt_config_req *in);
 
 /*
- * Definitions for FMAPI Commands. per CXL r3.1 Table 8-215.
+ * Definitions for FM API Commands, per CXL r4.0 Table 8-397.
  */
 int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,

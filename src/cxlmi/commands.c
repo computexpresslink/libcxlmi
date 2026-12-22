@@ -1260,8 +1260,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	req_pl->starting_feature_index = cpu_to_le16(in->starting_feature_index);
 
 	/*
-	 * Per CXL r3.2: in->count = # bytes of the supported Feature data to return
-	 * in the output payload, NOT # of supported_feature_entries to return.
+	 * Per CXL r4.0 Table 8-274: in->count = # bytes of the supported
+	 * Feature data to return in the output payload, NOT # of
+	 * supported_feature_entries to return.
 	 */
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + in->count;
 	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
@@ -3014,7 +3015,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
 		le16_to_cpu(rsp_pl->release_capacity_policies) &
 		CXLMI_GFD_RELEASE_POLICY_MASK;
 	ret->sanitize_on_release_mask = rsp_pl->sanitize_on_release_mask;
-	/* in multiples of 256 MB, as Table 8-347 */
+	/* in multiples of 256 MB, Table 8-353 0Ch */
 	ret->total_dynamic_capacity =
 		le64_to_cpu(rsp_pl->total_dynamic_capacity) *
 		CXL_CAPACITY_MULTIPLIER;
