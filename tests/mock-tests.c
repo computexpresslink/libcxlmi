@@ -12481,6 +12481,60 @@ static int test_payload_fmapi_requests_reserved(void)
 	return 0;
 }
 
+/*
+ * Initiate Dynamic Capacity Add (5604h) sends Selection Policy byte bits
+ * 7:4 (CXL r4.0 Table 7-72), and Initiate Dynamic Capacity Release
+ * (5605h) Flags bits 7:6 (Table 7-73), reserved, as 0; and both bits 5:0
+ * of each extent's Starting DPA (Table 8-230). The policy, Forced Removal
+ * and Sanitize on Release bits, and the other fields, go as given.
+ */
+static int test_payload_initiate_dc_reserved(void)
+{
+	uint8_t add_buf[0x20 + 0x28], rel_buf[0x20 + 0x28];
+	struct cxlmi_cmd_fmapi_initiate_dc_add_req *add = (void *)add_buf;
+	struct cxlmi_cmd_fmapi_initiate_dc_release_req *rel = (void *)rel_buf;
+	uint8_t pl[2][128];
+	size_t sz[2] = { sizeof(pl[0]), sizeof(pl[1]) };
+	int rc[2], i, k;
+
+	memset(add_buf, 0xff, sizeof(add_buf));
+	add->extent_count = 1;
+	memset(rel_buf, 0xff, sizeof(rel_buf));
+	rel->extent_count = 1;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[0] = cxlmi_cmd_fmapi_initiate_dc_add(test_ep, NULL, add);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[0], &sz[0]);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[1] = cxlmi_cmd_fmapi_initiate_dc_release(test_ep, NULL, rel);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[1], &sz[1]);
+	teardown();
+
+	ASSERT_EQ(pl[0][2], 0x0f, "Selection Policy byte bits 7:4 sent");
+	ASSERT_EQ(pl[0][3], 0xff, "Region Number");
+	ASSERT_EQ(pl[1][2], 0x3f, "Flags bits 7:6 sent");
+	ASSERT_EQ(pl[1][3], 0x00, "byte 3h");
+	for (i = 0; i < 2; i++) {
+		ASSERT_EQ(rc[i], CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(sz[i], 0x48, "20h bytes and a 28h-byte extent");
+		ASSERT_EQ(read_le16(&pl[i][0]), 0xffff, "Host ID");
+		ASSERT_TRUE(read_le64(&pl[i][4]) == ~0ULL, "Length");
+		for (k = 0x0c; k < 0x1c; k++)
+			ASSERT_EQ(pl[i][k], 0xff, "Tag");
+		ASSERT_EQ(read_le32(&pl[i][0x1c]), 1, "Extent Count");
+		ASSERT_TRUE(read_le64(&pl[i][0x20]) == ~0x3fULL,
+			    "Starting DPA bits 5:0 sent");
+		ASSERT_TRUE(read_le64(&pl[i][0x28]) == ~0ULL, "extent Length");
+		ASSERT_EQ(pl[i][0x30], 0xff, "extent Tag");
+		ASSERT_EQ(read_le16(&pl[i][0x40]), 0xffff,
+			  "Shared Extent Sequence");
+		for (k = 0x42; k < 0x48; k++)
+			ASSERT_EQ(pl[i][k], 0, "extent bytes 22h-27h");
+	}
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26559,6 +26613,7 @@ int main(void)
 	RUN_TEST(test_payload_media_dpa_reserved);
 	RUN_TEST(test_payload_dc_response_reserved);
 	RUN_TEST(test_payload_fmapi_requests_reserved);
+	RUN_TEST(test_payload_initiate_dc_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
