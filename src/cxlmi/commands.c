@@ -5508,6 +5508,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint
 		ret->regions_returned = 0;
 		return -EOVERFLOW;
 	}
+	/* 4, the configurations of 28h, then the four counts (Table 7-67) */
+	if (!cci_list_held(ep, "DC regions", rsp,
+			   offsetof(struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp,
+				    region_configs),
+			   sizeof(rsp_pl->region_configs[0]),
+			   ret->regions_returned, 4 * sizeof(uint32_t))) {
+		ret->regions_returned = 0;
+		return -EPROTO;
+	}
 	for (i = 0; i < ret->regions_returned; i++) {
 		ret->region_configs[i].base = le64_to_cpu(rsp_pl->region_configs[i].base);
 		ret->region_configs[i].decode_len =
@@ -5620,6 +5629,13 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *e
 			  ret->extents_returned, count);
 		ret->extents_returned = 0;
 		return -EOVERFLOW;
+	}
+	/* 18h, then extents of 28h (Tables 7-71, 8-230) */
+	if (!cci_list_held(ep, "extents", rsp, sizeof(*rsp_pl),
+			   sizeof(rsp_pl->extents[0]), ret->extents_returned,
+			   0)) {
+		ret->extents_returned = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->extents_returned; i++) {
@@ -5833,6 +5849,13 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			  ret->num_tags_returned, count);
 		ret->num_tags_returned = 0;
 		return -EOVERFLOW;
+	}
+	/* 10h, then tags of 54h (Tables 7-77, 7-78) */
+	if (!cci_list_held(ep, "tags", rsp, sizeof(*rsp_pl),
+			   sizeof(rsp_pl->tags_list[0]), ret->num_tags_returned,
+			   0)) {
+		ret->num_tags_returned = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->num_tags_returned; i++) {

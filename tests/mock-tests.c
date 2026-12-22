@@ -24776,6 +24776,70 @@ static int test_counts_mhd(void)
 	return check_count_cases(cases, ARRAY_SIZE(cases));
 }
 
+static int count_call_host_dc_region_config(struct cxlmi_endpoint *ep,
+					    uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {
+		.region_cnt = n,
+	};
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(ep, NULL, &req, ret);
+	*got = ret->regions_returned;
+	return rc;
+}
+
+static int count_call_dc_region_ext_list(struct cxlmi_endpoint *ep,
+					 uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {
+		.extent_count = n,
+	};
+	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, NULL, &req, ret);
+	*got = ret->extents_returned;
+	return rc;
+}
+
+static int count_call_dc_list_tags(struct cxlmi_endpoint *ep, uint32_t n,
+				   uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_dc_list_tags_req req = { .tags_count = n };
+	struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret = (void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_dc_list_tags(ep, NULL, &req, ret);
+	*got = ret->num_tags_returned;
+	return rc;
+}
+
+/*
+ * The DCD management command set's lists: Get Host DC Region
+ * Configuration's Number of Regions Returned, "The number of entries in
+ * the Region Configuration List", of 28h, then the four 4-byte counts
+ * (CXL r4.0 Tables 7-67, 7-68); Get DC Region Extent Lists' Returned
+ * Extent Count extents of 28h (Tables 7-71, 8-230); Dynamic Capacity List
+ * Tags' Number of Tags Returned tags of 54h (Tables 7-77, 7-78).
+ */
+static int test_counts_dcd(void)
+{
+	static const struct count_case cases[] = {
+		{ "5601h", 0x56, 0x01, 0x04, 0x28, 0x10, 0x03, 1, 2,
+		  count_call_host_dc_region_config },
+		{ "5603h", 0x56, 0x03, 0x18, 0x28, 0, 0x08, 4, 2,
+		  count_call_dc_region_ext_list },
+		{ "5608h", 0x56, 0x08, 0x10, 0x54, 0, 0x08, 4, 2,
+		  count_call_dc_list_tags },
+	};
+
+	return check_count_cases(cases, ARRAY_SIZE(cases));
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -25550,6 +25614,7 @@ int main(void)
 	RUN_TEST(test_counts_memdev);
 	RUN_TEST(test_counts_fmapi_switch_mld);
 	RUN_TEST(test_counts_mhd);
+	RUN_TEST(test_counts_dcd);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",
