@@ -492,7 +492,8 @@ CXLMI_EXPORT int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, sizeof(*in), EVENTS, NOTIFICATION);
 
 	req_pl = (struct cxlmi_cmd_event_notification_req *)req->payload;
-	req_pl->event = cpu_to_le16(in->event);
+	/* Reserved message bits should be cleared by the sender */
+	req_pl->event = cpu_to_le16(in->event & CXLMI_EVENT_NOTIFY_DEFINED);
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 	return rc;

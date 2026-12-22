@@ -11207,6 +11207,36 @@ static int test_payload_event_notification(void)
 	return 0;
 }
 
+/*
+ * CXL r4.0 Table 8-237: Event bits 14:5 are reserved, and reserved
+ * message bits should be cleared to 0 by the sender (Terms and
+ * Acronyms, "Reserved").
+ */
+static int test_payload_event_notification_reserved(void)
+{
+	struct cxlmi_cmd_event_notification_req req = {0};
+	uint8_t payload[16];
+	size_t payload_size = sizeof(payload);
+	uint16_t event;
+	int rc;
+
+	req.event = 0xffff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x06, CXLMI_RET_SUCCESS, NULL, 0);
+	rc = cxlmi_cmd_event_notification(test_ep, NULL, &req);
+
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, 2, "payload size mismatch");
+	event = le16_to_cpu(*(leint16_t *)&payload[0]);
+	ASSERT_EQ(event, 0x801f, "reserved event bits sent");
+
+	return 0;
+}
+
 static int test_payload_set_mctp_event_interrupt_policy(void)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {0};
@@ -18441,6 +18471,7 @@ int main(void)
 	RUN_TEST(test_payload_fmapi_initiate_dc_release);
 	RUN_TEST(test_payload_fmapi_send_ld_cxlio_mem_request);
 	RUN_TEST(test_payload_event_notification);
+	RUN_TEST(test_payload_event_notification_reserved);
 	RUN_TEST(test_payload_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
