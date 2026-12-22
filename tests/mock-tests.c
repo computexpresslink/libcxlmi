@@ -7722,6 +7722,39 @@ static int test_cmd_vendor_specific_variable(void)
 	return 0;
 }
 
+/*
+ * The strict mock encodes its reply's header as a component does (CXL r4.0
+ * Table 7-16): a payload of more than 1 MiB sets bit 20 of the 21-bit
+ * Message Payload Length, which a reply checked whole must carry for its
+ * length to add up, and the Return Code is little-endian.
+ */
+static int test_mock_strict_reply_header(void)
+{
+	static uint8_t reply[0x100000 + 0x10], out_data[sizeof(reply)];
+	size_t out_size = sizeof(out_data);
+	int rc, rc_err;
+
+	memset(reply, 0xA5, sizeof(reply));
+	reply[sizeof(reply) - 1] = 0x5A;
+	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x05, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC105, NULL, 0,
+				       out_data, 0, &out_size);
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x05, CXLMI_RET_FWINPROGRESS,
+				NULL, 0);
+	out_size = sizeof(out_data);
+	rc_err = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC105, NULL, 0,
+					   out_data, 0, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a reply of more than 1 MiB refused");
+	ASSERT_EQ(out_data[sizeof(out_data) - 1], 0x5A, "last byte");
+	ASSERT_EQ(rc_err, CXLMI_RET_FWINPROGRESS, "return code mismatch");
+	return 0;
+}
+
 /* A reply with no payload at all, where none is the minimum. */
 static int test_cmd_vendor_specific_empty_reply(void)
 {
@@ -25255,6 +25288,7 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_security_receive_max);
 	RUN_TEST(test_cmd_vendor_specific);
 	RUN_TEST(test_cmd_vendor_specific_variable);
+	RUN_TEST(test_mock_strict_reply_header);
 	RUN_TEST(test_cmd_vendor_specific_empty_reply);
 	RUN_TEST(test_cmd_vendor_specific_too_short);
 	RUN_TEST(test_cmd_vendor_specific_too_long);
