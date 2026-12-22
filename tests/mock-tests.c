@@ -11600,8 +11600,8 @@ static int test_payload_media_operations_sanitize(void)
 	int rc;
 
 	memset(req_buf, 0, sizeof(req_buf));
-	req->media_operation_class = 0x00;
-	req->media_operation_subclass = 0x00;
+	req->media_operation_class = CXLMI_MEDIA_OP_CLASS_SANITIZE;
+	req->media_operation_subclass = CXLMI_MEDIA_OP_SUBCLASS_ZERO;
 	req->dpa_range_count = 2;
 	req->dpa_range_list[0].starting_dpa = 0x0000400000000000ULL;
 	req->dpa_range_list[0].length = 0x0000000010000000ULL;
@@ -11619,8 +11619,8 @@ static int test_payload_media_operations_sanitize(void)
 	/* Header (8 bytes) + 2 ranges (16 bytes each) */
 	ASSERT_EQ(payload_size, 8 + 2 * 16, "payload size mismatch");
 
-	ASSERT_EQ(payload[0], 0x00, "media_operation_class mismatch");
-	ASSERT_EQ(payload[1], 0x00, "media_operation_subclass mismatch");
+	ASSERT_EQ(payload[0], 0x01, "media_operation_class mismatch");
+	ASSERT_EQ(payload[1], 0x01, "media_operation_subclass mismatch");
 	count = read_le32(&payload[4]);
 	ASSERT_EQ(count, 2, "dpa_range_count mismatch");
 

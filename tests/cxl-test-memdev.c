@@ -849,8 +849,8 @@ static void test_media_operations_discovery(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	req.media_operation_class = 0;
-	req.media_operation_subclass = 0;
+	req.media_operation_class = CXLMI_MEDIA_OP_CLASS_GENERAL;
+	req.media_operation_subclass = CXLMI_MEDIA_OP_SUBCLASS_DISCOVERY;
 	req.dpa_range_count = 0;
 	req.discovery_osa.start_index = 0;
 	req.discovery_osa.num_ops = 16;
@@ -891,8 +891,8 @@ static void test_media_operations_sanitize(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	req->media_operation_class = 0; /* Sanitize class */
-	req->media_operation_subclass = 0;
+	req->media_operation_class = CXLMI_MEDIA_OP_CLASS_SANITIZE;
+	req->media_operation_subclass = CXLMI_MEDIA_OP_SUBCLASS_SANITIZE;
 	req->dpa_range_count = 1;
 	req->dpa_range_list[0].starting_dpa = 0;
 	req->dpa_range_list[0].length = 0x10000;
