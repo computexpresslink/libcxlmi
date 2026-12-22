@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <time.h>
 
+#include <ccan/endian/endian.h>
 #include <ccan/list/list.h>
 
 #include <libcxlmi.h>
@@ -317,7 +318,7 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 	whole->tag = req_msg->tag;
 	whole->command = req_msg->command;
 	whole->command_set = req_msg->command_set;
-	whole->return_code = return_code;
+	whole->return_code = cpu_to_le16(return_code);
 	if (payload && payload_size)
 		memcpy(whole->payload, payload, payload_size);
 
@@ -342,9 +343,7 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 		break;
 	}
 
-	whole->pl_length[0] = pl_length & 0xff;
-	whole->pl_length[1] = (pl_length >> 8) & 0xff;
-	whole->pl_length[2] = (pl_length >> 16) & 0x1f;
+	cci_msg_set_pl_length(whole, pl_length);
 
 	rc = sanity_check_mctp_rsp(ep, req_msg, whole, len, rsp_msg_sz_min);
 	cci_rsp_deliver(rsp_msg, rsp_msg_sz, whole, len);
@@ -544,7 +543,8 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 			memset(rsp_msg, 0, rsp_msg_sz);
 			rsp_msg->command_set = req_msg->command_set;
 			rsp_msg->command = req_msg->command;
-			rsp_msg->return_code = CXLMI_RET_UNSUPPORTED;
+			rsp_msg->return_code =
+				cpu_to_le16(CXLMI_RET_UNSUPPORTED);
 		}
 		return CXLMI_RET_UNSUPPORTED;
 	}
@@ -589,7 +589,7 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		rsp_msg->tag = req_msg->tag;
 		rsp_msg->command = req_msg->command;
 		rsp_msg->command_set = req_msg->command_set;
-		rsp_msg->return_code = resp->return_code;
+		rsp_msg->return_code = cpu_to_le16(resp->return_code);
 
 		if (resp->payload && resp->payload_size > 0) {
 			size_t copy_size = resp->payload_size;
