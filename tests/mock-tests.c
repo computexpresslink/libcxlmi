@@ -9501,6 +9501,10 @@ static int test_edge_memdev_identify_max_capacity(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_TRUE(ret.total_capacity == 0xFFFFFFFFFFFFFFFFULL,
 		    "total_capacity mismatch");
+	ASSERT_EQ(ret.poison_list_max_mer, 0xFFFFFF,
+		  "poison_list_max_mer mismatch");
+	ASSERT_EQ(ret.inject_poison_limit, 0xFFFF,
+		  "inject_poison_limit mismatch");
 	return 0;
 }
 
@@ -12636,6 +12640,10 @@ static int test_response_memdev_identify(void)
 	rsp.failure_event_log_size = cpu_to_le16(256);
 	rsp.fatal_event_log_size = cpu_to_le16(128);
 	rsp.lsa_size = cpu_to_le32(65536);
+	/* 3 bytes, little-endian (Table 8-309 3Ch) */
+	rsp.poison_list_max_mer[0] = 0x56;
+	rsp.poison_list_max_mer[1] = 0x34;
+	rsp.poison_list_max_mer[2] = 0x12;
 	rsp.inject_poison_limit = cpu_to_le16(256);
 	rsp.poison_caps = 0x07;
 	rsp.qos_telemetry_caps = 0x03;
@@ -12654,7 +12662,11 @@ static int test_response_memdev_identify(void)
 	ASSERT_EQ(ret.info_event_log_size, 1024, "info_event_log_size mismatch");
 	ASSERT_EQ(ret.warning_event_log_size, 512, "warning_event_log_size mismatch");
 	ASSERT_EQ(ret.lsa_size, 65536, "lsa_size mismatch");
+	ASSERT_EQ(ret.poison_list_max_mer, 0x123456,
+		  "poison_list_max_mer mismatch");
 	ASSERT_EQ(ret.inject_poison_limit, 256, "inject_poison_limit mismatch");
+	ASSERT_EQ(ret.poison_caps, 0x07, "poison_caps mismatch");
+	ASSERT_EQ(ret.qos_telemetry_caps, 0x03, "qos_telemetry_caps mismatch");
 
 	return 0;
 }

@@ -342,6 +342,10 @@ class TestMemdevCommands(unittest.TestCase):
         self.assertEqual(memdev.volatile_capacity, 0x800000000)
         self.assertEqual(memdev.persistent_capacity, 0x800000000)
 
+        # the 3-byte Poison List Maximum Media Error Records, as an integer
+        memdev.poison_list_max_mer = 0xFFFFFF
+        self.assertEqual(memdev.poison_list_max_mer, 0xFFFFFF)
+
     def test_health_info_structure(self):
         """Test health info structure"""
         health = cxlmi.struct_cxlmi_cmd_memdev_get_health_info_rsp()
