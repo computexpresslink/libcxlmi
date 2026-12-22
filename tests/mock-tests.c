@@ -16976,6 +16976,123 @@ static int test_cmd_list_too_many_more(void)
 	return bad ? -1 : 0;
 }
 
+static int room_0100(void *ret, size_t room)
+{
+	struct cxlmi_cmd_get_event_records_req req = { 0 };
+
+	return cxlmi_cmd_get_event_records(test_ep, NULL, &req, ret, room);
+}
+
+/*
+ * Lists the request cannot limit: the device returns what fits in its
+ * output payload, and the caller says how many entries @ret has room for.
+ * A list that fits is returned whole, past the library's suggested
+ * number; one longer than the room fails with -EOVERFLOW, and nothing is
+ * written past the room; room for more than a message carries is taken
+ * as what it carries.
+ */
+static int test_cmd_list_capacity(void)
+{
+	enum { CANARY = 64 };
+	static const struct {
+		const char *name;
+		uint8_t set, cmd;
+		size_t header, entry;	/* of the response */
+		size_t count_at;	/* offset of the 2-byte count */
+		size_t dflt;		/* the library's suggested room */
+		int (*call)(void *ret, size_t room);
+	} cases[] = {
+		{ "0100h", 0x01, 0x00, 0x20, 0x80, 0x14,
+		  CXLMI_MAX_SUPPORTED_EVENT_RECORDS, room_0100 },
+	};
+	size_t i, j, t;
+	int bad = 0;
+
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		const size_t d = cases[i].dflt;
+		const struct {
+			size_t held, room;
+			int rc;
+		} tries[] = {
+			{ d + 1, d + 1, 0 },
+			{ d + 1, SIZE_MAX, 0 },
+			{ 3, 2, -EOVERFLOW },
+			{ 1, 0, -EOVERFLOW },
+			{ 0, 0, 0 },
+		};
+
+		for (t = 0; t < ARRAY_SIZE(tries); t++) {
+			size_t held = tries[t].held;
+			size_t len = cases[i].header + held * cases[i].entry;
+			size_t room = tries[t].room < held ? tries[t].room : held;
+			size_t size = cases[i].header + room * cases[i].entry;
+			uint8_t *pl = calloc(1, len), *ret = malloc(size + CANARY);
+			uint16_t count;
+			int rc;
+
+			if (!pl || !ret) {
+				free(pl);
+				free(ret);
+				fprintf(stderr, "\n    no memory\n");
+				return -1;
+			}
+			pl[cases[i].count_at] = (uint8_t)held;
+			pl[cases[i].count_at + 1] = (uint8_t)(held >> 8);
+			for (j = 0; j < held; j++)
+				pl[cases[i].header + j * cases[i].entry] =
+					(uint8_t)(0x40 + j);
+			memset(ret, 0, size);
+			memset(ret + size, 0x5a, CANARY);
+
+			if (setup()) {
+				free(pl);
+				free(ret);
+				return -1;
+			}
+			cxlmi_mock_set_response(test_ep, cases[i].set,
+						cases[i].cmd, CXLMI_RET_SUCCESS,
+						pl, len);
+			rc = cases[i].call(ret, tries[t].room);
+			teardown();
+			free(pl);
+
+			if (rc != tries[t].rc) {
+				fprintf(stderr, "\n    %s: rc %d for %zu entries, room for %zu, expected %d\n",
+					cases[i].name, rc, held,
+					tries[t].room, tries[t].rc);
+				bad = 1;
+			}
+			for (j = 0; j < CANARY; j++) {
+				if (ret[size + j] != 0x5a) {
+					fprintf(stderr, "\n    %s: wrote past room for %zu entries\n",
+						cases[i].name, tries[t].room);
+					free(ret);
+					return -1;
+				}
+			}
+			/* in host order, at the offset it has on the wire */
+			memcpy(&count, ret + cases[i].count_at, sizeof(count));
+			if (rc == 0 && count != held) {
+				fprintf(stderr, "\n    %s: %u entries returned of %zu\n",
+					cases[i].name, count, held);
+				bad = 1;
+			}
+			for (j = 0; rc == 0 && j < held; j++) {
+				if (ret[cases[i].header + j * cases[i].entry] !=
+				    (uint8_t)(0x40 + j)) {
+					fprintf(stderr, "\n    %s: entry %zu is not the device's\n",
+						cases[i].name, j);
+					bad = 1;
+					break;
+				}
+			}
+			free(ret);
+		}
+	}
+
+	return bad ? -1 : 0;
+}
+
 /* ============================================================
  * Mock Wire Format Tests
  * ============================================================ */
@@ -25296,6 +25413,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_dc_list_tags_error);
 	RUN_TEST(test_cmd_list_too_many);
 	RUN_TEST(test_cmd_list_too_many_more);
+	RUN_TEST(test_cmd_list_capacity);
 	RUN_TEST(test_cmd_memdev_security_receive);
 	RUN_TEST(test_cmd_memdev_security_receive_exact);
 	RUN_TEST(test_cmd_memdev_security_receive_too_long);
