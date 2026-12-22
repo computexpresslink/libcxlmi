@@ -1367,6 +1367,18 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_get_fw_info_rsp *ret);
+/**
+ * cxlmi_cmd_transfer_fw() - Transfer FW (0201h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Action, Slot and Offset, followed by @data_sz bytes of the FW
+ *	package, sent as given.
+ * @data_sz: size of @in->data.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
+ * if the request is longer than Message Payload Length can give, 1FFFFFh
+ * bytes (CXL r4.0 Table 7-16).
+ */
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_transfer_fw_req *in, size_t data_sz);
@@ -1461,6 +1473,18 @@ int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_get_feature_req *in,
 	struct cxlmi_cmd_get_feature_rsp *ret);
+/**
+ * cxlmi_cmd_set_feature() - Set Feature (0502h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the Feature, its flags, Offset and Version, followed by
+ *	@feature_data_sz bytes of Feature Data, sent as given.
+ * @feature_data_sz: size of @in->feature_data.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
+ * if the request is longer than Message Payload Length can give, 1FFFFFh
+ * bytes (CXL r4.0 Table 7-16).
+ */
 int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_set_feature_req *in,
@@ -1562,6 +1586,17 @@ int cxlmi_cmd_memdev_get_lsa(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_memdev_get_lsa_req *in,
 			     void *ret);
+/**
+ * cxlmi_cmd_memdev_set_lsa() - Set LSA (4103h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Offset, followed by @data_sz bytes of data, sent as given.
+ * @data_sz: size of @in->data.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
+ * if the request is longer than Message Payload Length can give, 1FFFFFh
+ * bytes (CXL r4.0 Table 7-16).
+ */
 int cxlmi_cmd_memdev_set_lsa(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_memdev_set_lsa_req *in,
@@ -1678,6 +1713,18 @@ int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti,
 			       struct cxlmi_cmd_memdev_media_operations_sanitize_req *in);
 
+/**
+ * cxlmi_cmd_memdev_security_send() - Security Send (4600h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Security Protocol and SP Specific, followed by @data_sz bytes of
+ *	data, sent as given.
+ * @data_sz: size of @in->data.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
+ * if the request is longer than Message Payload Length can give, 1FFFFFh
+ * bytes (CXL r4.0 Table 7-16).
+ */
 int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_security_send_req *in,
@@ -3327,7 +3374,8 @@ int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
  * @ti: Tunnel to send the command through, or NULL to send it directly.
  * @opcode: Command opcode, C000h to FFFFh.
  * @in: Input payload, or NULL if there is none.
- * @in_size: Size of @in in bytes; 0 if and only if @in is NULL.
+ * @in_size: Size of @in in bytes; 0 if and only if @in is NULL, and at
+ *	     most 1FFFFFh, as for @ret_size.
  * @ret: Buffer for the output payload, or NULL if none is expected.
  * @ret_min: The shortest output payload, in bytes, that is not an error;
  *	     0 if @ret is NULL.

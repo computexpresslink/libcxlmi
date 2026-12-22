@@ -42,8 +42,9 @@ the longest:
 A command with no output payload passes `ret` and `ret_size` as NULL and
 `ret_min` as 0. An input buffer and its size must be given together, as must
 an output buffer and its size, `ret_min` may not exceed `*ret_size`, nor be
-nonzero without an output buffer, and `*ret_size` may not exceed 1FFFFFh, the
-longest payload a CCI message can carry (CXL r4.0 Table 7-16); otherwise, and
+nonzero without an output buffer, and neither `in_size` nor `*ret_size` may
+exceed 1FFFFFh, the longest payload a CCI message can carry (CXL r4.0 Table
+7-16); otherwise, and
 for an opcode below C000h, the command is not sent and returns `-EINVAL`.
 
 The library does not know the layout of a vendor command's output payload,

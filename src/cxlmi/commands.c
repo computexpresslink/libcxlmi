@@ -25,6 +25,25 @@
 #define CCI_MAX_PAYLOAD 0xfffff
 
 /*
+ * Whether a request of @hdr bytes followed by @data_sz bytes of caller data
+ * fits in Message Payload Length[20:0] (CXL r4.0 Table 7-16). A longer one
+ * cannot be encoded, as the field would carry its length cut to 21 bits;
+ * nor can one whose size wraps a size_t. Whether the component takes that
+ * much is its own to say (Section 8.2.10, Invalid Payload Length).
+ */
+static bool cci_req_data_fits(struct cxlmi_endpoint *ep, const char *what,
+			      size_t hdr, size_t data_sz)
+{
+	if (data_sz <= CXLMI_CCI_PL_LENGTH_MAX - hdr)
+		return true;
+
+	cxlmi_msg(ep->ctx, LOG_ERR,
+		  "%s: %zu bytes of data do not fit in a request\n",
+		  what, data_sz);
+	return false;
+}
+
+/*
  * A 2's complement 16-bit field (the temperatures of CXL r4.0 Tables 8-315
  * to 8-317), byte-swapped as the unsigned value of its bits: converting a
  * uint16_t above 7FFFh to int16_t is implementation-defined, copying the
@@ -776,6 +795,9 @@ CXLMI_EXPORT int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x80);
 
+	if (!cci_req_data_fits(ep, "Transfer FW", sizeof(*req_pl), data_sz))
+		return -EINVAL;
+
 	req_sz = sizeof(*req_pl) + data_sz + sizeof(*req);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -1336,6 +1358,10 @@ CXLMI_EXPORT int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
 
+	if (!cci_req_data_fits(ep, "Set Feature", sizeof(*req_pl),
+			       feature_data_sz))
+		return -EINVAL;
+
 	req_sz = sizeof(*req) + sizeof(*req_pl) + feature_data_sz;
 	req = calloc(1, req_sz);
 	if (!req)
@@ -1715,6 +1741,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_lsa(struct cxlmi_endpoint *ep,
 	size_t req_sz, req_pl_sz;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
+	if (!cci_req_data_fits(ep, "Set LSA", sizeof(*req_pl), data_sz))
+		return -EINVAL;
 
 	req_pl_sz = sizeof(*req_pl) + data_sz;
 	req_sz = sizeof(*req) + req_pl_sz;
@@ -2481,6 +2510,9 @@ cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 	size_t req_sz, req_pl_sz;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
+	if (!cci_req_data_fits(ep, "Security Send", sizeof(*req_pl), data_sz))
+		return -EINVAL;
 
 	req_pl_sz = sizeof(*req_pl) + data_sz;
 	req_sz = sizeof(*req) + req_pl_sz;
@@ -8206,6 +8238,8 @@ CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 		goto einval;
 
 	if (!in != !in_size)
+		goto einval;
+	if (!cci_req_data_fits(ep, "vendor command", 0, in_size))
 		goto einval;
 	/*
 	 * No output payload is longer than Message Payload Length can give,
