@@ -1276,7 +1276,9 @@ the message inside it, checks the Command Size and reserved fields of each
 hop, and records the command, Target Type and target it was sent, and the
 MCTP message type of each request sent over MCTP. A test sets
 how it replies: the return code of the tunnelled command or of any hop, a
-wrong tag, Response Length or Message Payload Length at any depth, bytes
+wrong tag, Response Length or Message Payload Length at any depth, bits
+set in the Message Category byte, the BO bit and Vendor Specific Extended
+Status of the reply at any depth, bytes
 after a hop's Response Message, a short
 reply, a reply longer than the command expects (CXL r4.0 Section 8.2.10), a reply held back until the next command, replies to
 other requests that keep coming, the payload of the reply, or a failing ioctl

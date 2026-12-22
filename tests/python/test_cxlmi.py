@@ -599,6 +599,30 @@ class TestVendorSpecific(unittest.TestCase):
         self.assertEqual(size.value, 3)
         self.assertEqual(list(out[:4]), [1, 2, 3, 0])
 
+    def test_last_status(self):
+        """The BO bit and Vendor Specific Extended Status of the last reply,
+        by reference: a strict mock checks its replies as MCTP does, and
+        has them; the default mock has none
+        """
+        bo = ctypes.c_bool(True)
+        vs = ctypes.c_uint16(0xffff)
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_last_status(
+            self.ep, ctypes.byref(bo), ctypes.byref(vs)), -errno.ENODATA)
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_last_status(
+            None, ctypes.byref(bo), ctypes.byref(vs)), -errno.EINVAL)
+
+        self.assertEqual(cxlmi.cxlmi_mock_set_strict(self.ep, True), 0)
+        self.reply(0xC012, [1, 2])
+        out = (ctypes.c_uint8 * 8)()
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC012, None, 0,
+                                             out, 0, ctypes.byref(size))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_last_status(
+            self.ep, ctypes.byref(bo), ctypes.byref(vs)), 0)
+        self.assertFalse(bo.value)
+        self.assertEqual(vs.value, 0)
+
     def test_reply_below_minimum(self):
         """A reply shorter than ret_min fails, leaving the size alone"""
         self.reply(0xC011, [1, 2])

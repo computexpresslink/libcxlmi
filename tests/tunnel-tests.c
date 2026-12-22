@@ -3483,6 +3483,207 @@ static void test_category_reserved(struct env *e)
 	cxlmi_endpoint_set_proxy_buffer(e->ep[T_MCTP], NULL, 0, 0);
 }
 
+/* the last status of @ep, or -1 if none; *bo and *vs set to it */
+static int last_status(struct cxlmi_endpoint *ep, bool *bo, uint16_t *vs)
+{
+	*bo = false;
+	*vs = 0;
+	return cxlmi_endpoint_get_last_status(ep, bo, vs);
+}
+
+/*
+ * The Background Operation bit and Vendor Specific Extended Status of a
+ * reply (CXL r4.0 Table 7-16) are those of the reply whose return code
+ * the command returned: of the command's own reply, success or not, at
+ * the end of any tunnel; of the hop that failed, through a tunnel; of the
+ * GFD's response through a GAE. A command sent directly over the ioctl,
+ * which returns no CCI header, a malformed reply, and an error before any
+ * reply came have none (-ENODATA). Each command replaces the last one's.
+ */
+static void test_reply_status(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_cmd_identify_rsp id;
+	uint16_t vs;
+	int t, rc, st, d, n;
+	bool bo;
+	size_t i;
+
+	rc = cxlmi_endpoint_get_last_status(NULL, &bo, &vs);
+	check(rc == -EINVAL, "last status of no endpoint: rc=%d", rc);
+
+	/* directly: over MCTP, the reply's; over the ioctl, none */
+	for (t = 0; t < T_NR; t++) {
+		uint16_t codes[] = { 0, CXLMI_RET_INPUT, CXLMI_RET_BACKGROUND };
+
+		for (i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+			fake_reset();
+			fake.inner_rc = codes[i];
+			fake.bo[0] = codes[i] == CXLMI_RET_BACKGROUND;
+			fake.vendor_status[0] = 0xbe00 + i;
+			rc = identify(e->ep[t], NULL, &id);
+			st = last_status(e->ep[t], &bo, &vs);
+			if (t == T_MCTP)
+				check(rc == codes[i] && st == 0 &&
+				      bo == fake.bo[0] && vs == 0xbe00 + i,
+				      "mctp direct, return code %u: rc=%d, status %d, BO %d, VSES %04x",
+				      codes[i], rc, st, bo, vs);
+			else
+				check(rc == codes[i] && st == -ENODATA,
+				      "ioctl direct, return code %u: rc=%d, status %d",
+				      codes[i], rc, st);
+		}
+	}
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			n = nhops(&ti);
+			/* every reply carries its own; the command's is given */
+			fake_reset();
+			for (d = 0; d <= n; d++) {
+				fake.vendor_status[d] = 0x1000 + d;
+				fake.bo[d] = d != n;
+			}
+			fake.inner_rc = CXLMI_RET_INPUT;
+			rc = identify(e->ep[t], &ti, &id);
+			st = last_status(e->ep[t], &bo, &vs);
+			check(rc == CXLMI_RET_INPUT && st == 0 && !bo &&
+			      vs == 0x1000 + n,
+			      "%s %s, the command's status: rc=%d, status %d, BO %d, VSES %04x",
+			      tname[t], tunnels[i].name, rc, st, bo, vs);
+
+			/* a hop that fails gives its own */
+			for (d = t == T_IOCTL; d < n; d++) {
+				int k;
+
+				fake_reset();
+				for (k = 0; k <= n; k++)
+					fake.vendor_status[k] = 0x2000 + k;
+				fake.bo[d] = 1;
+				fake.rc_at_depth[d] = CXLMI_RET_BUSY;
+				rc = identify(e->ep[t], &ti, &id);
+				st = last_status(e->ep[t], &bo, &vs);
+				check(rc == CXLMI_RET_BUSY && st == 0 && bo &&
+				      vs == 0x2000 + d,
+				      "%s %s, hop %d fails: rc=%d, status %d, BO %d, VSES %04x",
+				      tname[t], tunnels[i].name, d, rc, st, bo,
+				      vs);
+			}
+
+			/* a malformed reply has none */
+			fake_reset();
+			fake.vendor_status[n] = 0x3000;
+			fake.pl_skew[n] = 1;
+			rc = identify(e->ep[t], &ti, &id);
+			st = last_status(e->ep[t], &bo, &vs);
+			check(rc == -EPROTO && st == -ENODATA,
+			      "%s %s, malformed: rc=%d, status %d", tname[t],
+			      tunnels[i].name, rc, st);
+		}
+	}
+
+	/* none from an error before any reply */
+	fake_reset();
+	identify(e->ep[T_MCTP], NULL, &id);
+	fake_reset();
+	fake.sendto_errno = EIO;
+	rc = identify(e->ep[T_MCTP], NULL, &id);
+	st = last_status(e->ep[T_MCTP], &bo, &vs);
+	check(rc == -EIO && st == -ENODATA,
+	      "mctp, send fails: rc=%d, status %d", rc, st);
+
+	/* through a GAE, the GFD's */
+	if (proxy_set(e->ep[T_MCTP], CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "proxy buffer");
+		return;
+	}
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = sizeof(gfd);
+	fake.vendor_status[0] = 0x4000;
+	fake.vendor_status[1] = 0x4001;
+	fake.bo[1] = 1;
+	rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+	st = last_status(e->ep[T_MCTP], &bo, &vs);
+	check(rc == 0 && st == 0 && bo && vs == 0x4001,
+	      "proxy: rc=%d, status %d, BO %d, VSES %04x", rc, st, bo, vs);
+
+	/* the GAE's, when it fails the proxy command */
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_rc = CXLMI_RET_RESOURCEEXHAUSTED;
+	fake.vendor_status[0] = 0x4100;
+	rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+	st = last_status(e->ep[T_MCTP], &bo, &vs);
+	check(rc == CXLMI_RET_RESOURCEEXHAUSTED && st == 0 && vs == 0x4100,
+	      "proxy refused: rc=%d, status %d, VSES %04x", rc, st, vs);
+
+	/*
+	 * none from a GFD response refused, or none written: not that of
+	 * the GAE commands sent before it
+	 */
+	for (d = 0; d < 6; d++) {
+		memset(proxy_buf + CXLMI_PROXY_BUFFER_RSP_OFFSET, 0, 0x400);
+		fake_reset();
+		fake.gae = 1;
+		fake.inner_pl_len = sizeof(gfd);
+		fake.vendor_status[0] = 0x4200;
+		fake.vendor_status[1] = 0x4201;
+		switch (d) {
+		case 0: fake.gae_tag_xor = 0x40; break;
+		case 1: fake.gae_cmd_xor = 0x01; break;
+		case 2: fake.gae_as_request = 1; break;
+		case 3: fake.gae_write_len = 0; break;
+		case 4: fake.gae_pl_skew = 0x400; break;
+		default: fake.inner_pl_len = sizeof(gfd) - 4; break;
+		}
+		rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+		st = last_status(e->ep[T_MCTP], &bo, &vs);
+		check(rc == -EPROTO && st == -ENODATA,
+		      "proxy response malformed, case %d: rc=%d, status %d, VSES %04x",
+		      d, rc, st, vs);
+	}
+
+	/* none from a proxy thread that timed out, and was cancelled */
+	n = cxlmi_endpoint_get_timeout(e->ep[T_MCTP]);
+	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], 50);
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = -1;
+	fake.inner_pl_len = sizeof(gfd);
+	fake.vendor_status[0] = 0x4300;
+	rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+	st = last_status(e->ep[T_MCTP], &bo, &vs);
+	check(rc == -ETIMEDOUT && st == -ENODATA,
+	      "proxy timeout: rc=%d, status %d, VSES %04x", rc, st, vs);
+	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], n);
+
+	/* Get Proxy Thread Status refused: its own, not the cancel's */
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_poll_rc = CXLMI_RET_INTERNAL;
+	fake.inner_pl_len = sizeof(gfd);
+	fake.vendor_status[0] = 0x4400;
+	fake.gae_cancel_vendor_status = 0x4401;
+	rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+	st = last_status(e->ep[T_MCTP], &bo, &vs);
+	check(rc == CXLMI_RET_INTERNAL && st == 0 && vs == 0x4400 &&
+	      fake.gae_cancels == 1,
+	      "proxy poll refused: rc=%d, status %d, VSES %04x, %d cancels",
+	      rc, st, vs, fake.gae_cancels);
+	cxlmi_endpoint_set_proxy_buffer(e->ep[T_MCTP], NULL, 0, 0);
+
+	/* either may be NULL */
+	fake_reset();
+	identify(e->ep[T_MCTP], NULL, &id);
+	rc = cxlmi_endpoint_get_last_status(e->ep[T_MCTP], NULL, NULL);
+	check(rc == 0, "last status, no pointers: rc=%d", rc);
+}
+
 static void test_gae_proxy(struct env *e)
 {
 	test_gae_proxy_args(e);
@@ -3515,6 +3716,7 @@ int main(void)
 	test_short_send(&e);
 	test_wrong_tag(&e);
 	test_category_reserved(&e);
+	test_reply_status(&e);
 	test_late_reply(&e);
 	test_ld_allocations_length(&e);
 	test_set_dc_region_config_length(&e);

@@ -131,6 +131,12 @@ struct fake_cxl {
 	uint8_t tag_xor[FAKE_MAX_DEPTH];
 	/* or'ed into the Message Category byte of the reply at this depth */
 	uint8_t category_or[FAKE_MAX_DEPTH];
+	/*
+	 * the Background Operation bit and Vendor Specific Extended Status
+	 * of the reply at this depth
+	 */
+	uint8_t bo[FAKE_MAX_DEPTH];
+	uint16_t vendor_status[FAKE_MAX_DEPTH];
 	/* added to the Message Payload Length of the reply at this depth */
 	int pl_skew[FAKE_MAX_DEPTH];
 	uint16_t inner_rc;	/* return code of the tunnelled command */
@@ -178,6 +184,8 @@ struct fake_cxl {
 	uint16_t gae_rc;	/* if set, 5809h fails with this return code */
 	uint16_t gae_poll_rc;	/* if set, 580Ah fails with this */
 	uint16_t gae_cancel_rc;	/* if set, 580Bh fails with this */
+	/* if set, the Vendor Specific Extended Status of the 580Bh reply */
+	uint16_t gae_cancel_vendor_status;
 	long gae_write_len;	/* if >= 0, write at most this many bytes */
 	int gae_pl_skew;	/* added to the Payload Length written */
 	uint8_t gae_tag_xor;	/* xor'ed into the Message Tag written */
