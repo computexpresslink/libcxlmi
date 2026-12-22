@@ -305,7 +305,7 @@ static void test_unbind_vppb(struct cxlmi_endpoint *ep)
 
 	req.vcs_id = 0;
 	req.vppb_id = 0;
-	req.option = 0; /* Wait for clean unbind */
+	req.option = 0; /* Wait for port Link Down */
 
 	rc = cxlmi_cmd_fmapi_unbind_vppb(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {

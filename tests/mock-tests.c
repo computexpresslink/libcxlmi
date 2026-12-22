@@ -3417,7 +3417,7 @@ static int test_cmd_clear_event_records(void)
 	struct cxlmi_cmd_clear_event_records_req req = {0};
 	int rc;
 
-	req.event_log = 0x01; /* Informational log */
+	req.event_log = 0x01; /* Warning Event Log */
 	req.clear_flags = 0x01; /* Clear all */
 	req.nr_recs = 0;
 
@@ -4029,7 +4029,7 @@ static int test_cmd_transfer_fw(void)
 	int rc;
 
 	memset(req_buf, 0, sizeof(req_buf));
-	req->action = 0x01; /* Full transfer */
+	req->action = 0x01; /* Initiate FW Transfer */
 	req->slot = 0x01;
 	req->offset = 0;
 	memset(req->data, 0xAA, 64);
@@ -4059,7 +4059,7 @@ static int test_cmd_transfer_fw_1mib(void)
 	int rc, rc_last;
 
 	memset(req_buf, 0, sizeof(req_buf));
-	req->action = 0x01; /* Full transfer */
+	req->action = 0x01; /* Initiate FW Transfer */
 	req->slot = 0x01;
 	memset(req->data, 0xAA, data_sz);
 
@@ -10394,7 +10394,7 @@ static int test_payload_fmapi_phys_port_control(void)
 	int rc;
 
 	req.ppb_id = 0x03;
-	req.port_opcode = 0x02; /* Disable port */
+	req.port_opcode = 0x02; /* Reset PPB */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x51, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
@@ -10423,7 +10423,7 @@ static int test_payload_fmapi_unbind_vppb(void)
 
 	req.vcs_id = 0x01;
 	req.vppb_id = 0x04;
-	req.option = 0x01; /* Wait for clean unbind */
+	req.option = 0x01; /* Simulate Managed Hot-Remove */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x52, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
