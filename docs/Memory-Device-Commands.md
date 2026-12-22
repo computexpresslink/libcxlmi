@@ -489,10 +489,6 @@ int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep, struct cxlmi_tunnel
 
 ## Media Operation (4402h)
 
-The correct class and subclass must be passed as payload inputs for the corresponding
-discovery or sanitize operations, otherwise the payloads will not correspond to what
-the hardware expects.
-
 Discovery Input payload:
 
    ```C
@@ -778,10 +774,6 @@ int cxlmi_cmd_memdev_get_sld_qos_status(struct cxlmi_endpoint *ep,
 # Dynamic Capacity (48h)
 
 ## Get Dynamic Capacity Configuration (4800h)
-
-Note that the returned number of DC region configurations
-is limited by the library to 8. This is because of the
-change of payload size in newer versions of the specification.
 
 Input payload:
 

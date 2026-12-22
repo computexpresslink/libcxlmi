@@ -1794,6 +1794,13 @@ int cxlmi_cmd_memdev_sanitize(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 /*
+ * Media Operation (4402h): @in's Media Operation Class and Subclass, and
+ * its DPA Range Count, are sent as given. Discovery is Class 00h,
+ * Subclass 00h, and "Requests shall always specify a DPA Range Count of
+ * 0" (CXL r4.0 Table 8-331); the device answers Invalid Input otherwise.
+ * Sanitize and Zero, Class 01h with Subclass 00h and 01h, take
+ * cxlmi_cmd_memdev_media_operations_sanitize().
+ *
  * @ret has room for @in->discovery_osa.num_ops entries. A device that
  * returns more fails the command with -EOVERFLOW, and a reply that holds
  * fewer than it reports with -EPROTO.
@@ -1911,9 +1918,11 @@ int cxlmi_cmd_memdev_get_sld_qos_status(struct cxlmi_endpoint *ep,
 				struct cxlmi_cmd_memdev_get_sld_qos_status_rsp *ret);
 
 /*
- * @ret has room for 8 region configurations. A device that returns more
- * fails the command with -EOVERFLOW, and a reply that does not hold the
- * configurations it reports and the counts after them with -EPROTO.
+ * @ret has room for 8 region configurations, as a DCD "shall report
+ * between 1 and 8 regions" (CXL r4.0 Table 8-346 00h). A device that
+ * returns more fails the command with -EOVERFLOW, and a reply that does
+ * not hold the configurations it reports and the counts after them with
+ * -EPROTO.
  */
 int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -2621,7 +2630,9 @@ int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
 /*
  * Get Host DC Region Configuration, Get DC Region Extent Lists and
- * Dynamic Capacity List Tags: @ret has room for 8 region configurations,
+ * Dynamic Capacity List Tags: @ret has room for 8 region configurations
+ * (Number of Available Regions is as Get Dynamic Capacity Configuration
+ * defines it, CXL r4.0 Table 7-67 2h: "between 1 and 8 regions"),
  * @in->extent_count extents, @in->tags_count tags. A device that returns
  * more fails the command with -EOVERFLOW, and a reply that holds fewer
  * than it reports (or, for the regions, not the counts after them) with

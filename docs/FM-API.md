@@ -938,9 +938,6 @@ int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
    ```
 
 ## Get Host DC Region Configuration (5601h)
-Note that the returned number of DC region configurations
-is limited by the library to 8. This is because of the
-change of payload size in newer versions of the specification.
 
 Input Payload:
 ```C
