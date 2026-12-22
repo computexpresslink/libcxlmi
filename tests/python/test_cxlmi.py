@@ -125,6 +125,51 @@ class TestReturnCodes(unittest.TestCase):
         for code in (0x21, 0xFF, 0xFFFF, -1):
             self.assertEqual(self.tostr(code), "unknown return code")
 
+class TestUUIDs(unittest.TestCase):
+    """Test naming and classifying the UUIDs of CXL r4.0"""
+
+    @staticmethod
+    def uuid(s):
+        return (ctypes.c_ubyte * 16)(*bytes.fromhex(s.replace('-', '')))
+
+    @staticmethod
+    def str(ptr):
+        return ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
+
+    def test_event_record_uuid_to_type(self):
+        """An event record's uuid gives its type and name (Table 8-221)"""
+        rec = cxlmi.struct_cxlmi_event_record()
+        rec.uuid = self.uuid('601dcbb3-9c06-4eab-b8af-4e9bfb5c9624')
+        t = cxlmi.cxlmi_event_record_uuid_to_type(rec.uuid)
+        self.assertEqual(t, cxlmi.CXLMI_EVENT_RECORD_DRAM)
+        self.assertEqual(self.str(cxlmi.cxlmi_event_record_type_tostr(t)),
+                         "DRAM Event Record")
+
+        t = cxlmi.cxlmi_event_record_uuid_to_type(
+            self.uuid('77cf9271-9c02-470b-9fe4-bc7b75f2da97'))
+        self.assertEqual(t, cxlmi.CXLMI_EVENT_RECORD_PHYSICAL_SWITCH)
+
+    def test_event_record_uuid_to_type_unknown(self):
+        """A UUID Table 8-221 does not list is unknown, and named"""
+        t = cxlmi.cxlmi_event_record_uuid_to_type(self.uuid('00' * 16))
+        self.assertEqual(t, cxlmi.CXLMI_EVENT_RECORD_UNKNOWN)
+        self.assertEqual(self.str(cxlmi.cxlmi_event_record_type_tostr(t)),
+                         "unknown event record")
+
+    def test_log_uuid_tostr(self):
+        """A Log Identifier is named (Table 8-250), an unknown one not"""
+        self.assertEqual(self.str(cxlmi.cxlmi_log_uuid_tostr(
+            self.uuid('0da9c0b5-bf41-4b78-8f79-96b1623b3f17'))),
+            "Command Effects Log (CEL)")
+        self.assertFalse(cxlmi.cxlmi_log_uuid_tostr(self.uuid('00' * 16)))
+
+    def test_feature_uuid_tostr(self):
+        """A Feature Identifier is named (Table 8-292), an unknown one not"""
+        self.assertEqual(self.str(cxlmi.cxlmi_feature_uuid_tostr(
+            self.uuid('96C33386-91dd-44c7-9ecb-fdaf6503baC4'))),
+            "Cacheline Memory Sparing Feature")
+        self.assertFalse(cxlmi.cxlmi_feature_uuid_tostr(self.uuid('00' * 16)))
+
 class TestFlexibleArrayStructures(unittest.TestCase):
     """Test that structures with flexible array members work correctly
 
@@ -760,6 +805,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestContext))
     suite.addTests(loader.loadTestsFromTestCase(TestTunneling))
     suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))
+    suite.addTests(loader.loadTestsFromTestCase(TestUUIDs))
     suite.addTests(loader.loadTestsFromTestCase(TestEndpointIteration))
     suite.addTests(loader.loadTestsFromTestCase(TestEndpointGetters))
     suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))

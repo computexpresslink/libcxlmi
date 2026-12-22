@@ -74,6 +74,82 @@ struct cxlmi_event_record {
 	uint8_t data[0x50];
 } __attribute__((packed));
 
+/*
+ * Event Record Identifiers (the uuid of struct cxlmi_event_record) that
+ * CXL r4.0 defines: Table 8-221 lists them, and each record's table sets
+ * it. Each is an initializer for a uint8_t[16], in the byte order of the
+ * payload, which is that of the UUID as written:
+ *
+ *	static const uint8_t dram[16] = CXLMI_EVENT_UUID_DRAM;
+ *
+ * Vendor Specific Event Records (Table 8-228) use a UUID of their own.
+ * cxlmi_event_record_uuid_to_type() tells them apart.
+ */
+
+/*
+ * General Media Event Record, Table 8-224:
+ * fbcd0a77-c260-417f-85a9-088b1621eba6
+ */
+#define CXLMI_EVENT_UUID_GENERAL_MEDIA \
+	{ 0xfb, 0xcd, 0x0a, 0x77, 0xc2, 0x60, 0x41, 0x7f, \
+	  0x85, 0xa9, 0x08, 0x8b, 0x16, 0x21, 0xeb, 0xa6 }
+
+/*
+ * DRAM Event Record, Table 8-225:
+ * 601dcbb3-9c06-4eab-b8af-4e9bfb5c9624
+ */
+#define CXLMI_EVENT_UUID_DRAM \
+	{ 0x60, 0x1d, 0xcb, 0xb3, 0x9c, 0x06, 0x4e, 0xab, \
+	  0xb8, 0xaf, 0x4e, 0x9b, 0xfb, 0x5c, 0x96, 0x24 }
+
+/*
+ * Memory Module Event Record, Table 8-226:
+ * fe927475-dd59-4339-a586-79bab113b774
+ */
+#define CXLMI_EVENT_UUID_MEMORY_MODULE \
+	{ 0xfe, 0x92, 0x74, 0x75, 0xdd, 0x59, 0x43, 0x39, \
+	  0xa5, 0x86, 0x79, 0xba, 0xb1, 0x13, 0xb7, 0x74 }
+
+/*
+ * Memory Sparing Event Record, Table 8-227:
+ * e71f3a40-2d29-4092-8a39-4d1c966c7c65
+ */
+#define CXLMI_EVENT_UUID_MEMORY_SPARING \
+	{ 0xe7, 0x1f, 0x3a, 0x40, 0x2d, 0x29, 0x40, 0x92, \
+	  0x8a, 0x39, 0x4d, 0x1c, 0x96, 0x6c, 0x7c, 0x65 }
+
+/*
+ * Physical Switch Event Record, Table 7-79:
+ * 77cf9271-9c02-470b-9fe4-bc7b75f2da97
+ */
+#define CXLMI_EVENT_UUID_PHYSICAL_SWITCH \
+	{ 0x77, 0xcf, 0x92, 0x71, 0x9c, 0x02, 0x47, 0x0b, \
+	  0x9f, 0xe4, 0xbc, 0x7b, 0x75, 0xf2, 0xda, 0x97 }
+
+/*
+ * Virtual Switch Event Record, Table 7-80:
+ * 40d26425-3396-4c4d-a5da-3d47263af425
+ */
+#define CXLMI_EVENT_UUID_VIRTUAL_SWITCH \
+	{ 0x40, 0xd2, 0x64, 0x25, 0x33, 0x96, 0x4c, 0x4d, \
+	  0xa5, 0xda, 0x3d, 0x47, 0x26, 0x3a, 0xf4, 0x25 }
+
+/*
+ * MLD Port Event Record, Table 7-81:
+ * 8dc44363-0c96-4710-b7bf-04bb99534c3f
+ */
+#define CXLMI_EVENT_UUID_MLD_PORT \
+	{ 0x8d, 0xc4, 0x43, 0x63, 0x0c, 0x96, 0x47, 0x10, \
+	  0xb7, 0xbf, 0x04, 0xbb, 0x99, 0x53, 0x4c, 0x3f }
+
+/*
+ * Dynamic Capacity Event Record, Table 8-229:
+ * ca95afa7-f183-4018-8c2f-95268e101a2a
+ */
+#define CXLMI_EVENT_UUID_DYNAMIC_CAPACITY \
+	{ 0xca, 0x95, 0xaf, 0xa7, 0xf1, 0x83, 0x40, 0x18, \
+	  0x8c, 0x2f, 0x95, 0x26, 0x8e, 0x10, 0x1a, 0x2a }
+
 /* CXL r3.1 Section 8.2.9.2.2: Get Event Records (Opcode 0100h) */
 struct cxlmi_cmd_get_event_records_req {
 	uint8_t event_log;
@@ -182,6 +258,69 @@ struct cxlmi_supported_log_entry {
 	uint32_t log_size;
 } __attribute__((packed));
 
+/*
+ * Log Identifiers (the uuid of struct cxlmi_supported_log_entry and of
+ * the log commands) that CXL r4.0 Table 8-250 defines, as initializers
+ * for a uint8_t[16] in the byte order of the payload, that of the UUID
+ * as written. cxlmi_log_uuid_tostr() names them.
+ */
+
+/*
+ * Command Effects Log (CEL), Section 8.2.10.5.2.1:
+ * 0da9c0b5-bf41-4b78-8f79-96b1623b3f17
+ */
+#define CXLMI_LOG_UUID_CEL \
+	{ 0x0d, 0xa9, 0xc0, 0xb5, 0xbf, 0x41, 0x4b, 0x78, \
+	  0x8f, 0x79, 0x96, 0xb1, 0x62, 0x3b, 0x3f, 0x17 }
+
+/*
+ * Vendor Debug Log, Section 8.2.10.5.2.2:
+ * 5e1819d9-11a9-400c-811f-d60719403d86
+ */
+#define CXLMI_LOG_UUID_VENDOR_DEBUG \
+	{ 0x5e, 0x18, 0x19, 0xd9, 0x11, 0xa9, 0x40, 0x0c, \
+	  0x81, 0x1f, 0xd6, 0x07, 0x19, 0x40, 0x3d, 0x86 }
+
+/*
+ * Component State Dump Log, Section 8.2.10.5.2.3:
+ * b3fab4cf-01b6-4332-943e-5e9962f23567
+ */
+#define CXLMI_LOG_UUID_COMPONENT_STATE_DUMP \
+	{ 0xb3, 0xfa, 0xb4, 0xcf, 0x01, 0xb6, 0x43, 0x32, \
+	  0x94, 0x3e, 0x5e, 0x99, 0x62, 0xf2, 0x35, 0x67 }
+
+/*
+ * DDR5 Error Check Scrub (ECS) Log, Section 8.2.10.5.2.4:
+ * f1720d60-a7a9-4306-a003-11948f9e077c
+ */
+#define CXLMI_LOG_UUID_DDR5_ECS \
+	{ 0xf1, 0x72, 0x0d, 0x60, 0xa7, 0xa9, 0x43, 0x06, \
+	  0xa0, 0x03, 0x11, 0x94, 0x8f, 0x9e, 0x07, 0x7c }
+
+/*
+ * Media Test Capability Log, Section 8.2.10.5.2.5:
+ * e6dfa32c-d13e-4a5c-8ca8-99bebbf731a4
+ */
+#define CXLMI_LOG_UUID_MEDIA_TEST_CAPABILITY \
+	{ 0xe6, 0xdf, 0xa3, 0x2c, 0xd1, 0x3e, 0x4a, 0x5c, \
+	  0x8c, 0xa8, 0x99, 0xbe, 0xbb, 0xf7, 0x31, 0xa4 }
+
+/*
+ * Media Test Results Short Log, Section 8.2.10.5.2.6:
+ * 2c255522-8ce4-11ec-b909-0242ac120002
+ */
+#define CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_SHORT \
+	{ 0x2c, 0x25, 0x55, 0x22, 0x8c, 0xe4, 0x11, 0xec, \
+	  0xb9, 0x09, 0x02, 0x42, 0xac, 0x12, 0x00, 0x02 }
+
+/*
+ * Media Test Results Long Log, Section 8.2.10.5.2.6:
+ * c1fe0b3e-7a00-448e-a24e-a6aabbfe587a
+ */
+#define CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_LONG \
+	{ 0xc1, 0xfe, 0x0b, 0x3e, 0x7a, 0x00, 0x44, 0x8e, \
+	  0xa2, 0x4e, 0xa6, 0xaa, 0xbb, 0xfe, 0x58, 0x7a }
+
 struct cxlmi_cmd_get_supported_logs_rsp {
 	uint16_t num_supported_log_entries;
 	uint8_t reserved[6];
@@ -262,6 +401,97 @@ struct cxlmi_cmd_get_supported_features_rsp {
 		uint8_t rsvd[18];
 	} __attribute__((packed)) supported_feature_entries[];
 } __attribute__((packed));
+
+/*
+ * Feature Identifiers (the feature_id of Get Supported Features, Get
+ * Feature and Set Feature) that CXL r4.0 defines, as initializers for a
+ * uint8_t[16] in the byte order of the payload, that of the UUID as
+ * written. The maintenance features are those of Table 8-292; Device
+ * Built-in Test has none. cxlmi_feature_uuid_tostr() names them. Set
+ * Feature's all-Fs identifier (Table 8-280) stands for the Feature whose
+ * data is being transferred, and names none.
+ */
+
+/*
+ * Metabits Storage Feature, Table 8-281:
+ * 3568da82-e69c-4518-95a2-446fe34ea865
+ */
+#define CXLMI_FEATURE_UUID_METABITS_STORAGE \
+	{ 0x35, 0x68, 0xda, 0x82, 0xe6, 0x9c, 0x45, 0x18, \
+	  0x95, 0xa2, 0x44, 0x6f, 0xe3, 0x4e, 0xa8, 0x65 }
+
+/*
+ * sPPR Feature, Tables 8-292 and 8-294:
+ * 892ba475-fad8-474e-9d3e-692c917568bb
+ */
+#define CXLMI_FEATURE_UUID_SPPR \
+	{ 0x89, 0x2b, 0xa4, 0x75, 0xfa, 0xd8, 0x47, 0x4e, \
+	  0x9d, 0x3e, 0x69, 0x2c, 0x91, 0x75, 0x68, 0xbb }
+
+/*
+ * hPPR Feature, Tables 8-292 and 8-297:
+ * 80ea4521-786f-4127-afb1-ec7459fb0e24
+ */
+#define CXLMI_FEATURE_UUID_HPPR \
+	{ 0x80, 0xea, 0x45, 0x21, 0x78, 0x6f, 0x41, 0x27, \
+	  0xaf, 0xb1, 0xec, 0x74, 0x59, 0xfb, 0x0e, 0x24 }
+
+/*
+ * Cacheline Memory Sparing Feature, Tables 8-292 and 8-300:
+ * 96c33386-91dd-44c7-9ecb-fdaf6503bac4
+ */
+#define CXLMI_FEATURE_UUID_CACHELINE_SPARING \
+	{ 0x96, 0xc3, 0x33, 0x86, 0x91, 0xdd, 0x44, 0xc7, \
+	  0x9e, 0xcb, 0xfd, 0xaf, 0x65, 0x03, 0xba, 0xc4 }
+
+/*
+ * Row Memory Sparing Feature, Tables 8-292 and 8-300:
+ * 450ebf67-b135-4f97-a498-c2d57f279bed
+ */
+#define CXLMI_FEATURE_UUID_ROW_SPARING \
+	{ 0x45, 0x0e, 0xbf, 0x67, 0xb1, 0x35, 0x4f, 0x97, \
+	  0xa4, 0x98, 0xc2, 0xd5, 0x7f, 0x27, 0x9b, 0xed }
+
+/*
+ * Bank Memory Sparing Feature, Tables 8-292 and 8-300:
+ * 78b79636-90ac-4b64-a4ef-faac5d18a863
+ */
+#define CXLMI_FEATURE_UUID_BANK_SPARING \
+	{ 0x78, 0xb7, 0x96, 0x36, 0x90, 0xac, 0x4b, 0x64, \
+	  0xa4, 0xef, 0xfa, 0xac, 0x5d, 0x18, 0xa8, 0x63 }
+
+/*
+ * Rank Memory Sparing Feature, Tables 8-292 and 8-300:
+ * 34dbaff5-0552-4281-8f76-da0b5e7a76a7
+ */
+#define CXLMI_FEATURE_UUID_RANK_SPARING \
+	{ 0x34, 0xdb, 0xaf, 0xf5, 0x05, 0x52, 0x42, 0x81, \
+	  0x8f, 0x76, 0xda, 0x0b, 0x5e, 0x7a, 0x76, 0xa7 }
+
+/*
+ * Device Patrol Scrub Control Feature, Table 8-388:
+ * 96dad7d6-fde8-482b-a733-75774e06db8a
+ */
+#define CXLMI_FEATURE_UUID_PATROL_SCRUB \
+	{ 0x96, 0xda, 0xd7, 0xd6, 0xfd, 0xe8, 0x48, 0x2b, \
+	  0xa7, 0x33, 0x75, 0x77, 0x4e, 0x06, 0xdb, 0x8a }
+
+/*
+ * DDR5 ECS Control Feature, Table 8-391:
+ * e5b13f22-2328-4a14-b8ba-b9691e893386
+ */
+#define CXLMI_FEATURE_UUID_DDR5_ECS \
+	{ 0xe5, 0xb1, 0x3f, 0x22, 0x23, 0x28, 0x4a, 0x14, \
+	  0xb8, 0xba, 0xb9, 0x69, 0x1e, 0x89, 0x33, 0x86 }
+
+/*
+ * Advanced Programmable Corrected Volatile Memory Error Threshold Feature,
+ * Table 8-394:
+ * 1478ad9d-ce00-4733-9db8-f392a4c2d0cc
+ */
+#define CXLMI_FEATURE_UUID_CVME_THRESHOLD \
+	{ 0x14, 0x78, 0xad, 0x9d, 0xce, 0x00, 0x47, 0x33, \
+	  0x9d, 0xb8, 0xf3, 0x92, 0xa4, 0xc2, 0xd0, 0xcc }
 
 /* CXL r3.2 Section 8.2.10.6.2: Get Feature (Opcode 0501h) */
 struct cxlmi_cmd_get_feature_req {

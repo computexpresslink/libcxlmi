@@ -436,6 +436,297 @@ static int test_retcode_tostr_unknown(void)
 }
 
 /* ============================================================
+ * Event Record, Log and Feature UUIDs
+ * ============================================================ */
+
+/*
+ * Each constant as an unsized array, so that one with too few or too many
+ * bytes shows in its size instead of being padded to 16.
+ */
+static const uint8_t u_log_cel[] = CXLMI_LOG_UUID_CEL;
+static const uint8_t u_log_vendor_debug[] = CXLMI_LOG_UUID_VENDOR_DEBUG;
+static const uint8_t u_log_csd[] = CXLMI_LOG_UUID_COMPONENT_STATE_DUMP;
+static const uint8_t u_log_ddr5_ecs[] = CXLMI_LOG_UUID_DDR5_ECS;
+static const uint8_t u_log_mt_cap[] = CXLMI_LOG_UUID_MEDIA_TEST_CAPABILITY;
+static const uint8_t u_log_mt_short[] = CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_SHORT;
+static const uint8_t u_log_mt_long[] = CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_LONG;
+static const uint8_t u_ev_gm[] = CXLMI_EVENT_UUID_GENERAL_MEDIA;
+static const uint8_t u_ev_dram[] = CXLMI_EVENT_UUID_DRAM;
+static const uint8_t u_ev_mm[] = CXLMI_EVENT_UUID_MEMORY_MODULE;
+static const uint8_t u_ev_ms[] = CXLMI_EVENT_UUID_MEMORY_SPARING;
+static const uint8_t u_ev_ps[] = CXLMI_EVENT_UUID_PHYSICAL_SWITCH;
+static const uint8_t u_ev_vs[] = CXLMI_EVENT_UUID_VIRTUAL_SWITCH;
+static const uint8_t u_ev_mld[] = CXLMI_EVENT_UUID_MLD_PORT;
+static const uint8_t u_ev_dc[] = CXLMI_EVENT_UUID_DYNAMIC_CAPACITY;
+static const uint8_t u_ft_metabits[] = CXLMI_FEATURE_UUID_METABITS_STORAGE;
+static const uint8_t u_ft_sppr[] = CXLMI_FEATURE_UUID_SPPR;
+static const uint8_t u_ft_hppr[] = CXLMI_FEATURE_UUID_HPPR;
+static const uint8_t u_ft_cacheline[] = CXLMI_FEATURE_UUID_CACHELINE_SPARING;
+static const uint8_t u_ft_row[] = CXLMI_FEATURE_UUID_ROW_SPARING;
+static const uint8_t u_ft_bank[] = CXLMI_FEATURE_UUID_BANK_SPARING;
+static const uint8_t u_ft_rank[] = CXLMI_FEATURE_UUID_RANK_SPARING;
+static const uint8_t u_ft_scrub[] = CXLMI_FEATURE_UUID_PATROL_SCRUB;
+static const uint8_t u_ft_ecs[] = CXLMI_FEATURE_UUID_DDR5_ECS;
+static const uint8_t u_ft_cvme[] = CXLMI_FEATURE_UUID_CVME_THRESHOLD;
+
+enum spec_uuid_kind { SPEC_LOG, SPEC_EVENT, SPEC_FEATURE };
+
+/*
+ * The UUIDs and names as CXL r4.0 prints them, case and all (Table
+ * 8-292 has "96C33386-...-fdaf6503baC4" and "78b79636-90ac-4b64-A4ef-..."),
+ * parsed at run time: a typo here or in the header fails the test.
+ */
+static const struct {
+	enum spec_uuid_kind kind;
+	const char *spec;
+	const uint8_t *bytes;
+	size_t size;
+	const char *name;
+	enum cxlmi_event_record_type type;
+} spec_uuids[] = {
+#define LOG(s, b, n) { SPEC_LOG, s, b, sizeof(b), n, CXLMI_EVENT_RECORD_UNKNOWN }
+#define EVENT(s, b, n, t) { SPEC_EVENT, s, b, sizeof(b), n, t }
+#define FEATURE(s, b, n) \
+	{ SPEC_FEATURE, s, b, sizeof(b), n, CXLMI_EVENT_RECORD_UNKNOWN }
+	/* Table 8-250 */
+	LOG("0da9c0b5-bf41-4b78-8f79-96b1623b3f17", u_log_cel,
+	    "Command Effects Log (CEL)"),
+	LOG("5e1819d9-11a9-400c-811f-d60719403d86", u_log_vendor_debug,
+	    "Vendor Debug Log"),
+	LOG("b3fab4cf-01b6-4332-943e-5e9962f23567", u_log_csd,
+	    "Component State Dump Log"),
+	LOG("f1720d60-a7a9-4306-a003-11948f9e077c", u_log_ddr5_ecs,
+	    "DDR5 Error Check Scrub (ECS) Log"),
+	LOG("e6dfa32c-d13e-4a5c-8ca8-99bebbf731a4", u_log_mt_cap,
+	    "Media Test Capability Log"),
+	LOG("2c255522-8ce4-11ec-b909-0242ac120002", u_log_mt_short,
+	    "Media Test Results Short Log"),
+	LOG("c1fe0b3e-7a00-448e-a24e-a6aabbfe587a", u_log_mt_long,
+	    "Media Test Results Long Log"),
+	/* Table 8-221 */
+	EVENT("fbcd0a77-c260-417f-85a9-088b1621eba6", u_ev_gm,
+	      "General Media Event Record", CXLMI_EVENT_RECORD_GENERAL_MEDIA),
+	EVENT("601dcbb3-9c06-4eab-b8af-4e9bfb5c9624", u_ev_dram,
+	      "DRAM Event Record", CXLMI_EVENT_RECORD_DRAM),
+	EVENT("fe927475-dd59-4339-a586-79bab113b774", u_ev_mm,
+	      "Memory Module Event Record", CXLMI_EVENT_RECORD_MEMORY_MODULE),
+	EVENT("e71f3a40-2d29-4092-8a39-4d1c966c7c65", u_ev_ms,
+	      "Memory Sparing Event Record", CXLMI_EVENT_RECORD_MEMORY_SPARING),
+	EVENT("77cf9271-9c02-470b-9fe4-bc7b75f2da97", u_ev_ps,
+	      "Physical Switch Event Record",
+	      CXLMI_EVENT_RECORD_PHYSICAL_SWITCH),
+	EVENT("40d26425-3396-4c4d-a5da-3d47263af425", u_ev_vs,
+	      "Virtual Switch Event Record", CXLMI_EVENT_RECORD_VIRTUAL_SWITCH),
+	EVENT("8dc44363-0c96-4710-b7bf-04bb99534c3f", u_ev_mld,
+	      "MLD Port Event Record", CXLMI_EVENT_RECORD_MLD_PORT),
+	EVENT("ca95afa7-f183-4018-8c2f-95268e101a2a", u_ev_dc,
+	      "Dynamic Capacity Event Record",
+	      CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY),
+	/* Table 8-281 */
+	FEATURE("3568da82-e69c-4518-95a2-446fe34ea865", u_ft_metabits,
+		"Metabits Storage Feature"),
+	/* Table 8-292 */
+	FEATURE("892ba475-fad8-474e-9d3e-692c917568bb", u_ft_sppr,
+		"sPPR Feature"),
+	FEATURE("80ea4521-786f-4127-afb1-ec7459fb0e24", u_ft_hppr,
+		"hPPR Feature"),
+	FEATURE("96C33386-91dd-44c7-9ecb-fdaf6503baC4", u_ft_cacheline,
+		"Cacheline Memory Sparing Feature"),
+	FEATURE("450ebf67-b135-4f97-a498-c2d57f279bed", u_ft_row,
+		"Row Memory Sparing Feature"),
+	FEATURE("78b79636-90ac-4b64-A4ef-faac5d18a863", u_ft_bank,
+		"Bank Memory Sparing Feature"),
+	FEATURE("34dbaff5-0552-4281-8f76-da0b5e7a76a7", u_ft_rank,
+		"Rank Memory Sparing Feature"),
+	/* Tables 8-388, 8-391 and 8-394 */
+	FEATURE("96dad7d6-fde8-482b-a733-75774e06db8a", u_ft_scrub,
+		"Device Patrol Scrub Control Feature"),
+	FEATURE("e5b13f22-2328-4a14-b8ba-b9691e893386", u_ft_ecs,
+		"DDR5 ECS Control Feature"),
+	FEATURE("1478ad9d-ce00-4733-9db8-f392a4c2d0cc", u_ft_cvme,
+		"Advanced Programmable Corrected Volatile Memory Error "
+		"Threshold Feature"),
+#undef LOG
+#undef EVENT
+#undef FEATURE
+};
+
+#define NR_SPEC_UUIDS (sizeof(spec_uuids) / sizeof(spec_uuids[0]))
+
+static int hex_digit(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+/* "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", either case, to its 16 bytes */
+static int parse_uuid(const char *s, uint8_t out[16])
+{
+	size_t i, n = 0;
+
+	if (strlen(s) != 36)
+		return -1;
+	for (i = 0; i < 36; i += 2) {
+		int hi, lo;
+
+		if (i == 8 || i == 13 || i == 18 || i == 23) {
+			if (s[i] != '-')
+				return -1;
+			i--;
+			continue;
+		}
+		hi = hex_digit(s[i]);
+		lo = hex_digit(s[i + 1]);
+		if (hi < 0 || lo < 0)
+			return -1;
+		out[n++] = hi << 4 | lo;
+	}
+	return n == 16 ? 0 : -1;
+}
+
+static int test_uuid_constants_spec(void)
+{
+	unsigned int nr[3] = { 0 };
+	size_t i, j;
+
+	for (i = 0; i < NR_SPEC_UUIDS; i++) {
+		uint8_t want[16];
+
+		ASSERT_EQ(spec_uuids[i].size, 16, "a UUID is 16 bytes");
+		ASSERT_EQ(parse_uuid(spec_uuids[i].spec, want), 0,
+			  "the spec string parses");
+		if (memcmp(want, spec_uuids[i].bytes, 16)) {
+			fprintf(stderr, "\n    %s: constant does not match\n",
+				spec_uuids[i].spec);
+			return 1;
+		}
+		for (j = 0; j < i; j++)
+			ASSERT_TRUE(memcmp(spec_uuids[i].bytes,
+					   spec_uuids[j].bytes, 16),
+				    "each UUID is distinct");
+		nr[spec_uuids[i].kind]++;
+	}
+	ASSERT_EQ(nr[SPEC_LOG], 7, "Table 8-250 has 7 Log Identifiers");
+	ASSERT_EQ(nr[SPEC_EVENT], 8, "Table 8-221 has 8 Event Record Identifiers");
+	ASSERT_EQ(nr[SPEC_FEATURE], 10, "r4.0 has 10 Feature Identifiers");
+	return 0;
+}
+
+static int test_event_record_uuid_to_type(void)
+{
+	static const uint8_t vendor[16] = {
+		0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+		0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
+	};
+	struct cxlmi_event_record rec = { 0 };
+	bool seen[CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY + 1] = { false };
+	size_t i;
+	int t;
+
+	for (i = 0; i < NR_SPEC_UUIDS; i++) {
+		enum cxlmi_event_record_type type;
+		const char *s;
+
+		/* through a record, as cxlmi_cmd_get_event_records() gives it */
+		memcpy(rec.uuid, spec_uuids[i].bytes, sizeof(rec.uuid));
+		type = cxlmi_event_record_uuid_to_type(rec.uuid);
+		ASSERT_EQ(type, spec_uuids[i].type, "the UUID's type");
+		if (spec_uuids[i].kind != SPEC_EVENT)
+			continue;
+		ASSERT_TRUE(!seen[type], "one UUID for each type");
+		seen[type] = true;
+		s = cxlmi_event_record_type_tostr(type);
+		if (!s || strcmp(s, spec_uuids[i].name)) {
+			fprintf(stderr, "\n    %s: got \"%s\", expected \"%s\"\n",
+				spec_uuids[i].spec, s ? s : "(NULL)",
+				spec_uuids[i].name);
+			return 1;
+		}
+	}
+	/* every enumerator but UNKNOWN has its UUID */
+	for (t = CXLMI_EVENT_RECORD_GENERAL_MEDIA;
+	     t <= CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY; t++)
+		ASSERT_TRUE(seen[t], "each type has a UUID");
+
+	ASSERT_EQ(cxlmi_event_record_uuid_to_type(vendor),
+		  CXLMI_EVENT_RECORD_UNKNOWN, "a vendor's UUID is unknown");
+	memset(rec.uuid, 0, sizeof(rec.uuid));
+	ASSERT_EQ(cxlmi_event_record_uuid_to_type(rec.uuid),
+		  CXLMI_EVENT_RECORD_UNKNOWN, "the nil UUID is unknown");
+	ASSERT_EQ(cxlmi_event_record_uuid_to_type(NULL),
+		  CXLMI_EVENT_RECORD_UNKNOWN, "NULL is unknown");
+	return 0;
+}
+
+static int test_event_record_type_tostr_unknown(void)
+{
+	static const long long unknown[] = {
+		CXLMI_EVENT_RECORD_UNKNOWN, CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY + 1,
+		0xff, 0x7fffffff, -1, -0x7fffffff - 1,
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
+		const char *s = cxlmi_event_record_type_tostr(
+			(enum cxlmi_event_record_type)unknown[i]);
+
+		if (!s || strcmp(s, "unknown event record")) {
+			fprintf(stderr, "\n    %lld: got \"%s\"\n", unknown[i],
+				s ? s : "(NULL)");
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int check_uuid_tostr(const char *(*tostr)(const uint8_t *),
+			    enum spec_uuid_kind kind)
+{
+	static const uint8_t nil[16];
+	size_t i;
+	const char *s;
+
+	for (i = 0; i < NR_SPEC_UUIDS; i++) {
+		errno = 0;
+		s = tostr(spec_uuids[i].bytes);
+		if (spec_uuids[i].kind != kind) {
+			ASSERT_TRUE(!s, "another kind's UUID has no name");
+			ASSERT_EQ(errno, ENOENT, "errno is ENOENT");
+			continue;
+		}
+		if (!s || strcmp(s, spec_uuids[i].name)) {
+			fprintf(stderr, "\n    %s: got \"%s\", expected \"%s\"\n",
+				spec_uuids[i].spec, s ? s : "(NULL)",
+				spec_uuids[i].name);
+			return 1;
+		}
+	}
+
+	errno = 0;
+	ASSERT_TRUE(!tostr(nil), "the nil UUID has no name");
+	ASSERT_EQ(errno, ENOENT, "errno is ENOENT");
+	errno = 0;
+	ASSERT_TRUE(!tostr(NULL), "NULL has no name");
+	ASSERT_EQ(errno, EINVAL, "errno is EINVAL");
+	return 0;
+}
+
+static int test_log_uuid_tostr(void)
+{
+	return check_uuid_tostr(cxlmi_log_uuid_tostr, SPEC_LOG);
+}
+
+static int test_feature_uuid_tostr(void)
+{
+	return check_uuid_tostr(cxlmi_feature_uuid_tostr, SPEC_FEATURE);
+}
+
+/* ============================================================
  * Generic Component Commands (Info/Status - 0x00)
  * ============================================================ */
 
@@ -18044,6 +18335,13 @@ int main(void)
 	RUN_TEST(test_retcode_spec_values);
 	RUN_TEST(test_retcode_tostr_spec);
 	RUN_TEST(test_retcode_tostr_unknown);
+
+	TEST_SUITE("Event Record, Log and Feature UUIDs");
+	RUN_TEST(test_uuid_constants_spec);
+	RUN_TEST(test_event_record_uuid_to_type);
+	RUN_TEST(test_event_record_type_tostr_unknown);
+	RUN_TEST(test_log_uuid_tostr);
+	RUN_TEST(test_feature_uuid_tostr);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

@@ -528,6 +528,94 @@ enum cxlmi_cmd_retcode {
 const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code);
 
 /**
+ * enum cxlmi_event_record_type - The format of an event record
+ * @CXLMI_EVENT_RECORD_UNKNOWN: an Event Record Identifier CXL r4.0 does not
+ *	define: a Vendor Specific Event Record (Table 8-228), or one of a
+ *	later revision
+ * @CXLMI_EVENT_RECORD_GENERAL_MEDIA: General Media Event Record
+ *	(&CXLMI_EVENT_UUID_GENERAL_MEDIA, Table 8-224)
+ * @CXLMI_EVENT_RECORD_DRAM: DRAM Event Record (&CXLMI_EVENT_UUID_DRAM,
+ *	Table 8-225)
+ * @CXLMI_EVENT_RECORD_MEMORY_MODULE: Memory Module Event Record
+ *	(&CXLMI_EVENT_UUID_MEMORY_MODULE, Table 8-226)
+ * @CXLMI_EVENT_RECORD_MEMORY_SPARING: Memory Sparing Event Record
+ *	(&CXLMI_EVENT_UUID_MEMORY_SPARING, Table 8-227)
+ * @CXLMI_EVENT_RECORD_PHYSICAL_SWITCH: Physical Switch Event Record
+ *	(&CXLMI_EVENT_UUID_PHYSICAL_SWITCH, Table 7-79)
+ * @CXLMI_EVENT_RECORD_VIRTUAL_SWITCH: Virtual Switch Event Record
+ *	(&CXLMI_EVENT_UUID_VIRTUAL_SWITCH, Table 7-80)
+ * @CXLMI_EVENT_RECORD_MLD_PORT: MLD Port Event Record
+ *	(&CXLMI_EVENT_UUID_MLD_PORT, Table 7-81)
+ * @CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY: Dynamic Capacity Event Record
+ *	(&CXLMI_EVENT_UUID_DYNAMIC_CAPACITY, Table 8-229)
+ *
+ * One for each Event Record Identifier of CXL r4.0 Table 8-221. The values
+ * are fixed: a type a later revision adds is appended, and none is
+ * renumbered.
+ */
+enum cxlmi_event_record_type {
+	CXLMI_EVENT_RECORD_UNKNOWN = 0,
+	CXLMI_EVENT_RECORD_GENERAL_MEDIA = 1,
+	CXLMI_EVENT_RECORD_DRAM = 2,
+	CXLMI_EVENT_RECORD_MEMORY_MODULE = 3,
+	CXLMI_EVENT_RECORD_MEMORY_SPARING = 4,
+	CXLMI_EVENT_RECORD_PHYSICAL_SWITCH = 5,
+	CXLMI_EVENT_RECORD_VIRTUAL_SWITCH = 6,
+	CXLMI_EVENT_RECORD_MLD_PORT = 7,
+	CXLMI_EVENT_RECORD_DYNAMIC_CAPACITY = 8,
+};
+
+/**
+ * cxlmi_event_record_uuid_to_type - The format of an event record
+ * @uuid: its Event Record Identifier, 16 bytes in payload order: the uuid
+ *	of &struct cxlmi_event_record, whether a memory device's or one of the
+ *	FM-API event records a switch returns.
+ *
+ * Return: the &enum cxlmi_event_record_type @uuid identifies, or
+ * CXLMI_EVENT_RECORD_UNKNOWN for one CXL r4.0 does not define, such as a
+ * vendor's, and for a NULL @uuid.
+ */
+enum cxlmi_event_record_type cxlmi_event_record_uuid_to_type(
+					const uint8_t uuid[16]);
+
+/**
+ * cxlmi_event_record_type_tostr - Name an event record format
+ * @type: &enum cxlmi_event_record_type
+ *
+ * Returned string is const, and should not be free()ed.
+ *
+ * Return: the name CXL r4.0 Table 8-221 gives the format, such as
+ * "General Media Event Record"; for CXLMI_EVENT_RECORD_UNKNOWN, or a value
+ * that is not an enumerator, "unknown event record". Never NULL.
+ */
+const char *cxlmi_event_record_type_tostr(enum cxlmi_event_record_type type);
+
+/**
+ * cxlmi_log_uuid_tostr - Name a log
+ * @uuid: its Log Identifier, 16 bytes in payload order
+ *
+ * Returned string is const, and should not be free()ed.
+ *
+ * Return: the name CXL r4.0 Table 8-250 gives the log @uuid identifies,
+ * such as "Command Effects Log (CEL)". NULL with errno set to ENOENT for a
+ * Log Identifier it does not define, or to EINVAL for a NULL @uuid.
+ */
+const char *cxlmi_log_uuid_tostr(const uint8_t uuid[16]);
+
+/**
+ * cxlmi_feature_uuid_tostr - Name a feature
+ * @uuid: its Feature Identifier, 16 bytes in payload order
+ *
+ * Returned string is const, and should not be free()ed.
+ *
+ * Return: the name CXL r4.0 gives the feature @uuid identifies, such as
+ * "Device Patrol Scrub Control Feature" (see the CXLMI_FEATURE_UUID_*
+ * constants). NULL with errno set to ENOENT for a Feature Identifier it
+ * does not define, such as a vendor's, or to EINVAL for a NULL @uuid.
+ */
+const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
+
+/**
  * enum cxlmi_tunnel_hop_type - How one hop of a tunnel reaches its target
  * @CXLMI_TUNNEL_HOP_NONE: no hop: the path ends here
  * @CXLMI_TUNNEL_HOP_PORT: Tunnel Management Command (5300h), Target Type

@@ -147,6 +147,15 @@ Pre-processor macros are not included in the AST, thus are not translated to Pyt
     `CXLMI_TUNNEL_HOP_*` hop types, which are an enum and so are exposed.
     See `examples/python/tunnel_example.py`.
 
+    The same goes for the UUID initializers, `CXLMI_EVENT_UUID_*`,
+    `CXLMI_LOG_UUID_*` and `CXLMI_FEATURE_UUID_*`: write the 16 bytes
+    out, for instance `(ctypes.c_ubyte * 16)(*bytes.fromhex('0da9c0b5...'))`.
+    The functions that name or classify them,
+    `cxlmi_event_record_uuid_to_type()`, `cxlmi_event_record_type_tostr()`,
+    `cxlmi_log_uuid_tostr()` and `cxlmi_feature_uuid_tostr()`, are
+    exposed, and take a `ctypes.c_ubyte * 16` such as an event record's
+    `uuid`.
+
     Unsupported constants include (non-comprehensive):
 
     ```text

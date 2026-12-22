@@ -164,16 +164,26 @@ struct cxlmi_event_record {
 };
    ```
 
-The types of events can be any of:
+The types of events can be any of (CXL r4.0 Table 8-221), each with a
+constant that initializes a `uint8_t[16]` in payload order:
 
-- `fbcd0a77-c260-417f-85a9-088b1621eba6` – General Media Event Record
-- `601dcbb3-9c06-4eab-b8af-4e9bfb5c9624` – DRAM Event Record
-- `fe927475-dd59-4339-a586-79bab113b774` – Memory Module Event Record
-- `e71f3a40-2d29-4092-8a39-4d1c966c7c65` - Memory Sparing Event Record
-- `77cf9271-9c02-470b-9fe4-bc7b75f2da97` – Physical Switch Event Record
-- `40d26425-3396-4c4d-a5da-3d47263af425` – Virtual Switch Event Record
-- `8dc44363-0c96-4710-b7bf-04bb99534c3f` – MLD Port Event Record
-- `ca95afa7-f183-4018-8c2f-95268e101a2a` - Dynamic Capacity Event Record
+- `fbcd0a77-c260-417f-85a9-088b1621eba6` – General Media Event Record, `CXLMI_EVENT_UUID_GENERAL_MEDIA`
+- `601dcbb3-9c06-4eab-b8af-4e9bfb5c9624` – DRAM Event Record, `CXLMI_EVENT_UUID_DRAM`
+- `fe927475-dd59-4339-a586-79bab113b774` – Memory Module Event Record, `CXLMI_EVENT_UUID_MEMORY_MODULE`
+- `e71f3a40-2d29-4092-8a39-4d1c966c7c65` – Memory Sparing Event Record, `CXLMI_EVENT_UUID_MEMORY_SPARING`
+- `77cf9271-9c02-470b-9fe4-bc7b75f2da97` – Physical Switch Event Record, `CXLMI_EVENT_UUID_PHYSICAL_SWITCH`
+- `40d26425-3396-4c4d-a5da-3d47263af425` – Virtual Switch Event Record, `CXLMI_EVENT_UUID_VIRTUAL_SWITCH`
+- `8dc44363-0c96-4710-b7bf-04bb99534c3f` – MLD Port Event Record, `CXLMI_EVENT_UUID_MLD_PORT`
+- `ca95afa7-f183-4018-8c2f-95268e101a2a` – Dynamic Capacity Event Record, `CXLMI_EVENT_UUID_DYNAMIC_CAPACITY`
+
+Any other UUID is a Vendor Specific Event Record's, or one of a later
+revision. To tell them apart, and name them:
+
+   ```C
+enum cxlmi_event_record_type cxlmi_event_record_uuid_to_type(
+					const uint8_t uuid[16]);
+const char *cxlmi_event_record_type_tostr(enum cxlmi_event_record_type type);
+   ```
 
 ## Get Event Records (0100h)
 
@@ -450,15 +460,22 @@ struct cxlmi_supported_log_entry {
    ```
 
 The latest specification defines the following possible log entries, capped
-by `CXLMI_MAX_SUPPORTED_LOGS`:
+by `CXLMI_MAX_SUPPORTED_LOGS` (CXL r4.0 Table 8-250), each with a constant
+that initializes a `uint8_t[16]` in payload order:
 
-- `0da9c0b5-bf41-4b78-8f79-96b1623b3f17` – Command Effects Log (CEL)
-- `5e1819d9-11a9-400c-811f-d60719403d86` – Vendor Debug Log
-- `b3fab4cf-01b6-4332-943e-5e9962f23567` – Component State Dump Log
-- `f1720d60-a7a9-4306-a003-11948f9e077c` – DDR5 Error Check Scrub (ECS) Log
-- `e6dfa32c-d13e-4a5c-8ca8-99bebbf731a4` – Media Test Capability Log
-- `2c255522-8ce4-11ec-b909-0242ac120002` – Media Test Results Short Log
-- `c1fe0b3e-7a00-448e-a24e-a6aabbfe587a` – Media Test Results Long Log
+- `0da9c0b5-bf41-4b78-8f79-96b1623b3f17` – Command Effects Log (CEL), `CXLMI_LOG_UUID_CEL`
+- `5e1819d9-11a9-400c-811f-d60719403d86` – Vendor Debug Log, `CXLMI_LOG_UUID_VENDOR_DEBUG`
+- `b3fab4cf-01b6-4332-943e-5e9962f23567` – Component State Dump Log, `CXLMI_LOG_UUID_COMPONENT_STATE_DUMP`
+- `f1720d60-a7a9-4306-a003-11948f9e077c` – DDR5 Error Check Scrub (ECS) Log, `CXLMI_LOG_UUID_DDR5_ECS`
+- `e6dfa32c-d13e-4a5c-8ca8-99bebbf731a4` – Media Test Capability Log, `CXLMI_LOG_UUID_MEDIA_TEST_CAPABILITY`
+- `2c255522-8ce4-11ec-b909-0242ac120002` – Media Test Results Short Log, `CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_SHORT`
+- `c1fe0b3e-7a00-448e-a24e-a6aabbfe587a` – Media Test Results Long Log, `CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_LONG`
+
+To name a Log Identifier (NULL for one not listed):
+
+   ```C
+const char *cxlmi_log_uuid_tostr(const uint8_t uuid[16]);
+   ```
 
 ## Get Supported Logs (0400h)
 
@@ -617,6 +634,30 @@ int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
    ```
 
 # Features (05h)
+
+The specification defines the following Feature Identifiers, each with a
+constant that initializes a `uint8_t[16]` in payload order:
+
+- `3568da82-e69c-4518-95a2-446fe34ea865` – Metabits Storage Feature (Table 8-281), `CXLMI_FEATURE_UUID_METABITS_STORAGE`
+- `892ba475-fad8-474e-9d3e-692c917568bb` – sPPR Feature (Table 8-292), `CXLMI_FEATURE_UUID_SPPR`
+- `80ea4521-786f-4127-afb1-ec7459fb0e24` – hPPR Feature (Table 8-292), `CXLMI_FEATURE_UUID_HPPR`
+- `96c33386-91dd-44c7-9ecb-fdaf6503bac4` – Cacheline Memory Sparing Feature (Table 8-292), `CXLMI_FEATURE_UUID_CACHELINE_SPARING`
+- `450ebf67-b135-4f97-a498-c2d57f279bed` – Row Memory Sparing Feature (Table 8-292), `CXLMI_FEATURE_UUID_ROW_SPARING`
+- `78b79636-90ac-4b64-a4ef-faac5d18a863` – Bank Memory Sparing Feature (Table 8-292), `CXLMI_FEATURE_UUID_BANK_SPARING`
+- `34dbaff5-0552-4281-8f76-da0b5e7a76a7` – Rank Memory Sparing Feature (Table 8-292), `CXLMI_FEATURE_UUID_RANK_SPARING`
+- `96dad7d6-fde8-482b-a733-75774e06db8a` – Device Patrol Scrub Control Feature (Table 8-388), `CXLMI_FEATURE_UUID_PATROL_SCRUB`
+- `e5b13f22-2328-4a14-b8ba-b9691e893386` – DDR5 ECS Control Feature (Table 8-391), `CXLMI_FEATURE_UUID_DDR5_ECS`
+- `1478ad9d-ce00-4733-9db8-f392a4c2d0cc` – Advanced Programmable Corrected Volatile Memory Error Threshold Feature (Table 8-394), `CXLMI_FEATURE_UUID_CVME_THRESHOLD`
+
+Set Feature also takes a Feature Identifier of all Fs, which stands for
+the Feature whose data is being transferred (Table 8-280). It names no
+Feature, so it has no constant.
+
+To name a Feature Identifier (NULL for one not listed):
+
+   ```C
+const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
+   ```
 
 ## Get Supported Features (0500h)
 

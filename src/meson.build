@@ -9,7 +9,8 @@ sources = [
 	'cxlmi/commands.c',
 	'cxlmi/cxlmi.c',
 	'cxlmi/mock.c',
-	'cxlmi/notify.c'
+	'cxlmi/notify.c',
+	'cxlmi/uuid.c'
 ]
 
 cxlmi = library('cxlmi', # defaults to shared lib
