@@ -852,6 +852,44 @@ static void test_wrong_tag(struct env *e)
 }
 
 /*
+ * Each request message of a tunneled command, every hop's and the
+ * command's own, has a new Message Tag from one command to the next: a
+ * caller that sends a command again after it timed out retransmits it,
+ * and "New Message Tags shall be used every time that a request is
+ * retransmitted" (CXL r4.0 Section 9.20.2). Over the ioctl, the kernel
+ * builds the outermost message.
+ */
+static void test_hop_tags(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	uint8_t tags[2][FAKE_MAX_DEPTH];
+	int t, rc, d, k, n;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			n = nhops(&ti);
+			for (k = 0; k < 2; k++) {
+				fake_reset();
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == 0, "%s %s, send %d: rc=%d",
+				      tname[t], tunnels[i].name, k, rc);
+				for (d = 0; d < n; d++)
+					tags[k][d] = fake.hop[d].tag;
+				tags[k][n] = fake.inner_tag;
+			}
+			for (d = t == T_IOCTL; d <= n; d++)
+				check(tags[0][d] != tags[1][d],
+				      "%s %s, depth %d: tag %02x sent again",
+				      tname[t], tunnels[i].name, d,
+				      tags[0][d]);
+		}
+	}
+}
+
+/*
  * A reply that comes after the command timed out stays queued on the
  * socket. The next command must skip it, as a reply to another request
  * (its tag is another one), and take its own reply: "Requesters may discard
@@ -3716,6 +3754,7 @@ int main(void)
 	test_short_send(&e);
 	test_wrong_tag(&e);
 	test_category_reserved(&e);
+	test_hop_tags(&e);
 	test_reply_status(&e);
 	test_late_reply(&e);
 	test_ld_allocations_length(&e);

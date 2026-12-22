@@ -459,6 +459,7 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 			goto out;
 		}
 		h->seen = 1;
+		h->tag = req[1];
 		h->opcode = req[4] << 8 | req[3];
 		if (crawl) {
 			/* Table 7-115 */
@@ -498,6 +499,7 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	} else {
 		fake.inner_opcode = req[4] << 8 | req[3];
 		fake.inner_depth = depth;
+		fake.inner_tag = req[1];
 		rc = fake.inner_rc;
 		n = rc ? fake.inner_err_pl_len : fake.inner_pl_len;
 		for (i = 0; i < n; i++)

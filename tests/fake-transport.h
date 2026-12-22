@@ -46,6 +46,7 @@ struct fake_hop {
 	uint16_t id;		/* Port or LD ID; 5701h: Target */
 	uint8_t target_type;	/* bits[3:0] of its byte */
 	uint16_t command_size;	/* decoded little-endian */
+	uint8_t tag;		/* its Message Tag */
 };
 
 /* an entry of CXL_MEM_QUERY_COMMANDS, struct cxl_command_info */
@@ -215,6 +216,7 @@ struct fake_cxl {
 	struct fake_hop hop[FAKE_MAX_DEPTH];
 	int inner_opcode;
 	int inner_depth;
+	uint8_t inner_tag;	/* the Message Tag of the command */
 	/*
 	 * a request whose lengths did not add up, e.g. a 5300h Command Size,
 	 * or with a header field set that must be 0 in a request
