@@ -678,19 +678,21 @@ static void check_vcs_info(const void *vin, const void *vret,
 		abort();	/* more blocks than asked for */
 }
 
-/* 5302h: min(Transaction Length, 4 KB) bytes of data, in and out */
+/*
+ * 5302h: Transaction Length bytes of data, in for a write, out for a
+ * read; room for both, whichever it is
+ */
 #define MEMREQ_LEN(p)	(FZ_P16(p, 0) % 0x1101)
-#define MEMREQ_DATA(p)	(MEMREQ_LEN(p) > 0x1000 ? 0x1000 : MEMREQ_LEN(p))
 VAR_IN(cxlmi_cmd_fmapi_send_ld_cxlio_mem_request,
        sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) +
-       MEMREQ_DATA(p))
+       MEMREQ_LEN(p))
 VAR_FIX(cxlmi_cmd_fmapi_send_ld_cxlio_mem_request,
 	cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req,
 	in->transaction_len = MEMREQ_LEN(p))
 VAR_RET(cxlmi_cmd_fmapi_send_ld_cxlio_mem_request,
 	cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req,
 	sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) +
-	MEMREQ_DATA(p))
+	MEMREQ_LEN(p))
 VAR_CALL(cxlmi_cmd_fmapi_send_ld_cxlio_mem_request)
 
 /* 5401h: room for LD Allocation List Limit entries */

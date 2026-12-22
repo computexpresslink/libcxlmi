@@ -4723,24 +4723,25 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	size_t pl_len;
-	uint16_t datalen, wr_len, return_size;
+	uint16_t wr_len, rd_len, return_size;
 	bool write;
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
 
-	/* 4KB maximum */
-	datalen = min(in->transaction_len, 0x1000);
-
 	/* Bit[23] of the field at 01h: the Transaction Type, 1 for a write */
 	write = CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
 		CXLMI_CXLIO_TRANSACTION_WRITE;
 	/*
 	 * Transaction Data is "Write data. Valid only for write transactions"
-	 * (Table 7-43): a read sends none.
+	 * (Table 7-43): a read sends none. Transaction Length is "up to a
+	 * maximum of 4 KB (1000h)", for the device to enforce: any 16-bit
+	 * length fits in a request, and it is sent as given, with that many
+	 * bytes of data, or room for that many bytes of Return Data.
 	 */
-	wr_len = write ? datalen : 0;
+	wr_len = write ? in->transaction_len : 0;
+	rd_len = write ? 0 : in->transaction_len;
 
 	req_sz = sizeof(*req_pl) + sizeof(*req) + wr_len;
 	req = calloc(1, req_sz);
@@ -4758,7 +4759,7 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	req_pl->transaction_addr = cpu_to_le64(in->transaction_addr);
 	memcpy(req_pl->transaction_data, in->transaction_data, wr_len);
 
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + datalen;
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + rd_len;
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
@@ -4779,10 +4780,10 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	/* Return Data is read data, and valid only for a read */
 	if (!write) {
 		pl_len = cci_msg_pl_length(rsp);
-		if (return_size > datalen) {
+		if (return_size > rd_len) {
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Send LD CXL.io Memory Request: %u bytes returned, %u asked\n",
-				  return_size, datalen);
+				  return_size, rd_len);
 			return -EOVERFLOW;
 		}
 		if (pl_len < sizeof(*rsp_pl) ||

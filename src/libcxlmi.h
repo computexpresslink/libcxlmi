@@ -2406,11 +2406,12 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: the request, followed, for a write (Bit[23] of the field at 01h
- *	set), by min(@in->transaction_len, 4 KB) bytes of Transaction Data.
- *	A read sends none: Transaction Data is "Valid only for write
- *	transactions" (CXL r4.0 Table 7-43).
+ *	set), by @in->transaction_len bytes of Transaction Data. A read
+ *	sends none: Transaction Data is "Valid only for write transactions"
+ *	(CXL r4.0 Table 7-43). Transaction Length is sent as given, above
+ *	its "maximum of 4 KB (1000h)" too: the device answers that.
  * @ret: Return Size, and for a read the Return Data: it must have room for
- *	min(@in->transaction_len, 4 KB) bytes of return_data. For a write
+ *	@in->transaction_len bytes of return_data. For a write
  *	(Bit[23] of the field at 01h set), Return Data is not valid and is
  *	not copied.
  *
