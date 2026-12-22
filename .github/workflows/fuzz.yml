@@ -43,13 +43,6 @@ jobs:
         env:
           CC: clang
 
-      # The one static build of the workflows: the globals its archive
-      # defines, which a program linking it gets, are all the library's.
-      # (meson test's archive-symbols does not run here: sanitizer builds
-      # leave it out.)
-      - name: Check the static archive's symbols
-        run: scripts/check-symbols.py build/src/libcxlmi.a
-
       - name: Upload the failing inputs
         if: failure()
         uses: actions/upload-artifact@v7

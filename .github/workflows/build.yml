@@ -175,6 +175,12 @@ jobs:
             arch: x86-64
             os: ubuntu-24.04
             configure: -Dlibdbus=enabled -Dmctpd=codeconstruct
+          # The shared library and the static archive, so that meson test
+          # checks the symbols of both (exported-symbols, archive-symbols)
+          - name: both
+            arch: x86-64
+            os: ubuntu-24.04
+            configure: -Ddefault_library=both
           # ARM64 configurations
           - name: minimal
             arch: arm64
