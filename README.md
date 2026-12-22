@@ -43,7 +43,7 @@ providing basic logging information. And once finished with it, the
 
 - `struct cxlmi_endpoint`: A CXL component may include different types
 of CCIs, which operate independently. As such library endpoint represents
-a specific type: either MCTP-based or the Linux ioctl interface for raw
+a specific type: either MCTP-based or the Linux ioctl interface to the
 primary Mailbox registers. For MCTP, an endpoint will be the component
 that holds the MCTP address (EID), and receives request messages. Endpoint
 creation is done by opening an MCTP endpoint through `cxlmi_open_mctp()`.
@@ -125,7 +125,14 @@ Component discovery
   already open are left alone, and the number of newly opened ones is returned.
 
 - Individual, Linux-specific `device` endpoint by using `cxlmi_open()`. This
-  is for in-band communication through ioctl for Mailbox based raw CXL commands.
+  is for in-band communication with the primary Mailbox through the kernel's
+  CXL mailbox ioctl, which needs Linux 5.19 or later. At open, the library
+  asks the kernel which of its named commands it has for the device
+  (`CXL_MEM_QUERY_COMMANDS`): a command whose opcode has one is sent as
+  that named command, any other as a raw command, see "Commands over the
+  ioctl" in the [FAQ](#faq). A failure of that query fails the open, with
+  its `errno`; a device whose ioctl has no query (`ENOTTY`) has every
+  command sent raw.
 
 - Enumerate all Linux CXL devices with `cxlmi_scan()`. This function scans the
   `/dev/cxl/` directory for available CXL devices and opens each one found.
@@ -408,6 +415,14 @@ verify, when appropriate, against the `CXLMI_RET_BACKGROUND` value.
    }
    ```
 
+Over the Linux mailbox ioctl, a command the kernel refuses returns `-1` with
+the kernel's `errno`, as `CXL_MEM_SEND_COMMAND` gives it: `EPERM` for a raw
+command it does not take, `ENOTTY` for a named command the device does not
+list in its Command Effects Log, `EBUSY` for one the kernel keeps to itself
+or whose input it does not allow, `ENOMEM` for a size it does not take, and
+`EINVAL` for an input larger than the mailbox payload, or, raw, an output
+larger than it. The library does not send a refused command another way.
+
 Note that CXL does not specify background contexts, so users polling for
 bg command completions can race with hardware starting a new command.
 
@@ -529,6 +544,76 @@ full freedom to send any command to any device. `libcxl`, on the other hand,
 is very much tied to Linux, acting as wrappers for sysfs and ioctl interfaces,
 and hence provides more safety by the CXL driver itself.
 
+- Commands over the ioctl
+
+  The kernel's CXL mailbox ioctl (`/dev/cxl/memN`) sends a command either
+  as one of its named commands, which it checks and which need nothing
+  more, or as a raw command, which it only takes when built with
+  `CONFIG_CXL_MEM_RAW_COMMANDS=y` and not under kernel lockdown, and
+  refuses otherwise with `EPERM`. An `ioctl` endpoint sends the opcodes
+  the kernel has named commands for as those, and every other one raw.
+  Which way an opcode goes is fixed at open, by what
+  `CXL_MEM_QUERY_COMMANDS` lists: a refused command is not sent the other
+  way. The named commands, by the Linux release that added them:
+
+  | Opcode | Command | Linux |
+  |--------|---------|-------|
+  | `0200h` | Get FW Info | 5.12 |
+  | `0400h` | Get Supported Logs | 5.12 |
+  | `0401h` | Get Log | 5.12 |
+  | `4000h` | Identify Memory Device | 5.12 |
+  | `4100h` | Get Partition Info | 5.12 |
+  | `4102h` | Get LSA | 5.12 |
+  | `4200h` | Get Health Info | 5.12 |
+  | `4101h` | Set Partition Info | 5.14 |
+  | `4103h` | Set LSA | 5.14 |
+  | `4201h`, `4202h` | Get and Set Alert Configuration | 5.14 |
+  | `4203h`, `4204h` | Get and Set Shutdown State | 5.14 |
+  | `4303h` | Get Scan Media Capabilities | 5.14 |
+  | `4300h`-`4302h`, `4304h`, `4305h` | Get Poison List, Inject and Clear Poison, Scan Media, Get Scan Media Results | 5.14 to 6.3 |
+  | `0300h` | Get Timestamp | 6.8 |
+  | `0402h`, `0403h`, `0405h` | Get Log Capabilities, Clear Log, Get Supported Logs Sub-List | 6.10 |
+
+  So with raw commands off, these are what an `ioctl` endpoint can send;
+  Identify (`0001h`), Background Operation Status, the event, firmware
+  transfer and every other command fail with `EPERM`.
+
+  A named command must be one the device lists in its Command Effects Log,
+  or the kernel refuses it with `ENOTTY` (sent raw, the device answered
+  Unsupported). The kernel refuses Set LSA and Set Shutdown State with
+  `EBUSY` while its NVDIMM bridge (`CONFIG_CXL_PMEM`) has the device, Clear
+  Log for any log but the Vendor Debug Log, and Set Partition Info with
+  Immediate set. Set Partition Info is sent with 10 bytes of input: the
+  kernel takes no other size, though Table 8-311 has 9, so the library
+  pads it with a zero byte, as ndctl does; no other command is padded.
+  The ioctl transport needs Linux 5.19 or later. Up to 5.18, before
+  6dd0e5cc87b3 ("cxl/mbox: Move cxl_mem_command construction to helper
+  funcs") went into 5.19, the kernel copied out as much of a named
+  command's variable-size output (Get Supported Logs, Get Log, Get LSA,
+  Get Poison List, Get Scan Media Results) as the device gave, up to the
+  mailbox payload size, whatever `out.size` said, so past the end of the
+  library's buffer; from 5.19 it copies no more than `out.size`, as for
+  a raw command. The library does not check the kernel's version.
+
+  Some commands the kernel refuses whichever way they are sent. Linux 6.4
+  made Get Poison List, Inject Poison, Clear Poison, Scan Media and Get
+  Scan Media Results named commands no more (on 5.14 to 6.3 they go
+  named), and refuses them raw, as it already did Scan Media and Get Scan
+  Media Results: they fail with `EPERM`, as the kernel keeps poison and
+  media scanning to itself, or, Get Poison List and Get Scan Media
+  Results, with `EINVAL` when the mailbox payload is smaller than the
+  output the library asks for, which the kernel checks first. Raw, it
+  also refuses Activate FW and the Sanitize and security command sets
+  (`44h`-`46h`), which have no named commands, unless its
+  `raw_allow_all` debugfs switch is set; and Set
+  Partition Info, Set LSA and Set Shutdown State, which go named, and so
+  get the named commands' checks (`EBUSY`, `ENOTTY`) even with that
+  switch set. Get Supported Features, Get Feature and Set Feature have no
+  named commands, and from Linux 7.3 the kernel refuses them raw too: it
+  gives them to its CXL fwctl driver (`/dev/fwctl/`), which the library
+  does not use, so over the ioctl they fail with `EPERM`. Over MCTP none
+  of this applies.
+
 - What CXL version does this library support? Similar to how qemu and the kernel
 driver work, libcxlmi loosely supports all versions of the CXL specification.
 While originally developed against 3.1, it also supports functionality from
@@ -540,12 +625,16 @@ Requirements
 1. x86-64 or arm64 architecture, or a 32-bit x86/ARM or a 64-bit RISC-V
    target built with one of the cross files described under Build.
 
-2. Linux kernel v5.15+ for MCTP support (as well as header files).
+2. Linux kernel v5.15+ for MCTP support (as well as header files), and
+   v5.19+ for the ioctl transport (see "Commands over the ioctl" in the
+   [FAQ](#faq)).
 
 3. Enabling use of aspeed-i2c with ACPI **out-of-tree** series
    https://lore.kernel.org/all/20230531100600.13543-1-Jonathan.Cameron@huawei.com/
 
-4. Kernel configurations enabled (and RAW command support for ioctl):
+4. Kernel configurations enabled (raw command support only for the ioctl
+   commands that have no named command, see "Commands over the ioctl" in
+   the [FAQ](#faq)):
    ```
    CONFIG_MCTP_TRANSPORT_I2C=y
    CONFIG_MCTP=y

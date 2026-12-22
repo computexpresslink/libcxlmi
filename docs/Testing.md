@@ -159,9 +159,21 @@ standard method for communicating with CXL devices on Linux.
 ```
 
 **Requirements:**
-- Linux kernel with CXL support (`CONFIG_CXL_BUS`, `CONFIG_CXL_PCI`, `CONFIG_CXL_MEM`)
-- Raw commands enabled (`CONFIG_CXL_MEM_RAW_COMMANDS=y`)
+- Linux 5.19 or later, with CXL support (`CONFIG_CXL_BUS`, `CONFIG_CXL_PCI`,
+  `CONFIG_CXL_MEM`)
+- Raw commands enabled (`CONFIG_CXL_MEM_RAW_COMMANDS=y`, and no kernel
+  lockdown) for the commands the kernel has no named command for
 - Read/write access to `/dev/cxl/memX`
+
+The library sends the commands the kernel has named commands for (Identify
+Memory Device, Get Health Info, Get Supported Logs, Get Log, Get LSA and
+Set LSA, Get Timestamp and others, see "Commands over the ioctl" in the
+README's FAQ) as those, so these run with raw commands off too; the others
+then fail with `EPERM`, which the tests report as a skip. A named command
+the device does not list in its Command Effects Log fails with `ENOTTY`,
+also a skip: QEMU's type 3 device (11.1) lists no Get Health Info, Set
+Partition Info, Get or Set Shutdown State, Get Log Capabilities, Clear Log
+or Get Supported Logs Sub-List.
 
 #### MCTP Transport (Management Component Transport Protocol)
 
@@ -267,6 +279,11 @@ CONFIG_CXL_ACPI=y
 CONFIG_CXL_MEM=y
 CONFIG_CXL_MEM_RAW_COMMANDS=y
 ```
+
+Without `CONFIG_CXL_MEM_RAW_COMMANDS`, only the commands that have named
+commands in the kernel run, and the rest skip (`EPERM`). With
+`CONFIG_CXL_PMEM`, the kernel keeps Set LSA and Set Shutdown State to
+itself while its NVDIMM bridge has the persistent device (`EBUSY`).
 
 #### Automated QEMU Testing
 
@@ -1155,7 +1172,7 @@ Management Command (5300h) and Fabric Crawl Out (5701h) hops of up to
 which `meson test` runs and which needs no device, kernel support or
 privileges. Its `tests/fake-transport.c` defines `open()`, `close()`,
 `ioctl()`, `socket()` and `sendto()` in the test executable, so the library's
-calls reach a fake component: `/dev/cxl/<name>` and `CXL_MEM_SEND_COMMAND`
+calls reach a fake component: `/dev/cxl/<name>` and its ioctls
 behave as the kernel's mailbox ioctl does, and an `AF_MCTP` socket is one end
 of a local socket pair. It also defines `opendir()` and `stat()`, so that
 `/dev/cxl` can be a directory the test fills, for `cxlmi_scan()` and a
@@ -1168,6 +1185,13 @@ Length, a short reply, a reply held back until the next command, replies to
 other requests that keep coming, the payload of the reply, or a failing ioctl
 or send. A case that runs
 over both transports must give the same result on each.
+
+`tests/ioctl-tests.c`, against the same fake, covers which way an ioctl
+endpoint sends each command: the `CXL_MEM_QUERY_COMMANDS` lists of Linux
+6.1, 6.4 and 7.4, with and without raw commands, IDs the library does not
+know, the named or raw command each opcode goes as (every opcode that has
+a named command, against a table of the test's own), the sizes it is sent
+with, and the kernel's errors, each from a single ioctl.
 
 ## Usage
 
