@@ -343,7 +343,11 @@ comes whole; if that cannot be read, the command fails with its negative
 errno, or `-EINVAL` for a value that is not a payload size, and nothing
 is sent. Note that CXL r4.0 Table 8-397 has 5300h and 5701h as
 Prohibited on the Type 1/2/3 Device Mailbox and the Switch Host Mailbox,
-so a component that follows it does not take them there.
+so a component that follows it does not take them there. Section 2.5
+says otherwise for one case: the LD Pool CCI of a Multi-Headed Device
+"can be accessed via the Tunnel Management Command command through a
+head's Mailbox CCI". The library sends a tunnel over the ioctl as it
+is given, and leaves it to the component to refuse it.
 
 The kernel has no named command for 5809h, 580Ah or 580Bh either: over
 the ioctl, they are sent raw, and with raw commands off a command through
