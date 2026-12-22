@@ -461,7 +461,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 		}
 
 		rc[i] = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &get_poison_list_req[i],
-						  plist);
+						  plist, CXLMI_MAX_POISON_RECORDS);
 		if (rc[i])
 			goto out;
 		else {

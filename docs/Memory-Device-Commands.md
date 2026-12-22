@@ -344,7 +344,8 @@ Command name:
 int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_get_poison_list_req *in,
-			struct cxlmi_cmd_memdev_get_poison_list_rsp *ret);
+			struct cxlmi_cmd_memdev_get_poison_list_rsp *ret,
+			size_t max_records);
    ```
 
 ## Inject Poison (4301h)

@@ -1584,14 +1584,38 @@ int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_cmd_memdev_set_shutdown_state_req *in);
 
 /*
- * @ret has room for CXLMI_MAX_POISON_RECORDS Media Error Records. A device
- * that reports more fails the command with -EOVERFLOW.
+ * A number of Media Error Records a caller of
+ * cxlmi_cmd_memdev_get_poison_list() may make room for. It is the
+ * library's, not a limit of the specification.
  */
 #define CXLMI_MAX_POISON_RECORDS 256
+/**
+ * cxlmi_cmd_memdev_get_poison_list() - Get Poison List (4300h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Poison List Flags and Get Poison List Physical Address, and its
+ *	Length, the range to read the Poison List of.
+ * @ret: the output payload, with room for @max_records Media Error
+ *	 Records.
+ * @max_records: the number of records @ret has room for; 0 for none.
+ *
+ * The request limits the range the records are of, not their number
+ * (CXL r4.0 Table 8-320). A device that returns more than @max_records
+ * fails the command with -EOVERFLOW. The device sent them, and if it has
+ * more, the next request may carry on past them: Restart Request
+ * (CXLMI_POISON_LIST_RESTART_REQUEST) reads the list from its first entry
+ * again, where the device supports it (Table 8-321, Restart Ack). More
+ * room than a message can carry is taken as the room a message carries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
+ * if the device returns more than @max_records records, or -EPROTO if
+ * fewer than it reports.
+ */
 int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 					struct cxlmi_tunnel_info *ti,
 					struct cxlmi_cmd_memdev_get_poison_list_req *in,
-					struct cxlmi_cmd_memdev_get_poison_list_rsp *ret);
+					struct cxlmi_cmd_memdev_get_poison_list_rsp *ret,
+					size_t max_records);
 int cxlmi_cmd_memdev_inject_poison(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_inject_poison_req *in);

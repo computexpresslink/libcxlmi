@@ -353,7 +353,7 @@ static void test_old_kernel(void)
 	check_sent("6.1 Get Timestamp", RAW, 0x0300);
 
 	fake.inner_rc = CXLMI_RET_UNSUPPORTED;
-	rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &pl_req, &pl);
+	rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &pl_req, &pl, 0);
 	check(rc == CXLMI_RET_UNSUPPORTED, "6.1 Get Poison List: rc %d", rc);
 	check_sent("6.1 Get Poison List", 15, 0x4300);
 	check(fake.send_in_size == 0x10, "6.1 Get Poison List: in %u",
@@ -594,7 +594,8 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 	case 0x4300:
 		return cxlmi_cmd_memdev_get_poison_list(ep, NULL,
 				REQ(cxlmi_cmd_memdev_get_poison_list_req),
-				RSP(cxlmi_cmd_memdev_get_poison_list_rsp));
+				RSP(cxlmi_cmd_memdev_get_poison_list_rsp),
+				CXLMI_MAX_POISON_RECORDS);
 	case 0x4301:
 		return cxlmi_cmd_memdev_inject_poison(ep, NULL,
 				REQ(cxlmi_cmd_memdev_inject_poison_req));

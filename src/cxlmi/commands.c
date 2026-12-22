@@ -1919,7 +1919,8 @@ CXLMI_EXPORT int
 cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 		     struct cxlmi_tunnel_info *ti,
 		     struct cxlmi_cmd_memdev_get_poison_list_req *in,
-		     struct cxlmi_cmd_memdev_get_poison_list_rsp *ret)
+		     struct cxlmi_cmd_memdev_get_poison_list_rsp *ret,
+		     size_t max_records)
 {
 	struct cxlmi_cmd_memdev_get_poison_list_req *req_pl;
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *rsp_pl;
@@ -1927,6 +1928,7 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	size_t pl_len;
+	uint32_t room;
 	int i, rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x10);
@@ -1944,8 +1946,9 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 	req_pl->get_poison_list_phy_addr = cpu_to_le64(in->get_poison_list_phy_addr);
 	req_pl->get_poison_list_phy_addr_len = cpu_to_le64(in->get_poison_list_phy_addr_len);
 
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
-		 (CXLMI_MAX_POISON_RECORDS * sizeof(rsp_pl->records[0]));
+	/* the request limits the range, not the count (Table 8-320) */
+	rsp_sz = cci_rsp_room(sizeof(*rsp_pl), sizeof(rsp_pl->records[0]),
+			      max_records, &room);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
@@ -1964,8 +1967,7 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 		le64_to_cpu(rsp_pl->overflow_timestamp);
 	ret->media_error_record_count = le16_to_cpu(rsp_pl->media_error_record_count);
 	if (!cci_list_fits(ep, "media error records",
-			   ret->media_error_record_count,
-			   CXLMI_MAX_POISON_RECORDS)) {
+			   ret->media_error_record_count, room)) {
 		ret->media_error_record_count = 0;
 		return -EOVERFLOW;
 	}

@@ -448,7 +448,15 @@ VAR_RET(cxlmi_cmd_memdev_get_poison_list,
 	cxlmi_cmd_memdev_get_poison_list_req,
 	sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
 	CXLMI_MAX_POISON_RECORDS * sizeof(struct cxlmi_media_error_record))
-VAR_CALL(cxlmi_cmd_memdev_get_poison_list)
+static int call_cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
+						 struct cxlmi_tunnel_info *ti,
+						 void *in, void *ret,
+						 const uint8_t *p)
+{
+	(void)p;
+	return cxlmi_cmd_memdev_get_poison_list(ep, ti, in, ret,
+						CXLMI_MAX_POISON_RECORDS);
+}
 
 /* 4305h: room for CXLMI_MAX_SCAN_MEDIA_RECORDS records */
 static size_t ret_get_scan_media_results(const void *in, const uint8_t *p)
