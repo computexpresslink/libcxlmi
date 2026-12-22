@@ -17642,6 +17642,47 @@ static int test_response_fmapi_port_state_fewer_blocks(void)
 }
 
 /*
+ * The reserved bytes of what Identify Switch Device (5100h) and Get
+ * Physical Port State (5101h) return are 0, whatever the caller's buffer
+ * held: the commands set every byte of the blocks they return.
+ */
+static int test_response_fmapi_switch_reserved_zeroed(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) + 1];
+	uint8_t pl[4 + 0x10] = {0}, id_pl[0x49] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
+			sizeof(struct cxlmi_cmd_fmapi_port_state_info_block)];
+	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp id;
+	int rc_id, rc_ps;
+
+	req->num_ports = 1;
+	req->ports[0] = 7;
+	pl[0] = 1;		/* Number of Ports */
+	pl[4] = 7;		/* Port ID */
+	pl[4 + 0x03] = 0xa5;	/* Reserved */
+	id_pl[0x01] = 0xa5;	/* Reserved */
+	memset(ret_buf, 0xff, sizeof(ret_buf));
+	memset(&id, 0xff, sizeof(id));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x51, 0x00, CXLMI_RET_SUCCESS,
+				id_pl, sizeof(id_pl));
+	rc_id = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &id);
+	cxlmi_mock_set_response(test_ep, 0x51, 0x01, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc_ps = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc_id, CXLMI_RET_SUCCESS, "5100h failed");
+	ASSERT_EQ(id.rsv1, 0, "5100h Reserved byte at 01h");
+	ASSERT_EQ(rc_ps, CXLMI_RET_SUCCESS, "5101h failed");
+	ASSERT_EQ(ret->ports[0].rsv1, 0, "5101h Reserved byte at 03h");
+	return 0;
+}
+
+/*
  * Class B, fewer entries than the room holds, then appended bytes that
  * still fit in it: Get Supported Logs (0400h) of one log, its buffer room
  * for CXLMI_MAX_SUPPORTED_LOGS. The bytes after the counted entry reach
@@ -25379,6 +25420,7 @@ int main(void)
 	RUN_TEST(test_longer_reply_no_output);
 	RUN_TEST(test_longer_reply_list);
 	RUN_TEST(test_response_fmapi_port_state_fewer_blocks);
+	RUN_TEST(test_response_fmapi_switch_reserved_zeroed);
 	RUN_TEST(test_longer_reply_list_within_room);
 	RUN_TEST(test_longer_reply_requested_length);
 	RUN_TEST(test_longer_reply_data);
