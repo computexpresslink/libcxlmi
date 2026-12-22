@@ -2313,8 +2313,10 @@ int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,
 		       struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret);
 /*
- * @ret has room for @in->num_ports blocks. A device that returns more
- * fails the command with -EOVERFLOW, and a reply that holds fewer than it
+ * @ret has room for @in->num_ports blocks. The reply's Number of Ports,
+ * "Number of port information blocks returned" (CXL r4.0 Table 7-20), may
+ * be fewer: @ret->num_ports is that many. A device that returns more fails
+ * the command with -EOVERFLOW, and a reply that holds fewer than it
  * reports with -EPROTO.
  */
 int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,

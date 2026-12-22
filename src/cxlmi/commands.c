@@ -4213,7 +4213,13 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -ENOMEM;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
+	/*
+	 * Number of Ports is "Number of port information blocks returned"
+	 * (Table 7-20), apart from the number requested (Table 7-19): the
+	 * reply's own count says how many blocks it holds.
+	 */
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz,
+			  sizeof(*rsp) + sizeof(*rsp_pl));
 	if (rc)
 		return rc;
 

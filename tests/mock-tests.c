@@ -25184,9 +25184,10 @@ static int count_call_set_qos_bw_limit(struct cxlmi_endpoint *ep,
  * blocks returned", of 10h (CXL r4.0 Tables 7-20, 7-21); Set LD
  * Allocations' Number of LDs blocks of 10h (Tables 7-51, 7-49); and the
  * Number of LDs fractions, of a byte, of Get and Set QoS Allocated BW and
- * QoS BW Limit (Tables 7-55, 7-56, 7-58, 7-59). The library asks for no
- * fewer than it sends: over the strict mock, as over MCTP, a reply with
- * fewer already failed.
+ * QoS BW Limit (Tables 7-55, 7-56, 7-58, 7-59). For all but 5101h, the
+ * library asks for no fewer than it sends: over the strict mock, as over
+ * MCTP, a reply with fewer already failed. 5101h takes fewer blocks than
+ * it asked for, but not fewer than its count.
  */
 static int test_counts_fmapi_switch_mld(void)
 {
