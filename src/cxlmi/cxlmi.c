@@ -1356,6 +1356,13 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
  * Over the mailbox ioctl, the kernel sends the first hop's command (5300h
  * or 5701h) as a raw command, in a CCI message of its own: hand it the
  * payload of t.msg[0], and unwrap the payload it returns.
+ *
+ * Its response is asked for as much of as the mailbox holds: the kernel
+ * refuses a raw command whose out.size is more than its payload size
+ * (drivers/cxl/core/mbox.c), and copies out no more than the device
+ * returned. So the response comes whole, however much longer than the
+ * command asks for its own reply is (CXL r4.0 Section 8.2.10), and every
+ * hop's Response Length is checked against it, as tunnel_unwrap() does.
  */
 static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 			     const struct cxlmi_tunnel_info *ti, int n,
@@ -1379,7 +1386,9 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 	if (rc)
 		goto out;
 
-	t_rsp_sz = tunnel_rsp_size(&t, rsp_msg_sz) - sizeof(struct cxlmi_cci_msg);
+	rc = ioctl_payload_max(ep, &t_rsp_sz);
+	if (rc)
+		goto out;
 	t_rsp = calloc(1, t_rsp_sz);
 	if (!t_rsp) {
 		rc = -ENOMEM;

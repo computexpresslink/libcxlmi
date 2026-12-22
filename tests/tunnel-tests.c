@@ -1244,10 +1244,9 @@ static void test_security_receive_length(struct env *e)
  * A vendor command (C000h-FFFFh) whose reply is longer than the buffer:
  * the library cannot tell a field appended to it (CXL r4.0 Section
  * 8.2.10) from the rest. A well-formed one fails with -EOVERFLOW, and the
- * buffer and its size are left alone; one whose Message Payload Length
- * (Table 7-16) is not its length is malformed: -EPROTO. Through a tunnel
- * over the ioctl, one more than a byte longer is cut by the ioctl's room
- * for the tunnel response before the library sees it: -EPROTO.
+ * buffer and its size are left alone, by one byte or by many; one whose
+ * Message Payload Length (Table 7-16) is not its length is malformed:
+ * -EPROTO.
  */
 static void test_vendor_long_reply(struct env *e)
 {
@@ -1270,9 +1269,8 @@ static void test_vendor_long_reply(struct env *e)
 			out_sz = 10;
 			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
 						       out, 0, &out_sz);
-			check(rc == (sz == 20 && p > NR_TUNNELS ? -EPROTO :
-				     -EOVERFLOW) &&
-			      out_sz == 10 && out[0] == 0xaa,
+			check(rc == -EOVERFLOW && out_sz == 10 &&
+			      out[0] == 0xaa,
 			      "%s, vendor command, %zu byte reply in 10: rc=%d size=%zu",
 			      name, sz, rc, out_sz);
 		}
@@ -1501,8 +1499,10 @@ static void test_short_payload(struct env *e, int t)
  * later revision appends (CXL r4.0 Section 8.2.10), which the command
  * ignores, by one byte, by many, and by more than one AF_MCTP read of the
  * command's own size would take. Every hop's Response Length still adds
- * up. Over MCTP, directly and through each tunnel, and directly over the
- * ioctl, which copies no more than it is asked for.
+ * up. Over MCTP, directly and through each tunnel, and over the ioctl:
+ * directly, where it copies no more than it is asked for, and through
+ * each tunnel, whose response it is asked for as much of as the mailbox
+ * holds (payload_max).
  */
 static void test_long_payload(struct env *e)
 {
@@ -1537,13 +1537,114 @@ static void test_long_payload(struct env *e)
 		check(rc == 0 && identify_parsed(&id),
 		      "ioctl direct, Identify payload of 18 + %zu bytes: rc=%d",
 		      extra[x], rc);
+
+		for (i = 0; i < NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+			fake_reset();
+			fake.inner_pl_len = 18 + extra[x];
+			rc = identify(e->ep[T_IOCTL], &ti, &id);
+			check(rc == 0 && identify_parsed(&id) &&
+			      fake.send_out_size == FAKE_PAYLOAD_SIZE &&
+			      hops_sent(&ti),
+			      "ioctl %s, Identify payload of 18 + %zu bytes: rc=%d, out.size %u",
+			      tunnels[i].name, extra[x], rc,
+			      fake.send_out_size);
+		}
 	}
+}
+
+/*
+ * Over the ioctl, a tunnel's response is asked for as much of as the
+ * mailbox holds: the memdev's payload_max, read once, at the first
+ * tunnelled command; the kernel refuses a raw command that asks for
+ * more (drivers/cxl/core/mbox.c). One that cannot be read, or is not a
+ * size, fails the command, and nothing is sent; it is read again at the
+ * next. A response longer than payload_max is cut off by the kernel,
+ * and its Response Lengths no longer add up.
+ */
+static void test_ioctl_tunnel_payload_max(void)
+{
+	struct cxlmi_tunnel_info ti = tunnels[0].ti;
+	static const char *const bad[] = { "\n", "x\n", "0\n", "-1\n",
+					   " 4096\n", "4096x\n", "",
+					   "2097152\n",
+					   "99999999999999999999999\n" };
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_endpoint *ep;
+	struct cxlmi_ctx *ctx;
+	int rc, hits;
+	size_t i;
+
+	ctx = cxlmi_new_ctx(stderr, LOG_CRIT);
+	check(ctx != NULL, "payload_max: no context");
+	if (!ctx)
+		return;
+	cxlmi_set_probe_enabled(ctx, false);
+	fake_reset();
+	ep = cxlmi_open(ctx, "mem7");
+	check(ep != NULL, "payload_max: cannot open mem7");
+	if (!ep)
+		goto out;
+	check(cxlmi_endpoint_enable_fmapi(ep) == 0,
+	      "payload_max: cannot enable FM-API");
+
+	hits = fake.ioctl_hits;
+	fake_reset();
+	fake.payload_max_errno = EACCES;
+	rc = identify(ep, &ti, &id);
+	check(rc == -EACCES && fake.ioctl_hits == hits,
+	      "payload_max that cannot be read: rc=%d", rc);
+
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		hits = fake.ioctl_hits;
+		fake_reset();
+		fake.payload_max = bad[i];
+		rc = identify(ep, &ti, &id);
+		check(rc == -EINVAL && fake.ioctl_hits == hits,
+		      "payload_max of \"%s\": rc=%d", bad[i], rc);
+	}
+
+	fake_reset();
+	fake.payload_max = "256\n";
+	rc = identify(ep, &ti, &id);
+	check(rc == 0 && identify_parsed(&id) && fake.send_out_size == 256 &&
+	      fake.payload_max_hits == 1,
+	      "payload_max of 256: rc=%d, out.size %u", rc,
+	      fake.send_out_size);
+
+	/* read once: a later change is not seen */
+	fake_reset();
+	fake.inner_pl_len = 256;
+	rc = identify(ep, &ti, &id);
+	check(rc == -EPROTO && fake.send_out_size == 256 &&
+	      fake.payload_max_hits == 0,
+	      "a response longer than payload_max: rc=%d, out.size %u", rc,
+	      fake.send_out_size);
+
+	/* not read for a command sent directly */
+	cxlmi_close(ep);
+	fake_reset();
+	ep = cxlmi_open(ctx, "mem7");
+	check(ep != NULL, "payload_max: cannot open mem7 again");
+	if (!ep)
+		goto out;
+	fake_reset();
+	fake.payload_max_errno = EACCES;
+	rc = identify(ep, NULL, &id);
+	check(rc == 0 && fake.payload_max_hits == 0,
+	      "payload_max read for a direct command: rc=%d", rc);
+	cxlmi_close(ep);
+out:
+	cxlmi_free_ctx(ctx);
 }
 
 /*
  * A longer reply is checked whole: a Message Payload Length that is not
  * its length, at the command or at any hop, or a Response Length that is
- * not, fails it with -EPROTO, as for a reply of the command's own size
+ * not, fails it with -EPROTO, as for a reply of the command's own size.
+ * Over MCTP, and over the ioctl through each tunnel, where the kernel
+ * builds the outermost message itself.
  */
 static void test_long_payload_lengths(struct env *e)
 {
@@ -1581,6 +1682,34 @@ static void test_long_payload_lengths(struct env *e)
 				check(rc == -EPROTO,
 				      "mctp %s, long reply, Response Length %+d at depth %d: rc=%d",
 				      name, skew, d, rc);
+			}
+		}
+	}
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+		int n = nhops(&ti);
+
+		for (d = 0; d <= n; d++) {
+			for (skew = -1; skew <= 1; skew += 2) {
+				if (d) {
+					fake_reset();
+					fake.inner_pl_len = 18 + 100;
+					fake.pl_skew[d] = skew;
+					rc = identify(e->ep[T_IOCTL], &ti, &id);
+					check(rc == -EPROTO,
+					      "ioctl %s, long reply, Payload Length %+d at depth %d: rc=%d",
+					      tunnels[i].name, skew, d, rc);
+				}
+				if (d == n)
+					continue;
+				fake_reset();
+				fake.inner_pl_len = 18 + 100;
+				fake.len_skew[d] = skew;
+				rc = identify(e->ep[T_IOCTL], &ti, &id);
+				check(rc == -EPROTO,
+				      "ioctl %s, long reply, Response Length %+d at depth %d: rc=%d",
+				      tunnels[i].name, skew, d, rc);
 			}
 		}
 	}
@@ -3192,10 +3321,12 @@ int main(void)
 	test_response_length(&e, T_MCTP);
 	test_response_length(&e, T_IOCTL);
 	test_hop_tail(&e, T_MCTP);
+	test_hop_tail(&e, T_IOCTL);
 	test_short_payload(&e, T_MCTP);
 	test_short_payload(&e, T_IOCTL);
 	test_long_payload(&e);
 	test_long_payload_lengths(&e);
+	test_ioctl_tunnel_payload_max();
 	test_truncated(&e, T_MCTP);
 	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);

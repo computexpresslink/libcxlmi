@@ -54,9 +54,7 @@ no room for it. A malformed reply, such as one whose Message Payload Length
 is not its length, or one a transport cut short before the library could
 check it, still fails with `-EPROTO`. The reply is received into room for
 one byte more than `*ret_size`, to tell one that fills `ret` from one that
-does not fit. Sent directly over the Linux mailbox ioctl, no more is asked for
-than the mailbox payload size, the most the kernel copies out, so a reply that
-fills the mailbox is taken in a buffer of that size. Through a tunnel over the
-ioctl, the room of the tunnel responses carrying the reply may not exceed the
-mailbox payload size, which `/sys/bus/cxl/devices/memX/payload_max` gives, or
-the kernel fails the ioctl, and the command, with `-EINVAL`.
+does not fit. Over the Linux mailbox ioctl, no more is asked for than the
+mailbox payload size, which `/sys/bus/cxl/devices/memX/payload_max` gives, the
+most the kernel copies out, so a buffer of that size takes a reply that fills
+the mailbox.

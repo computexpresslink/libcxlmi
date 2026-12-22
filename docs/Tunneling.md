@@ -330,10 +330,14 @@ Over the Linux mailbox ioctl, the kernel has no named command for 5300h or
 5701h, so the first hop is sent as a raw command, with the rest of the
 path inside its payload; with raw commands off, it fails with `-EPERM`
 (see [Which commands can an ioctl endpoint send?](../README.md#which-commands-can-an-ioctl-endpoint-send)).
-The kernel's return code is that of the first hop. Note that CXL r4.0
-Table 8-397 has 5300h and 5701h as Prohibited on the Type 1/2/3 Device
-Mailbox and the Switch Host Mailbox, so a component that follows it does
-not take them there.
+The kernel's return code is that of the first hop. The first hop asks
+for as much output as the mailbox holds, the memdev's
+`/sys/bus/cxl/devices/memX/payload_max`, read once, so that the response
+comes whole; if that cannot be read, the command fails with its negative
+errno, or `-EINVAL` for a value that is not a payload size, and nothing
+is sent. Note that CXL r4.0 Table 8-397 has 5300h and 5701h as
+Prohibited on the Type 1/2/3 Device Mailbox and the Switch Host Mailbox,
+so a component that follows it does not take them there.
 
 The kernel has no named command for 5809h, 580Ah or 580Bh either: over
 the ioctl, they are sent raw, and with raw commands off a command through
@@ -351,7 +355,7 @@ the [README](../README.md#return-values)), and:
 
 | Return | When |
 |---|---|
-| `-EINVAL` | The path is not one the library can send, before anything is sent: a hop type it does not know, a hop's `id` too large for its type, a hop after the end of the path that is not 0, or a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop that is not the only one; or a proxy hop on an endpoint with no proxy buffer |
+| `-EINVAL` | The path is not one the library can send, before anything is sent: a hop type it does not know, a hop's `id` too large for its type, a hop after the end of the path that is not 0, or a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop that is not the only one; or a proxy hop on an endpoint with no proxy buffer; or, over the ioctl, a memdev `payload_max` that is not a payload size |
 | `-E2BIG` | A message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request or the command's shortest response does not fit the proxy buffer |
 | `-EOPNOTSUPP` | Over MCTP, the endpoint does not have FM-API enabled; on any transport, the command, or a proxied command's 5809h, is an FM-API one and FM-API is off |
 | `-EPROTO` | A hop's reply is malformed: its Response Length is more than the bytes received, or the message it counts does not agree with its own Message Payload Length or does not answer the request it carried; or a proxied response is longer than the room for it |

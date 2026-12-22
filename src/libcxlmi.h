@@ -773,6 +773,18 @@ struct cxlmi_tunnel_hop {
  * Multi-Headed Device, two for Fabric Crawl Out) and answer Unsupported
  * past that; the library does not enforce those limits.
  *
+ * The response to the first hop is received whole, however much longer
+ * than the command asks for its own reply is (fields appended by a later
+ * revision, CXL r4.0 Section 8.2.10). A hop's Response Length, the
+ * "Number of valid bytes in Response Message" (Tables 7-40 and 7-116),
+ * may not be more than the bytes received, and bytes after the message
+ * it counts are ignored. Over the Linux mailbox ioctl, it is asked for as
+ * much as the mailbox holds, the memdev's
+ * /sys/bus/cxl/devices/memX/payload_max, read the first time a command
+ * needs it and kept: if it cannot be read, the command fails with that
+ * negative errno, or -EINVAL if it is not a payload size, before anything
+ * is sent.
+ *
  * Declare one with the DEFINE_CXLMI_TUNNEL*() macros below; their hops
  * may be variables, e.g. one hop further than a component already
  * reached.
@@ -1536,13 +1548,10 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
  *
  * The reply is received into room for one byte more than *@ret_size, to
  * tell Data that fills @ret from Data that does not fit, on every
- * transport. Sent directly over the Linux mailbox ioctl, no more is asked
- * for than the mailbox payload size, the most the kernel copies out: a
- * reply that fills it is taken in a buffer of that size. Through a
- * tunnel over the ioctl, the room of the tunnel responses carrying it may
- * not exceed the mailbox payload size, which
- * /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails the
- * ioctl, and the command, with -EINVAL. The kernel also refuses
+ * transport. Over the Linux mailbox ioctl, no more is asked for than the
+ * mailbox payload size, which /sys/bus/cxl/devices/memX/payload_max
+ * gives, the most the kernel copies out, so a buffer of that size takes a
+ * reply that fills the mailbox. The kernel also refuses
  * Security Passthrough (46h) sent directly as a raw command, with -EPERM,
  * unless its raw_allow_all debugfs option is set.
  *
@@ -3144,17 +3153,15 @@ int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
  * payload, so it cannot tell a field appended to it (CXL r4.0 Section
  * 8.2.10) from the rest: a reply longer than *@ret_size, or any payload
  * when @ret is NULL, fails the command with -EOVERFLOW: it is well formed,
- * but there is no room for it. A malformed reply, such as one whose Message
- * Payload Length is not its length, or one a transport cut short before
- * the library could check it, fails with -EPROTO. The reply is received
- * into room for one byte more than *@ret_size, to tell one that fills @ret
- * from one that does not fit, on every transport. Sent directly over the Linux
- * mailbox ioctl, no more is asked for than the mailbox payload size, the
- * most the kernel copies out: a reply that fills it is taken in a buffer
- * of that size. Through a tunnel over the ioctl, the room of the tunnel
- * responses carrying it may not exceed the mailbox payload size, which
- * /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails the
- * ioctl, and the command, with -EINVAL.
+ * but there is no room for it. A malformed reply, such as one whose
+ * Message Payload Length is not its length, or one a transport cut short
+ * before the library could check it, fails with -EPROTO. The reply is
+ * received into room for one byte more than *@ret_size, to tell one that
+ * fills @ret from one that does not fit, on every transport. Over the
+ * Linux mailbox ioctl, no more is asked for than the mailbox payload size,
+ * which /sys/bus/cxl/devices/memX/payload_max gives, the most the kernel
+ * copies out, so a buffer of that size takes a reply that fills the
+ * mailbox.
  *
  * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
  * component did not complete the command; a negative errno on any other

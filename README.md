@@ -529,7 +529,7 @@ none of this applies.
 | A named command the device does not list in its Command Effects Log; sent raw instead, the device would answer Unsupported | `-ENOTTY` |
 | A named command the kernel keeps to itself, or whose input it does not allow: Set LSA and Set Shutdown State while its NVDIMM bridge (`CONFIG_CXL_PMEM`) has the device, Clear Log for any log but the Vendor Debug Log, and Set Partition Info with Immediate set | `-EBUSY` |
 | A size the kernel does not take | `-ENOMEM` |
-| An input larger than the mailbox payload, or, for the first hop of a tunnel, sent raw, an output larger than it | `-EINVAL` |
+| An input larger than the mailbox payload | `-EINVAL` |
 | Get Poison List, Inject Poison, Clear Poison, Scan Media and Get Scan Media Results, from Linux 6.4: no longer named commands, and refused raw, as Scan Media and Get Scan Media Results already were, because the kernel keeps poison and media scanning to itself | `-EPERM` |
 | Activate FW, and the Sanitize and security command sets (`44h`-`46h`), which have no named commands, raw, unless the kernel's `raw_allow_all` debugfs switch is set | `-EPERM` |
 | Set Partition Info, Set LSA and Set Shutdown State, which the kernel refuses raw, and which go named, so get the named commands' checks even with `raw_allow_all` set | `-EBUSY`, `-ENOTTY` |
