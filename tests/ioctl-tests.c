@@ -200,18 +200,18 @@ static void test_mainline(void)
 	check(fake.send_in_size == 8 && fake.send_out_size == 64,
 	      "Get LSA: in %u out %u", fake.send_in_size, fake.send_out_size);
 
-	/* a variable output: as large as the library asks */
-	logs = calloc(1, sizeof(*logs) + CXLMI_MAX_SUPPORTED_LOGS *
+	/* a variable output: as large as the caller has room for */
+	logs = calloc(1, sizeof(*logs) + (CXLMI_MAX_SUPPORTED_LOGS + 2) *
 		      sizeof(logs->entries[0]));
 	if (!logs)
 		exit(1);
 	fake.inner_pl_len = 8;
 	fake.inner_pl = (const uint8_t[8]) { 0 };
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  CXLMI_MAX_SUPPORTED_LOGS + 2);
 	check(rc == 0, "Get Supported Logs: rc %d", rc);
 	check_sent("Get Supported Logs", 3, 0x0400);
-	check(fake.send_out_size == 8 + CXLMI_MAX_SUPPORTED_LOGS * 0x14,
+	check(fake.send_out_size == 8 + (CXLMI_MAX_SUPPORTED_LOGS + 2) * 0x14,
 	      "Get Supported Logs: out %u", fake.send_out_size);
 	fake.inner_pl = NULL;
 	free(logs);
