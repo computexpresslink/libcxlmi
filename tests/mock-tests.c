@@ -12159,6 +12159,79 @@ static int test_payload_event_requests_reserved(void)
 	return 0;
 }
 
+/*
+ * The reserved bits of the one-byte flags of Generic Component and
+ * Memory Device requests go out as 0: Set Feature Flags bits 31:4 (CXL
+ * r4.0 Table 8-280), Set Partition Info Flags bits 7:1 (Table 8-311),
+ * Valid and Enable Alert Actions bits 7:5 (Table 8-317), Set Shutdown
+ * State bits 7:1 (Table 8-319), and QoS Telemetry Control bits 7:2
+ * (Table 8-343).
+ */
+static int test_payload_memdev_flags_reserved(void)
+{
+	uint8_t feat_buf[sizeof(struct cxlmi_cmd_set_feature_req) + 1];
+	struct cxlmi_cmd_set_feature_req *feat = (void *)feat_buf;
+	struct cxlmi_cmd_memdev_set_partition_info_req part;
+	struct cxlmi_cmd_memdev_set_alert_config_req alert;
+	struct cxlmi_cmd_memdev_set_shutdown_state_req shut;
+	struct cxlmi_cmd_memdev_set_sld_qos_control_req qos;
+	uint8_t pl[5][64];
+	size_t sz[5];
+	int rc[5], i;
+
+	memset(feat_buf, 0xff, sizeof(feat_buf));
+	feat->offset = 0;
+	memset(&part, 0xff, sizeof(part));
+	part.volatile_capacity = 0x10000000;
+	memset(&alert, 0xff, sizeof(alert));
+	memset(&shut, 0xff, sizeof(shut));
+	memset(&qos, 0xff, sizeof(qos));
+	for (i = 0; i < 5; i++)
+		sz[i] = sizeof(pl[i]);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x05, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[0] = cxlmi_cmd_set_feature(test_ep, NULL, feat, 1);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[0], &sz[0]);
+	cxlmi_mock_set_response(test_ep, 0x41, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[1] = cxlmi_cmd_memdev_set_partition_info(test_ep, NULL, &part);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[1], &sz[1]);
+	cxlmi_mock_set_response(test_ep, 0x42, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[2] = cxlmi_cmd_memdev_set_alert_config(test_ep, NULL, &alert);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[2], &sz[2]);
+	cxlmi_mock_set_response(test_ep, 0x42, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[3] = cxlmi_cmd_memdev_set_shutdown_state(test_ep, NULL, &shut);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[3], &sz[3]);
+	cxlmi_mock_set_response(test_ep, 0x47, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[4] = cxlmi_cmd_memdev_set_sld_qos_control(test_ep, NULL, &qos);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[4], &sz[4]);
+	teardown();
+
+	for (i = 0; i < 5; i++)
+		ASSERT_EQ(rc[i], CXLMI_RET_SUCCESS, "command failed");
+
+	ASSERT_EQ(sz[0], 0x21, "0502h is 20h bytes and the data");
+	ASSERT_EQ(read_le32(&pl[0][0x10]), 0x0f, "Set Feature Flags 31:4 sent");
+	ASSERT_EQ(pl[0][0x16], 0xff, "Version");
+	ASSERT_EQ(pl[0][0x20], 0xff, "Feature Data");
+
+	ASSERT_EQ(sz[1], 9, "4101h is 9 bytes");
+	ASSERT_EQ(pl[1][8], 0x01, "Set Partition Info Flags 7:1 sent");
+
+	ASSERT_EQ(sz[2], 0x0c, "4202h is Ch bytes");
+	ASSERT_EQ(pl[2][0], 0x1f, "Valid Alert Actions 7:5 sent");
+	ASSERT_EQ(pl[2][1], 0x1f, "Enable Alert Actions 7:5 sent");
+	ASSERT_EQ(pl[2][2], 0xff, "Life Used threshold");
+
+	ASSERT_EQ(sz[3], 1, "4204h is 1 byte");
+	ASSERT_EQ(pl[3][0], 0x01, "Set Shutdown State 7:1 sent");
+
+	ASSERT_EQ(sz[4], 4, "4701h is 4 bytes");
+	ASSERT_EQ(pl[4][0], 0x03, "QoS Telemetry Control 7:2 sent");
+	ASSERT_EQ(pl[4][1], 0xff, "Egress Moderate Percentage");
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26233,6 +26306,7 @@ int main(void)
 	RUN_TEST(test_payload_event_notification_reserved);
 	RUN_TEST(test_payload_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_payload_event_requests_reserved);
+	RUN_TEST(test_payload_memdev_flags_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
