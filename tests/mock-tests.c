@@ -2974,18 +2974,26 @@ static int test_cmd_fmapi_get_ld_allocations(void)
 	req.start_ld_id = 0;
 	req.ld_allocation_list_limit = 4;
 
+	/* two LDs: the lesser of the limit, 4, and 2 blocks (Table 7-48) */
 	rsp->number_ld = 2;
 	rsp->ld_allocation_list_len = 2;
 	rsp->start_ld_id = 0;
+	rsp->ld_allocation_list[0].range_1_allocation_mult = cpu_to_le64(1);
+	rsp->ld_allocation_list[1].range_1_allocation_mult = cpu_to_le64(2);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
 	cxlmi_mock_set_response(test_ep, 0x54, 0x01, CXLMI_RET_SUCCESS,
-				rsp_buf, sizeof(rsp_buf));
+				rsp_buf, sizeof(*rsp) +
+				2 * sizeof(rsp->ld_allocation_list[0]));
 	rc = cxlmi_cmd_fmapi_get_ld_allocations(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret->number_ld, 2, "number_ld mismatch");
+	ASSERT_EQ(ret->ld_allocation_list_len, 2, "list length mismatch");
+	ASSERT_TRUE(ret->ld_allocation_list[1].range_1_allocation_mult == 2,
+		    "LD 1 Range 1 Allocation Multiplier");
 	return 0;
 }
 
