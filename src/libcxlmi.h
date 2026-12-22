@@ -1061,6 +1061,27 @@ int cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in,
 			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *ret);
+/**
+ * cxlmi_cmd_event_notification() - Event Notification (0106h).
+ * @ep: endpoint, that of the agent the notification goes to
+ * @ti: tunnel information, or NULL
+ * @in: the Event bitmask, &enum cxlmi_event_notify. Bits 14:5 are
+ *	reserved, and sent as 0.
+ *
+ * A notification that a component sends from its MCTP-based CCI to the
+ * agent that set its MCTP Event Interrupt Policy, CXL r4.0 Section
+ * 8.2.10.2.8: for code that plays a component, such as a test or an
+ * emulator. "It is only sent by CXL components. Any commands of this type
+ * received by a CXL component's MCTP-based CCI shall be silently
+ * discarded." To receive it, see cxlmi_notify_enable().
+ *
+ * "The recipient of this message may optionally acknowledge a
+ * notification by returning a response." The library waits for that
+ * response as for any other: -ETIMEDOUT may mean that the notification
+ * was delivered, but not acknowledged.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
