@@ -1137,9 +1137,12 @@ static void test_security_receive(struct cxlmi_endpoint *ep)
 
 	rc = cxlmi_cmd_memdev_security_receive(ep, get_tunnel_info(), &req,
 					       rsp_buf, &size);
+	if (rc == -EOVERFLOW) {
+		TEST_FAIL("security_receive", "reply longer than the buffer");
+		return;
+	}
 	if (rc == -EPROTO) {
-		TEST_FAIL("security_receive",
-			  "reply longer than the buffer, or malformed");
+		TEST_FAIL("security_receive", "malformed reply");
 		return;
 	}
 	if (rc == -EPERM) {

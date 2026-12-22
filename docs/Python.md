@@ -509,7 +509,7 @@ Security Receive takes its output buffer's size by reference the same way,
 but has no minimum length (no `ret_min` argument): on entry the size is the
 longest Data accepted, and on success it is set to the length of the Data
 the device returned. Data longer than the buffer fails with
-`-errno.EPROTO`:
+`-errno.EOVERFLOW`:
 
 ```python
 import ctypes

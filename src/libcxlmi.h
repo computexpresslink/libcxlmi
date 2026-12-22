@@ -1550,10 +1550,13 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
  * 8.2.10.9.7.2, see the SFSC), and its length varies (Table 8-342). As
  * the request (Table 8-341) has no allocation length, the device cannot
  * be told the size of @ret, and returns its Data whatever that size is.
- * Data longer than *@ret_size fails the command: the device sent it, so
- * it is lost to the caller, and whether it can be received again depends
- * on the Security Protocol. On success, the bytes of @ret past the Data
- * are set to 0.
+ * Data longer than *@ret_size fails the command with -EOVERFLOW: the reply
+ * is well formed, but there is no room for it. The device sent it, so it
+ * is lost to the caller, and whether it can be received again depends on
+ * the Security Protocol. A malformed reply, such as one whose Message
+ * Payload Length is not its length, or one a transport cut short before
+ * the library could check it, fails with -EPROTO. On success, the bytes
+ * of @ret past the Data are set to 0.
  *
  * The reply is received into room for one byte more than *@ret_size, to
  * tell Data that fills @ret from Data that does not fit, on every
@@ -1567,7 +1570,8 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
  * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
  * device did not complete the command; a negative errno on any other
  * failure: -EINVAL if the arguments do not fit together (nothing is sent),
- * -EPROTO if the Data is longer than *@ret_size or the reply is malformed.
+ * -EOVERFLOW if the Data is longer than *@ret_size, -EPROTO if the reply
+ * is malformed.
  */
 int cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,

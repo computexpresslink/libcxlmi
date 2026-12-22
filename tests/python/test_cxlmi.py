@@ -675,14 +675,15 @@ class TestSecurityReceive(unittest.TestCase):
         self.assertEqual(list(out), [1, 2, 3, 0, 0, 0, 0, 0])
 
     def test_too_long_reply(self):
-        """A reply longer than the buffer fails, leaving the size alone"""
+        """A reply longer than the buffer fails with EOVERFLOW, leaving the
+        size alone"""
         self.reply([1, 2, 3, 4, 5])
         out = (ctypes.c_uint8 * 4)()
         size = ctypes.c_size_t(ctypes.sizeof(out))
         rc = cxlmi.cxlmi_cmd_memdev_security_receive(self.ep, None,
                                                      ctypes.byref(self.req),
                                                      out, ctypes.byref(size))
-        self.assertEqual(rc, -errno.EPROTO)
+        self.assertEqual(rc, -errno.EOVERFLOW)
         self.assertEqual(size.value, 4)
 
     def test_empty_reply_no_buffer(self):

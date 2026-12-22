@@ -7437,10 +7437,11 @@ static int test_cmd_memdev_security_receive_exact(void)
 }
 
 /*
- * A reply longer than the buffer fails with EPROTO, strict (as MCTP cuts
- * the datagram off) or not (as the ioctl copies no more than was asked
- * for), by one byte or by many: nothing is written to the buffer, and the
- * size is not changed.
+ * A reply longer than the buffer fails with -EOVERFLOW, strict (as MCTP
+ * sees its length) or not (as the ioctl copies one byte more than the
+ * buffer holds), by one byte or by many: it is well formed, but there is
+ * no room for it. Nothing is written to the buffer, and the size is not
+ * changed.
  */
 static int test_cmd_memdev_security_receive_too_long(void)
 {
@@ -7458,7 +7459,8 @@ static int test_cmd_memdev_security_receive_too_long(void)
 					 CXLMI_RET_SUCCESS, strict,
 					 rooms[r] ? buf : NULL, rooms[r],
 					 &size, &sent);
-			ASSERT_EQ(rc, -EPROTO, "a reply longer than the buffer fails");
+			ASSERT_EQ(rc, -EOVERFLOW,
+				  "a reply longer than the buffer fails");
 			ASSERT_EQ(size, rooms[r], "size not changed on failure");
 			ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0xaa),
 				    "buffer not written on failure");
@@ -7472,7 +7474,7 @@ static int test_cmd_memdev_security_receive_too_long(void)
 		/* but not in 264 */
 		rc = secrecv_run(0x00, big, sizeof(big), CXLMI_RET_SUCCESS,
 				 strict, buf, 264, &size, &sent);
-		ASSERT_EQ(rc, -EPROTO, "300 byte reply, 264 of room");
+		ASSERT_EQ(rc, -EOVERFLOW, "300 byte reply, 264 of room");
 		ASSERT_EQ(size, 264, "size not changed on failure");
 	}
 	return 0;

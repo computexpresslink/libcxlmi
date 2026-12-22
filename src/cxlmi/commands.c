@@ -2468,12 +2468,16 @@ cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
+	/*
+	 * A well-formed reply, checked by the transport, whose Data does not
+	 * fit: not malformed, but there is no room for it.
+	 */
 	rsp_len = cci_msg_pl_length(rsp);
 	if (rsp_len > room) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "Security Receive: Data longer than the %zu bytes of room\n",
 			  room);
-		return -EPROTO;
+		return -EOVERFLOW;
 	}
 
 	if (room) {

@@ -1126,7 +1126,7 @@ static void test_security_receive_length(struct env *e)
 	uint8_t ret[300];
 	char name[64];
 	size_t p, i, r, size;
-	int rc;
+	int rc, skew;
 
 	for (p = 0; p < NR_PATHS; p++) {
 		ep = path(e, p, &ti, &tip, name, sizeof(name));
@@ -1162,11 +1162,29 @@ static void test_security_receive_length(struct env *e)
 			memset(ret, 0xaa, sizeof(ret));
 			size = sizeof(pl) - r;
 			rc = security_receive(ep, tip, 0, ret, &size);
-			check(rc == -EPROTO &&
+			check(rc == -EOVERFLOW &&
 			      size == sizeof(pl) - r &&
 			      all_bytes(ret, sizeof(ret), 0xaa),
 			      "%s, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
 			      name, sizeof(pl), sizeof(pl) - r, rc, size);
+		}
+
+		/*
+		 * a reply one byte longer than the buffer whose Message
+		 * Payload Length (Table 7-16) is not its length: malformed
+		 */
+		for (skew = -1; skew <= 1; skew += 2) {
+			fake_reset();
+			fake.inner_pl = pl;
+			fake.inner_pl_len = sizeof(pl);
+			fake.pl_skew[tip ? nhops(tip) : 0] = skew;
+			memset(ret, 0xaa, sizeof(ret));
+			size = sizeof(pl) - 1;
+			rc = security_receive(ep, tip, 0, ret, &size);
+			check(rc == -EPROTO && size == sizeof(pl) - 1 &&
+			      all_bytes(ret, sizeof(ret), 0xaa),
+			      "%s, Security Receive, %zu byte reply in %zu, Payload Length %+d: rc=%d",
+			      name, sizeof(pl), sizeof(pl) - 1, skew, rc);
 		}
 
 		/* an empty reply, with no buffer */
@@ -1215,7 +1233,7 @@ static void test_security_receive_length(struct env *e)
 		memset(ret, 0xaa, sizeof(ret));
 		size = sizeof(pl) - r;
 		rc = security_receive(ep, NULL, 0, ret, &size);
-		check(rc == -EPROTO && size == sizeof(pl) - r &&
+		check(rc == -EOVERFLOW && size == sizeof(pl) - r &&
 		      all_bytes(ret, sizeof(ret), 0xaa),
 		      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
 		      sizeof(pl), sizeof(pl) - r, rc, size);
@@ -3234,6 +3252,28 @@ static void test_gae_proxy_sizes(struct env *e)
 	check(rc == -EPROTO && fake.gae_wrote == 0x400 && out_size == 0x13,
 	      "proxy, a vendor response past the GAE's room: rc=%d, %ld written",
 	      rc, fake.gae_wrote);
+
+	/*
+	 * Security Receive Data a byte longer than the buffer, whole: as for
+	 * a vendor command, -EOVERFLOW, nothing written. (Table 8-308 makes
+	 * 4601h Prohibited on a GFD's Host Interface, so a GFD should fail it;
+	 * the length is checked the same way whatever the transport.)
+	 */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x14;
+	out_size = 0x13;
+	memset(out, 0x5a, 0x14);
+	{
+		struct cxlmi_cmd_memdev_security_receive_req sr = { 0 };
+
+		rc = cxlmi_cmd_memdev_security_receive(ep, &proxy, &sr, out,
+						       &out_size);
+	}
+	check(rc == -EOVERFLOW && out_size == 0x13 && out[0] == 0x5a &&
+	      fake.inner_opcode == 0x4601,
+	      "proxy, Security Receive Data a byte past the room: rc=%d, %zu bytes back",
+	      rc, out_size);
 
 	/*
 	 * Identify GFD of 94h bytes and more, fields appended by a later
