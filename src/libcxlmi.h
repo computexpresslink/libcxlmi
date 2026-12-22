@@ -1806,7 +1806,7 @@ int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
 
 /**
- * cxlmi_cmd_memdev_get_gfd_dc_region_ext_list() - Get GFD DC Region Extent
+ * cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists() - Get GFD DC Region Extent
  *	Lists (4904h).
  * @ep: endpoint
  * @ti: tunnel information, or NULL
@@ -1826,10 +1826,10 @@ int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
  * the GFD returns more extents than asked for, or -EPROTO if fewer than it
  * reports.
  */
-int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
 /**
  * cxlmi_cmd_memdev_gfd_dc_add() - GFD Dynamic Capacity Add (4907h).
@@ -1848,7 +1848,7 @@ int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
  * @ret: the Memory Group's extents after the add, as for Get GFD DC Region
  *	Extent Lists: all of them, unless more than Max Response Extent List
  *	Size. If Total Extent Count is more than Returned Extent Count, read
- *	the rest with cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(). The
+ *	the rest with cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(). The
  *	caller allocates it with room for @in->max_rsp_extents extents.
  *
  * The GFD adds all of the capacity or none of it. A Max Response Extent
@@ -1862,7 +1862,7 @@ int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
 /**
  * cxlmi_cmd_memdev_gfd_dc_release() - GFD Dynamic Capacity Release (4908h).
@@ -1889,7 +1889,7 @@ int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
 /**
  * cxlmi_cmd_memdev_gfd_dc_add_reference() - GFD Dynamic Capacity Add
@@ -2313,10 +2313,10 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in);
-int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *ep,
-			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req *in,
-			struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret);
+int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
+	struct cxlmi_tunnel_info *ti,
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret);
 int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_initiate_dc_add_req *in);

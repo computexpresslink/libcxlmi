@@ -976,15 +976,15 @@ static void test_set_dc_region_config(struct cxlmi_endpoint *ep)
 	TEST_PASS("set_dc_region_config");
 }
 
-static void test_get_dc_region_ext_list(struct cxlmi_endpoint *ep)
+static void test_get_dc_region_extent_lists(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
 	int rc;
 
 	rsp = calloc(1, sizeof(*rsp) + 8 * sizeof(rsp->extents[0]));
 	if (!rsp) {
-		TEST_FAIL("get_dc_region_ext_list", "allocation failed");
+		TEST_FAIL("get_dc_region_extent_lists", "allocation failed");
 		return;
 	}
 
@@ -992,19 +992,19 @@ static void test_get_dc_region_ext_list(struct cxlmi_endpoint *ep)
 	req.extent_count = 8;
 	req.start_ext_index = 0;
 
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, get_tunnel_info(), &req, rsp);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, get_tunnel_info(), &req, rsp);
 	if (is_unsupported(rc)) {
-		TEST_SKIP("get_dc_region_ext_list", "not supported");
+		TEST_SKIP("get_dc_region_extent_lists", "not supported");
 		free(rsp);
 		return;
 	}
 	if (rc) {
-		TEST_FAIL("get_dc_region_ext_list", rc_str(rc));
+		TEST_FAIL("get_dc_region_extent_lists", rc_str(rc));
 		free(rsp);
 		return;
 	}
 
-	TEST_PASS("get_dc_region_ext_list");
+	TEST_PASS("get_dc_region_extent_lists");
 	if (verbose) {
 		printf("           host_id: %u\n", rsp->host_id);
 		printf("           extents_returned: %u\n", rsp->extents_returned);
@@ -2489,7 +2489,7 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_dcd_info(ep);
 	test_get_host_dc_region_config(ep);
 	test_set_dc_region_config(ep);
-	test_get_dc_region_ext_list(ep);
+	test_get_dc_region_extent_lists(ep);
 	test_initiate_dc_add(ep);
 	test_initiate_dc_release(ep);
 	test_dc_add_reference(ep);

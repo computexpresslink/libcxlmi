@@ -2674,7 +2674,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	 */
 	count = in->extent_cnt > 8 ? 8 : in->extent_cnt;
 
-	arm_cci_request(ep, req, sizeof(*req_pl), DCD_CONFIG, GET_DYN_CAP_EXT_LIST);
+	arm_cci_request(ep, req, sizeof(*req_pl), DCD_CONFIG, GET_DYN_CAP_EXTENT_LIST);
 	req_pl = (struct cxlmi_cmd_memdev_get_dc_extent_list_req *)req->payload;
 	req_pl->extent_cnt = cpu_to_le32(count);
 	req_pl->start_extent_idx = cpu_to_le32(in->start_extent_idx);
@@ -3228,14 +3228,14 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
  */
 static int gfd_extent_list_parse(struct cxlmi_endpoint *ep,
 		struct cxlmi_cci_msg *rsp, uint32_t room,
-		struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+		struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *rsp_pl;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *rsp_pl;
 	struct cxlmi_cmd_memdev_gfd_extent *src, *dst;
 	size_t pl_len = cci_msg_pl_length(rsp);
 	uint32_t i, n;
 
-	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *)rsp->payload;
+	rsp_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *)rsp->payload;
 	n = le32_to_cpu(rsp_pl->extents_returned);
 
 	/* neither the response nor the caller has room for more */
@@ -3287,12 +3287,12 @@ static void gfd_extents_copy(struct cxlmi_cmd_memdev_gfd_extent *dst,
 	}
 }
 
-CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *req_pl;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz, rsp_sz_min;
@@ -3314,8 +3314,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoi
 		return -ENOMEM;
 
 	arm_cci_request(ep, req, sizeof(*req_pl), GFD_MANAGEMENT,
-			GFD_GET_DC_REGION_EXT_LIST);
-	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *)req->payload;
+			GFD_GET_DC_REGION_EXTENT_LISTS);
+	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *)req->payload;
 	req_pl->grp_id = cpu_to_le16(in->grp_id);
 	req_pl->extent_count = cpu_to_le32(count);
 	req_pl->start_ext_index = cpu_to_le32(in->start_ext_index);
@@ -3334,7 +3334,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoi
 CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
@@ -3396,7 +3396,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
@@ -5575,13 +5575,13 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
-CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *ep,
+CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
-				    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req *in,
-				    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret)
+				    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,
+				    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req *req_pl;
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp_pl;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *req_pl;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz, min_rsp_sz;
@@ -5597,8 +5597,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *e
 	if (!req)
 		return -ENOMEM;
 
-	arm_cci_request(ep, req, sizeof(*in), DCD_MANAGEMENT, GET_DC_REGION_EXTENT_LIST);
-	req_pl = (struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req *)req->payload;
+	arm_cci_request(ep, req, sizeof(*in), DCD_MANAGEMENT, GET_DC_REGION_EXTENT_LISTS);
+	req_pl = (struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *)req->payload;
 	req_pl->host_id = cpu_to_le16(in->host_id);
 	req_pl->extent_count = cpu_to_le32(in->extent_count);
 	req_pl->start_ext_index = cpu_to_le32(in->start_ext_index);
@@ -5615,7 +5615,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *e
 	if (rc)
 		return rc;
 
-	rsp_pl = (struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *) rsp->payload;
+	rsp_pl = (struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *) rsp->payload;
 	ret->host_id = le16_to_cpu(rsp_pl->host_id);
 	ret->start_ext_index = le32_to_cpu(rsp_pl->start_ext_index);
 	ret->extents_returned = le32_to_cpu(rsp_pl->extents_returned);

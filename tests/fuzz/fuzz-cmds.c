@@ -560,17 +560,17 @@ static int call_cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 
 /* 4904h: room for Extent Count extents */
 #define GFD_EXTS(p)	(FZ_P8(p, 0) % 65)
-VAR_IN(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list,
-       sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req))
-VAR_FIX(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list,
-	cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req,
+VAR_IN(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists,
+       sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req))
+VAR_FIX(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists,
+	cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req,
 	in->extent_count = GFD_EXTS(p))
-VAR_RET(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list,
-	cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req,
-	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp) +
+VAR_RET(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists,
+	cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req,
+	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp) +
 	in->extent_count *
-	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp, extents))
-VAR_CALL(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list)
+	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp, extents))
+VAR_CALL(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists)
 
 /*
  * 4907h, 4908h: Extent Count (up to 8) extents in, room for Max Response
@@ -586,9 +586,9 @@ VAR_FIX(cxlmi_cmd_memdev_gfd_dc_add, cxlmi_cmd_memdev_gfd_dc_add_req,
 	in->max_rsp_extents = GFD_RSP_EXTS(p);
 	if (!(p[3] & 1)) in->selection_policy &= 0x03)
 VAR_RET(cxlmi_cmd_memdev_gfd_dc_add, cxlmi_cmd_memdev_gfd_dc_add_req,
-	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp) +
+	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp) +
 	in->max_rsp_extents *
-	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp, extents))
+	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_gfd_dc_add)
 
 VAR_IN(cxlmi_cmd_memdev_gfd_dc_release,
@@ -599,9 +599,9 @@ VAR_FIX(cxlmi_cmd_memdev_gfd_dc_release, cxlmi_cmd_memdev_gfd_dc_release_req,
 	in->max_rsp_extents = GFD_RSP_EXTS(p);
 	if (!(p[3] & 1)) in->flags &= 0xf1)
 VAR_RET(cxlmi_cmd_memdev_gfd_dc_release, cxlmi_cmd_memdev_gfd_dc_release_req,
-	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp) +
+	sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp) +
 	in->max_rsp_extents *
-	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp, extents))
+	ELEM(cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_gfd_dc_release)
 
 /* 490Bh: room for Max Tags tags */
@@ -764,17 +764,17 @@ VAR_RET(cxlmi_cmd_fmapi_get_head_info, cxlmi_cmd_fmapi_get_head_info_req,
 VAR_CALL(cxlmi_cmd_fmapi_get_head_info)
 
 /* 5603h: room for Extent Count extents */
-VAR_IN(cxlmi_cmd_fmapi_get_dc_region_ext_list,
-       sizeof(struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req))
-VAR_FIX(cxlmi_cmd_fmapi_get_dc_region_ext_list,
-	cxlmi_cmd_fmapi_get_dc_region_ext_list_req,
+VAR_IN(cxlmi_cmd_fmapi_get_dc_region_extent_lists,
+       sizeof(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req))
+VAR_FIX(cxlmi_cmd_fmapi_get_dc_region_extent_lists,
+	cxlmi_cmd_fmapi_get_dc_region_extent_lists_req,
 	in->extent_count = FZ_P16(p, 0) % 65)
-VAR_RET(cxlmi_cmd_fmapi_get_dc_region_ext_list,
-	cxlmi_cmd_fmapi_get_dc_region_ext_list_req,
-	sizeof(struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) +
+VAR_RET(cxlmi_cmd_fmapi_get_dc_region_extent_lists,
+	cxlmi_cmd_fmapi_get_dc_region_extent_lists_req,
+	sizeof(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp) +
 	in->extent_count *
-	ELEM(cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp, extents))
-VAR_CALL(cxlmi_cmd_fmapi_get_dc_region_ext_list)
+	ELEM(cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp, extents))
+VAR_CALL(cxlmi_cmd_fmapi_get_dc_region_extent_lists)
 
 /* 5608h: room for Tags Count tags */
 VAR_IN(cxlmi_cmd_fmapi_dc_list_tags,
@@ -1115,7 +1115,7 @@ const struct fz_cmd fz_cmds[] = {
 	  NULL, ret_security_receive, call_security_receive, NULL },
 	VAR(0x4801, cxlmi_cmd_memdev_get_dc_extent_list),
 	VAR(0x4902, cxlmi_cmd_memdev_get_gfd_dc_region_config),
-	VAR(0x4904, cxlmi_cmd_memdev_get_gfd_dc_region_ext_list),
+	VAR(0x4904, cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists),
 	VAR(0x4905, cxlmi_cmd_memdev_get_gfd_dmp_config),
 	{ 0x4906, "cxlmi_cmd_memdev_set_gfd_dmp_config",
 	  in_cxlmi_cmd_memdev_set_gfd_dmp_config,
@@ -1150,7 +1150,7 @@ const struct fz_cmd fz_cmds[] = {
 	VAR(0x5409, cxlmi_cmd_fmapi_set_qos_bw_limit),
 	VAR(0x5500, cxlmi_cmd_fmapi_get_multiheaded_info),
 	VAR(0x5501, cxlmi_cmd_fmapi_get_head_info),
-	VAR(0x5603, cxlmi_cmd_fmapi_get_dc_region_ext_list),
+	VAR(0x5603, cxlmi_cmd_fmapi_get_dc_region_extent_lists),
 	VAR(0x5608, cxlmi_cmd_fmapi_dc_list_tags),
 	VAR(0x5701, cxlmi_cmd_fmapi_fabric_crawl_out),
 	VAR(0x5702, cxlmi_cmd_fmapi_get_pbr_link_partner_info),

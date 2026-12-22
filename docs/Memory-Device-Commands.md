@@ -1051,7 +1051,7 @@ int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
 Input payload:
 
    ```C
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
@@ -1070,7 +1070,7 @@ struct cxlmi_cmd_memdev_gfd_extent {
 	uint8_t rsvd[6];
 };
 
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t start_ext_index;
@@ -1085,10 +1085,10 @@ struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
 Command name:
 
    ```C
-int cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(struct cxlmi_endpoint *ep,
+int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *in,
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
    ```
 
 ## Get GFD DMP Configuration (4905h)
@@ -1204,7 +1204,7 @@ struct cxlmi_cmd_memdev_gfd_extent {
 	uint8_t rsvd[6];
 };
 
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t start_ext_index;
@@ -1222,7 +1222,7 @@ Command name:
 int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
    ```
 
 ## GFD Dynamic Capacity Release (4908h)
@@ -1261,7 +1261,7 @@ struct cxlmi_cmd_memdev_gfd_extent {
 	uint8_t rsvd[6];
 };
 
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t start_ext_index;
@@ -1279,7 +1279,7 @@ Command name:
 int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret);
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
    ```
 
 ## GFD Dynamic Capacity Add Reference (4909h)

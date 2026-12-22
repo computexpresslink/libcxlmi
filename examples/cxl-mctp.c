@@ -673,8 +673,8 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
                           uint32_t ext_cnt,
                           uint32_t start_ext_ind)
 {
-    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req;
-    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp;
+    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req;
+    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
     int i, rc, exts_returned = 0;
     bool first = true;
 
@@ -689,7 +689,7 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
     }
 
     do {
-        rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, NULL, &req, rsp);
+        rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, NULL, &req, rsp);
         if (rc) {
             rc = -1;
             goto free_out;
@@ -731,12 +731,12 @@ static int test_fmapi_get_dc_region_extent_list(struct cxlmi_endpoint *ep)
 /* Returns number of dc extents or -1 if error */
 static int get_num_dc_extents(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {
 		.host_id = 0,
 		.extent_count = 0,
 		.start_ext_index = 0
 	};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
 	int rc;
 
 	rsp = calloc(1, sizeof(*rsp));
@@ -744,7 +744,7 @@ static int get_num_dc_extents(struct cxlmi_endpoint *ep)
 		return -1;
 	}
 
-	if (cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, NULL, &req, rsp)) {
+	if (cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, NULL, &req, rsp)) {
 		rc = -1;
 		goto free_out;
 	}

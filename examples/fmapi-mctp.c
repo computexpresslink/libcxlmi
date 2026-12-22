@@ -198,8 +198,8 @@ int send_release(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
  */
 static int get_extent_info(struct cxlmi_endpoint *ep, bool print)
 {
-    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req;
-    struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp;
+    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req;
+    struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
     int i, rc;
 
     req.host_id = 0;
@@ -212,7 +212,7 @@ static int get_extent_info(struct cxlmi_endpoint *ep, bool print)
         return -1;
     }
 
-    rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, NULL, &req, rsp);
+    rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, NULL, &req, rsp);
     if (rc) {
         rc = -1;
         goto free_out;

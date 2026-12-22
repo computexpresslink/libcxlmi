@@ -113,7 +113,7 @@ static struct {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp status;
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp regions;
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *added;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *added;
 	uint8_t cdat[CDAT_LEN];
 	uint32_t cdat_len;
 	uint64_t cdat_total;
@@ -474,9 +474,9 @@ static void fm_regions(struct cxlmi_endpoint *ep)
 		      !memcmp(&again, rsp, sizeof(again)), "they changed");
 }
 
-static struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ext_rsp(void)
+static struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ext_rsp(void)
 {
-	return calloc(1, sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp) +
+	return calloc(1, sizeof(struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp) +
 		      MAX_EXTENTS * sizeof(struct cxlmi_cmd_memdev_gfd_extent));
 }
 
@@ -494,10 +494,10 @@ static void fm_add(struct cxlmi_endpoint *ep)
 		.length = ADD_LEN,
 		.max_rsp_extents = MAX_EXTENTS,
 	};
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req get = {
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req get = {
 		.extent_count = 1,
 	};
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *rsp, *a;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *rsp, *a;
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp after;
 	bool in_region = true;
 	uint64_t sum = 0;
@@ -538,9 +538,9 @@ static void fm_add(struct cxlmi_endpoint *ep)
 		      "the available extents or tags did not go down");
 
 	get.grp_id = fm.grp;
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &gfd_ti, &get,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, &gfd_ti, &get,
 							 rsp);
-	if (expect_rc("4904h fm: get_gfd_dc_region_ext_list (count 1)", rc, 0))
+	if (expect_rc("4904h fm: get_gfd_dc_region_extent_lists (count 1)", rc, 0))
 		check("4904h fm: the extent list is the add's",
 		      rsp->grp_id == fm.grp && rsp->extents_returned == 1 &&
 		      rsp->total_extents == a->total_extents &&
@@ -623,8 +623,8 @@ static void fm_tags_release(struct cxlmi_endpoint *ep)
 		.length = ADD_LEN,
 		.max_rsp_extents = MAX_EXTENTS,
 	};
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req get = { 0 };
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *rsp;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req get = { 0 };
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *rsp;
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp after;
 	int rc;
 
@@ -676,9 +676,9 @@ static void fm_tags_release(struct cxlmi_endpoint *ep)
 		      rsp->total_extents == 0, "extents remain");
 
 	get.grp_id = fm.grp;
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &gfd_ti, &get,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, &gfd_ti, &get,
 							 rsp);
-	if (expect_rc("4904h fm: get_gfd_dc_region_ext_list (after 4908h)", rc,
+	if (expect_rc("4904h fm: get_gfd_dc_region_extent_lists (after 4908h)", rc,
 		      0))
 		check("4908h fm: no extent left", rsp->total_extents == 0,
 		      "extents left after the release");
@@ -1690,10 +1690,10 @@ static void host_hop_reads(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_memdev_identify_gfd_rsp id;
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp status;
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp regions;
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req ext_req = {
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req ext_req = {
 		.extent_count = MAX_EXTENTS,
 	};
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ext;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ext;
 	struct cxlmi_cmd_read_cdat_req cdat_req = {
 		.target_pid = (uint16_t)opt.gfd, .num_bytes = CDAT_LEN,
 	};
@@ -1746,10 +1746,10 @@ static void host_hop_reads(struct cxlmi_endpoint *ep,
 		ext = ext_rsp();
 		if (ext) {
 			ext_req.grp_id = fm.grp;
-			rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, ti,
+			rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, ti,
 									 &ext_req,
 									 ext);
-			if (expect_rc("4904h hop: get_gfd_dc_region_ext_list (the host's group)",
+			if (expect_rc("4904h hop: get_gfd_dc_region_extent_lists (the host's group)",
 				      rc, 0))
 				check("4904h hop: T1's extents, as the FM added them",
 				      ext->grp_id == fm.grp &&
@@ -1766,7 +1766,7 @@ static void host_hop_reads(struct cxlmi_endpoint *ep,
 	} else {
 		TEST_SKIP("4902h hop: get_gfd_dc_region_config",
 			  "needs the FM side, to compare with");
-		TEST_SKIP("4904h hop: get_gfd_dc_region_ext_list",
+		TEST_SKIP("4904h hop: get_gfd_dc_region_extent_lists",
 			  "needs the FM side, for capacity and the SAT entry");
 	}
 

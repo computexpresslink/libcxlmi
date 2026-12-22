@@ -1210,7 +1210,7 @@ struct cxlmi_cmd_memdev_set_gfd_dmp_config_req {
  * CXL r4.0 Section 8.2.10.9.10.5 Get GFD DC Region Extent Lists (Opcode
  * 4904h), Table 8-359. Extent Count 0 asks for the totals only.
  */
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
@@ -1234,7 +1234,7 @@ struct cxlmi_cmd_memdev_gfd_extent {
  * GFD Dynamic Capacity Add (4907h) and Release (4908h), which share its
  * layout
  */
-struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp {
+struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t start_ext_index;
@@ -2019,14 +2019,14 @@ struct cxlmi_cmd_fmapi_set_dc_region_config_req {
 }__attribute__((packed));
 
 /* CXL r3.2 Section 7.6.7.6.4 Get DC Region Extent Lists (Opcode 5603h) */
-struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req {
+struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req {
 	uint16_t host_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
 	uint32_t start_ext_index;
 }__attribute__((packed));
 
-struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp {
+struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp {
 	uint16_t host_id;
 	uint8_t rsvd1[2];
 	uint32_t start_ext_index;

@@ -348,9 +348,9 @@ static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
 	struct cxlmi_tunnel_info ti = CXLMI_TUNNEL_INITIALIZER(
 		{ CXLMI_TUNNEL_HOP_PBR_PID, 0x45 },
 		{ CXLMI_TUNNEL_HOP_PBR_PORT, 3 });
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
 	uint8_t buf[0x18 + 2 * 0x28];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)buf;
 	uint8_t pl[0x18 + 2 * 0x28];
 	int rc;
@@ -364,7 +364,7 @@ static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
 	fake_reset();
 	fake.inner_pl = pl;
 	fake.inner_pl_len = 0x18 + 2 * 0x28;
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, &ti, &req, ret);
 	check(rc == 0 && ret->extents_returned == 2 &&
 	      ret->extents[1].len == 0x40 && fake.send_types == 1 &&
 	      fake.send_type[0] == 0x07 && !strcmp(fake.trace, "send(5701) ") &&
@@ -386,7 +386,7 @@ static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
 	pl[0x08] = 3;
 	fake.inner_pl = pl;
 	fake.inner_pl_len = 0x18 + 0x28 + 1;
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, &ti, &req, ret);
 	check(rc == -EOVERFLOW,
 	      "mctp 4904h through PID 45h, port 3, 3 extents of 2: rc=%d", rc);
 
@@ -395,7 +395,7 @@ static void test_gfam_two_hops(struct cxlmi_endpoint *ep)
 	pl[0x08] = 2;
 	fake.inner_pl = pl;
 	fake.inner_pl_len = 0x18 + 0x28 + 1;
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, &ti, &req, ret);
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, &ti, &req, ret);
 	check(rc == -EPROTO && ret->extents_returned == 0,
 	      "mctp 4904h through PID 45h, port 3, a cut reply: rc=%d", rc);
 }

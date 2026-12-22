@@ -294,23 +294,23 @@ Important notes and gotchas
 --------------------------------------------------------
 
 The following snippet demonstrates this pattern. It allocates a buffer for
-`req.extent_count` `struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0` entries (the element
+`req.extent_count` `struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp_0` entries (the element
 type of the response's `extents` flexible array), sends the command to the device
 and reads the extent information out of the returned list.
 
 ```python
 # Allocate one contiguous buffer: header + N extents
-total_size = ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) + \
-            req.extent_count * ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0)
+total_size = ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp) + \
+            req.extent_count * ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp_0)
 buf = ctypes.create_string_buffer(total_size)
 
 # Create typed views into the buffer
-rsp = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp.from_buffer(buf)
-extents = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp_0 * req.extent_count
-rsp_extents = extents.from_buffer(buf, ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp))
+rsp = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp.from_buffer(buf)
+extents = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp_0 * req.extent_count
+rsp_extents = extents.from_buffer(buf, ctypes.sizeof(struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp))
 
 # Create array for extents in response
-ret = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, None, req, rsp)
+ret = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, None, req, rsp)
 
 if ret != 0:
     print(f"Bad rc {ret}")
@@ -339,18 +339,18 @@ ti = cxlmi.struct_cxlmi_tunnel_info()
 ti.hops[0].type = cxlmi.CXLMI_TUNNEL_HOP_PBR_PID
 ti.hops[0].id = 0x123
 
-req = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req()
+req = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req()
 req.grp_id = 0
 req.extent_count = 8
 
 # Allocate one contiguous buffer: header + N extents
-hdr_size = ctypes.sizeof(cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp)
+hdr_size = ctypes.sizeof(cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp)
 buf = ctypes.create_string_buffer(hdr_size + req.extent_count *
                                   ctypes.sizeof(cxlmi.struct_cxlmi_cmd_memdev_gfd_extent))
-rsp = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp.from_buffer(buf)
+rsp = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp.from_buffer(buf)
 extents = (cxlmi.struct_cxlmi_cmd_memdev_gfd_extent * req.extent_count).from_buffer(buf, hdr_size)
 
-rc = cxlmi.cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(ep, ctypes.byref(ti), req, rsp)
+rc = cxlmi.cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(ep, ctypes.byref(ti), req, rsp)
 if rc == 0:
     for i in range(rsp.extents_returned):
         print(f"Extent {i}: DPA {extents[i].start_dpa:#x}, {extents[i].len:#x} bytes")
@@ -817,7 +817,7 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_memdev_get_gfd_status()` - Get GFD status
 - `cxlmi_cmd_memdev_get_gfd_dc_region_config()` - Get GFD DC region configuration
 - `cxlmi_cmd_memdev_set_gfd_dc_region_config()` - Set GFD DC region configuration
-- `cxlmi_cmd_memdev_get_gfd_dc_region_ext_list()` - Get GFD DC region extent lists
+- `cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists()` - Get GFD DC region extent lists
 - `cxlmi_cmd_memdev_get_gfd_dmp_config()` - Get GFD DMP configuration
 - `cxlmi_cmd_memdev_set_gfd_dmp_config()` - Set GFD DMP configuration
 - `cxlmi_cmd_memdev_gfd_dc_add()` - GFD dynamic capacity add
@@ -865,7 +865,7 @@ The Python bindings expose all CXL commands across three command sets:
 - `cxlmi_cmd_fmapi_get_dcd_info()` - Get DCD info
 - `cxlmi_cmd_fmapi_get_host_dc_region_config()` - Get DC region config
 - `cxlmi_cmd_fmapi_set_dc_region_config()` - Set DC region config
-- `cxlmi_cmd_fmapi_get_dc_region_ext_list()` - Get DC region extent list
+- `cxlmi_cmd_fmapi_get_dc_region_extent_lists()` - Get DC region extent lists
 - `cxlmi_cmd_fmapi_initiate_dc_add()` - Initiate DC add
 - `cxlmi_cmd_fmapi_initiate_dc_release()` - Initiate DC release
 - `cxlmi_cmd_fmapi_dc_add_reference()` - DC add reference

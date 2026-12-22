@@ -3242,10 +3242,10 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 	return 0;
 }
 
-static int test_cmd_fmapi_get_dc_region_ext_list(void)
+static int test_cmd_fmapi_get_dc_region_extent_lists(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp rsp = {0}, ret;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp rsp = {0}, ret;
 	int rc;
 
 	req.host_id = 0;
@@ -3260,7 +3260,7 @@ static int test_cmd_fmapi_get_dc_region_ext_list(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -4339,16 +4339,16 @@ static int test_cmd_fmapi_dc_list_tags(void)
  * the response buffer, and a count from the device, which drives the copy.
  */
 #define DC_EXT_LIST_SZ(n) \
-	(sizeof(struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) + \
-	 (n) * sizeof(((struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *)0)->extents[0]))
+	(sizeof(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp) + \
+	 (n) * sizeof(((struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *)0)->extents[0]))
 
-static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
+static int test_cmd_fmapi_get_dc_region_extent_lists_too_many(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
 	uint8_t rsp_buf[DC_EXT_LIST_SZ(4)] = {0};
 	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp = (void *)rsp_buf;
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp = (void *)rsp_buf;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret = (void *)ret_buf;
 	int rc, i;
 
 	/* room for one extent, then a canary where a second would go */
@@ -4365,7 +4365,7 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				rsp, DC_EXT_LIST_SZ(4));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, -EOVERFLOW, "more extents than requested not rejected");
@@ -4377,13 +4377,13 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	return 0;
 }
 
-static int test_cmd_fmapi_get_dc_region_ext_list_huge_count(void)
+static int test_cmd_fmapi_get_dc_region_extent_lists_huge_count(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
 	uint8_t rsp_buf[DC_EXT_LIST_SZ(2)] = {0};
 	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp = (void *)rsp_buf;
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret = (void *)ret_buf;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp = (void *)rsp_buf;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret = (void *)ret_buf;
 	int rc;
 
 	/* times the size of an extent, this does not fit in 32 bits */
@@ -4398,7 +4398,7 @@ static int test_cmd_fmapi_get_dc_region_ext_list_huge_count(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				rsp, DC_EXT_LIST_SZ(2));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -12077,10 +12077,10 @@ static int test_payload_fmapi_set_dc_region_config(void)
 	return 0;
 }
 
-static int test_payload_fmapi_get_dc_region_ext_list(void)
+static int test_payload_fmapi_get_dc_region_extent_lists(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp rsp = {0}, ret = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp rsp = {0}, ret = {0};
 	uint8_t payload[16];
 	size_t payload_size = sizeof(payload);
 	uint16_t host_id;
@@ -12093,7 +12093,7 @@ static int test_payload_fmapi_get_dc_region_ext_list(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -13811,10 +13811,10 @@ static int test_response_fmapi_get_host_dc_region_config(void)
 	return 0;
 }
 
-static int test_response_fmapi_get_dc_region_ext_list(void)
+static int test_response_fmapi_get_dc_region_extent_lists(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp rsp = {0}, ret = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp rsp = {0}, ret = {0};
 	int rc;
 
 	rsp.host_id = cpu_to_le16(1);
@@ -13830,7 +13830,7 @@ static int test_response_fmapi_get_dc_region_ext_list(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -15767,12 +15767,12 @@ static int test_endian_get_event_records(void)
 }
 
 /*
- * Test fmapi_get_dc_region_ext_list request encoding (16/32-bit fields).
+ * Test fmapi_get_dc_region_extent_lists request encoding (16/32-bit fields).
  */
-static int test_endian_fmapi_get_dc_region_ext_list_request(void)
+static int test_endian_fmapi_get_dc_region_extent_lists_request(void)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp ret = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp ret = {0};
 	uint8_t cmd_set, cmd;
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload);
@@ -15784,10 +15784,10 @@ static int test_endian_fmapi_get_dc_region_ext_list_request(void)
 	req.start_ext_index = 0x04030201; /* Distinct bytes for endianness check */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	/* DCD_MANAGEMENT=0x56, GET_DC_REGION_EXTENT_LIST=0x03 */
+	/* DCD_MANAGEMENT=0x56, GET_DC_REGION_EXTENT_LISTS=0x03 */
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				NULL, 0);
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, &ret);
 	(void)rc; /* May fail due to minimal response, we only care about request encoding */
 
 	/* Check what was sent */
@@ -15817,9 +15817,10 @@ static int test_endian_fmapi_get_dc_region_ext_list_request(void)
 }
 
 /*
- * Test fmapi_get_dc_region_ext_list response (16/32/64-bit fields with extents).
+ * Test fmapi_get_dc_region_extent_lists response (16/32/64-bit fields with
+ * extents).
  */
-static int test_endian_fmapi_get_dc_region_ext_list_response(void)
+static int test_endian_fmapi_get_dc_region_extent_lists_response(void)
 {
 	struct wire_extent {
 		uint64_t start_dpa;
@@ -15838,11 +15839,11 @@ static int test_endian_fmapi_get_dc_region_ext_list_response(void)
 		uint8_t rsvd2[4];
 		struct wire_extent extents[2];
 	} wire_rsp = {0};
-	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp) +
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp) +
 			2 * sizeof(struct wire_extent)];
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret =
-		(struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *)ret_buf;
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret =
+		(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *)ret_buf;
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
 	int rc;
 
 	memset(ret_buf, 0, sizeof(ret_buf));
@@ -15871,7 +15872,7 @@ static int test_endian_fmapi_get_dc_region_ext_list_response(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				&wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -19826,7 +19827,7 @@ static size_t gfd_ext_list_rsp(uint8_t *r, int n, uint32_t returned)
 
 /* the decoded response of gfd_ext_list_rsp() with @n extents */
 static int gfd_ext_list_check(
-	const struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret,
+	const struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret,
 	uint32_t n)
 {
 	uint32_t i;
@@ -19860,11 +19861,11 @@ static int gfd_ext_list_check(
  * Get GFD DC Region Extent Lists (4904h): the request of Table 8-359,
  * and the response of Tables 8-360 and 8-230 decoded
  */
-static int test_cmd_memdev_get_gfd_dc_region_ext_list(void)
+static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req;
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req;
 	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(3)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[32], cmd_set, cmd;
 	size_t payload_size = sizeof(payload), len, i;
@@ -19884,7 +19885,7 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list(void)
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				len);
 	memset(ret_buf, 0x5a, sizeof(ret_buf));
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, NULL, &req,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, NULL, &req,
 							 ret);
 	cxlmi_mock_get_last_command(test_ep, &cmd_set, &cmd, payload,
 				    &payload_size);
@@ -19908,11 +19909,11 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list(void)
 }
 
 /* Extent Count 0: the totals, and no extent */
-static int test_cmd_memdev_get_gfd_dc_region_ext_list_zero(void)
+static int test_cmd_memdev_get_gfd_dc_region_extent_lists_zero(void)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
 	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(0)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload), len;
@@ -19923,7 +19924,7 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list_zero(void)
 	cxlmi_mock_set_strict(test_ep, true);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				len);
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, NULL, &req,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, NULL, &req,
 							 ret);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -19934,9 +19935,9 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list_zero(void)
 }
 
 /* A return code is returned as is, and nothing is written */
-static int test_cmd_memdev_get_gfd_dc_region_ext_list_error(void)
+static int test_cmd_memdev_get_gfd_dc_region_extent_lists_error(void)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
 	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
 	size_t i;
 	int rc;
@@ -19945,7 +19946,7 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list_error(void)
 	memset(ret_buf, 0x5a, sizeof(ret_buf));
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_INPUT, NULL, 0);
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, NULL, &req,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, NULL, &req,
 							 (void *)ret_buf);
 	teardown();
 
@@ -19963,18 +19964,18 @@ static int test_cmd_memdev_get_gfd_dc_region_ext_list_error(void)
 
 /* the three commands that return a GFD extent list, by opcode */
 static int gfd_ext_cmd(int op, uint32_t room,
-		       struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret)
+		       struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, add, 0);
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, rel, 0);
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req get = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req get = {0};
 
 	memset(add_buf, 0, sizeof(add_buf));
 	memset(rel_buf, 0, sizeof(rel_buf));
 	switch (op) {
 	case 0x04:
 		get.extent_count = room;
-		return cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, NULL,
+		return cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, NULL,
 								   &get, ret);
 	case 0x07:
 		add->selection_policy = CXLMI_GFD_SELECTION_FREE;
@@ -19998,7 +19999,7 @@ static const int gfd_ext_ops[] = { 0x04, 0x07, 0x08 };
 static int test_cmd_memdev_gfd_ext_list_too_many(void)
 {
 	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(3)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i, k;
 	int rc;
@@ -20025,7 +20026,7 @@ static int test_cmd_memdev_gfd_ext_list_too_many(void)
 static int test_cmd_memdev_gfd_ext_list_short(void)
 {
 	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(4)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i;
 	int rc;
@@ -20054,7 +20055,7 @@ static int test_cmd_memdev_gfd_ext_list_short(void)
 static int test_cmd_memdev_gfd_ext_list_long(void)
 {
 	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(2)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i;
 	int rc;
@@ -20091,7 +20092,7 @@ static int test_cmd_memdev_gfd_ext_list_long(void)
 static int test_cmd_memdev_gfd_ext_list_huge_count(void)
 {
 	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(2)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[64];
 	size_t payload_size, len, i;
@@ -20155,7 +20156,7 @@ static int test_cmd_memdev_gfd_dc_add(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, req, 2);
 	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(3)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[256], cmd_set, cmd;
 	size_t payload_size = sizeof(payload), len;
@@ -20347,7 +20348,7 @@ static int test_cmd_memdev_gfd_dc_release(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, req, 2);
 	uint8_t rsp[GFD_EXT_LIST_SZ(1)], ret_buf[GFD_EXT_LIST_SZ(1)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[256], cmd_set, cmd;
 	size_t payload_size = sizeof(payload), len;
@@ -20497,7 +20498,7 @@ static int test_cmd_memdev_gfd_dc_release_error(void)
  */
 static int test_gfd_tunnel_routing(void)
 {
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
 	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(1)];
 	DEFINE_CXLMI_TUNNEL(pid, { CXLMI_TUNNEL_HOP_PBR_PID, 0x456 });
 	DEFINE_CXLMI_TUNNEL(port, { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
@@ -20511,7 +20512,7 @@ static int test_gfd_tunnel_routing(void)
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
 
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, &pid, &req,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, &pid, &req,
 							 (void *)ret_buf);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "through a PID");
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &ti), 0, "get failed");
@@ -20520,7 +20521,7 @@ static int test_gfd_tunnel_routing(void)
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
 
-	rc = cxlmi_cmd_memdev_get_gfd_dc_region_ext_list(test_ep, &port, &req,
+	rc = cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(test_ep, &port, &req,
 							 (void *)ret_buf);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "through a port at a PID");
 	cxlmi_mock_get_last_tunnel(test_ep, &ti);
@@ -20539,7 +20540,7 @@ static int test_endian_gfd_dc_add(void)
 			sizeof(struct cxlmi_cmd_memdev_gfd_extent)] = {0};
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *req = (void *)req_buf;
 	uint8_t wire[0x18 + 0x28] = {0}, ret_buf[sizeof(wire)];
-	struct cxlmi_cmd_memdev_get_gfd_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	static const uint8_t len_le[] = { 0x08, 0x07, 0x06, 0x05,
 					  0x04, 0x03, 0x02, 0x01 };
@@ -24791,17 +24792,17 @@ static int count_call_host_dc_region_config(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
-static int count_call_dc_region_ext_list(struct cxlmi_endpoint *ep,
+static int count_call_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 					 uint32_t n, uint32_t *got)
 {
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req req = {
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {
 		.extent_count = n,
 	};
-	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret =
+	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret =
 		(void *)count_ret;
 	int rc;
 
-	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, NULL, &req, ret);
+	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, NULL, &req, ret);
 	*got = ret->extents_returned;
 	return rc;
 }
@@ -24832,7 +24833,7 @@ static int test_counts_dcd(void)
 		{ "5601h", 0x56, 0x01, 0x04, 0x28, 0x10, 0x03, 1, 2,
 		  count_call_host_dc_region_config },
 		{ "5603h", 0x56, 0x03, 0x18, 0x28, 0, 0x08, 4, 2,
-		  count_call_dc_region_ext_list },
+		  count_call_dc_region_extent_lists },
 		{ "5608h", 0x56, 0x08, 0x10, 0x54, 0, 0x08, 4, 2,
 		  count_call_dc_list_tags },
 	};
@@ -25070,9 +25071,9 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config);
 	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config_decode_len);
 	RUN_TEST(test_cmd_memdev_set_gfd_dc_region_config_error);
-	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_ext_list);
-	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_ext_list_zero);
-	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_ext_list_error);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists_zero);
+	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists_error);
 	RUN_TEST(test_cmd_memdev_gfd_ext_list_too_many);
 	RUN_TEST(test_cmd_memdev_gfd_ext_list_short);
 	RUN_TEST(test_cmd_memdev_gfd_ext_list_long);
@@ -25179,9 +25180,9 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_dcd_info);
 	RUN_TEST(test_cmd_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_cmd_fmapi_set_dc_region_config);
-	RUN_TEST(test_cmd_fmapi_get_dc_region_ext_list);
-	RUN_TEST(test_cmd_fmapi_get_dc_region_ext_list_too_many);
-	RUN_TEST(test_cmd_fmapi_get_dc_region_ext_list_huge_count);
+	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists);
+	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists_too_many);
+	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists_huge_count);
 	RUN_TEST(test_cmd_fmapi_initiate_dc_add);
 	RUN_TEST(test_cmd_fmapi_initiate_dc_release);
 	RUN_TEST(test_cmd_fmapi_dc_add_reference);
@@ -25494,7 +25495,7 @@ int main(void)
 	RUN_TEST(test_payload_fmapi_get_vcs_domain_validation_sv_state);
 	RUN_TEST(test_payload_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_payload_fmapi_set_dc_region_config);
-	RUN_TEST(test_payload_fmapi_get_dc_region_ext_list);
+	RUN_TEST(test_payload_fmapi_get_dc_region_extent_lists);
 	RUN_TEST(test_payload_fmapi_dc_add_reference);
 	RUN_TEST(test_payload_fmapi_dc_remove_reference);
 	RUN_TEST(test_payload_fmapi_dc_list_tags);
@@ -25546,7 +25547,7 @@ int main(void)
 	RUN_TEST(test_response_fmapi_get_multiheaded_info);
 	RUN_TEST(test_response_fmapi_get_head_info);
 	RUN_TEST(test_response_fmapi_get_host_dc_region_config);
-	RUN_TEST(test_response_fmapi_get_dc_region_ext_list);
+	RUN_TEST(test_response_fmapi_get_dc_region_extent_lists);
 	RUN_TEST(test_response_fmapi_dc_list_tags);
 	RUN_TEST(test_response_memdev_media_operations_discovery);
 	RUN_TEST(test_response_fmapi_get_domain_validation_sv_state);
@@ -25591,8 +25592,8 @@ int main(void)
 	RUN_TEST(test_endian_get_dc_extent_list_request);
 	RUN_TEST(test_endian_get_dc_extent_list_response);
 	RUN_TEST(test_endian_get_event_records);
-	RUN_TEST(test_endian_fmapi_get_dc_region_ext_list_request);
-	RUN_TEST(test_endian_fmapi_get_dc_region_ext_list_response);
+	RUN_TEST(test_endian_fmapi_get_dc_region_extent_lists_request);
+	RUN_TEST(test_endian_fmapi_get_dc_region_extent_lists_response);
 	RUN_TEST(test_endian_fmapi_get_host_dc_region_config_request);
 	RUN_TEST(test_endian_fmapi_get_host_dc_region_config_response);
 	RUN_TEST(test_endian_fmapi_initiate_dc_add_request);

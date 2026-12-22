@@ -15,11 +15,11 @@ import ctypes
 from cxlmi import *
 
 def send_fmapi_commands(ep):
-    rsp_t = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp
+    rsp_t = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp
     # the extents[] element is an anonymous struct; take its type from the field
     ext_t = type(rsp_t().extents)._type_
 
-    req = struct_cxlmi_cmd_fmapi_get_dc_region_ext_list_req()
+    req = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_req()
     req.host_id = 0
     req.extent_count = 5
     req.start_ext_index = 0
@@ -30,7 +30,7 @@ def send_fmapi_commands(ep):
     rsp = rsp_t.from_buffer(buf)
     rsp_extents = (ext_t * req.extent_count).from_buffer(buf, ctypes.sizeof(rsp_t))
 
-    ret = cxlmi_cmd_fmapi_get_dc_region_ext_list(ep, None, req, rsp)
+    ret = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, None, req, rsp)
     if ret != 0:
         print(f"Bad rc {ret}")
         return ret

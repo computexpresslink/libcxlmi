@@ -1005,7 +1005,7 @@ int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 ## Get DC Region Extent Lists (5603h)
 Input Payload:
 ```C
-struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req {
+struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req {
 	uint16_t host_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
@@ -1015,7 +1015,7 @@ struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req {
 Return Payload:
 
    ```C
-struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp {
+struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp {
 	uint16_t host_id;
 	uint8_t rsvd1[2];
 	uint32_t start_ext_index;
@@ -1036,10 +1036,10 @@ struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp {
 Command name:
 
    ```C
-int cxlmi_cmd_fmapi_get_dc_region_ext_list(struct cxlmi_endpoint *ep,
+int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_get_dc_region_ext_list_req *in,
-			struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret);
+			struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,
+			struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret);
    ```
 
 ## Initiate DC Add (5604h)

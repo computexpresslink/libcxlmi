@@ -266,32 +266,32 @@ enum {
 	#define SET_SLD_QOS_CONTROL        0x1
 	#define GET_SLD_QOS_STATUS         0x2
     DCD_CONFIG  = 0x48,
-	#define GET_DC_CONFIG          0x0
-	#define GET_DYN_CAP_EXT_LIST   0x1
-	#define ADD_DYN_CAP_RSP        0x2
-	#define RELEASE_DYN_CAP        0x3
+	#define GET_DC_CONFIG           0x0
+	#define GET_DYN_CAP_EXTENT_LIST 0x1
+	#define ADD_DYN_CAP_RSP         0x2
+	#define RELEASE_DYN_CAP         0x3
     GFD_MANAGEMENT = 0x49,
-	#define GFD_IDENTIFY                0x0
-	#define GFD_GET_STATUS              0x1
-	#define GFD_GET_DC_REGION_CONFIG    0x2
-	#define GFD_SET_DC_REGION_CONFIG    0x3
-	#define GFD_GET_DC_REGION_EXT_LIST  0x4
-	#define GFD_GET_DMP_CONFIG          0x5
-	#define GFD_SET_DMP_CONFIG          0x6
-	#define GFD_DC_ADD                  0x7
-	#define GFD_DC_RELEASE              0x8
-	#define GFD_DC_ADD_REFERENCE        0x9
-	#define GFD_DC_REMOVE_REFERENCE     0xA
-	#define GFD_DC_LIST_TAGS            0xB
-	#define GFD_GET_SAT_ENTRY           0xC
-	#define GFD_SET_SAT_ENTRY           0xD
-	#define GFD_GET_QOS_CONTROL         0xE
-	#define GFD_SET_QOS_CONTROL         0xF
-	#define GFD_GET_QOS_STATUS          0x10
-	#define GFD_GET_QOS_BW_LIMIT        0x11
-	#define GFD_SET_QOS_BW_LIMIT        0x12
-	#define GFD_GET_GDT_CONFIG          0x13
-	#define GFD_SET_GDT_CONFIG          0x14
+	#define GFD_IDENTIFY                   0x0
+	#define GFD_GET_STATUS                 0x1
+	#define GFD_GET_DC_REGION_CONFIG       0x2
+	#define GFD_SET_DC_REGION_CONFIG       0x3
+	#define GFD_GET_DC_REGION_EXTENT_LISTS 0x4
+	#define GFD_GET_DMP_CONFIG             0x5
+	#define GFD_SET_DMP_CONFIG             0x6
+	#define GFD_DC_ADD                     0x7
+	#define GFD_DC_RELEASE                 0x8
+	#define GFD_DC_ADD_REFERENCE           0x9
+	#define GFD_DC_REMOVE_REFERENCE        0xA
+	#define GFD_DC_LIST_TAGS               0xB
+	#define GFD_GET_SAT_ENTRY              0xC
+	#define GFD_SET_SAT_ENTRY              0xD
+	#define GFD_GET_QOS_CONTROL            0xE
+	#define GFD_SET_QOS_CONTROL            0xF
+	#define GFD_GET_QOS_STATUS             0x10
+	#define GFD_GET_QOS_BW_LIMIT           0x11
+	#define GFD_SET_QOS_BW_LIMIT           0x12
+	#define GFD_GET_GDT_CONFIG             0x13
+	#define GFD_SET_GDT_CONFIG             0x14
     PHYSICAL_SWITCH = 0x51,
 	#define IDENTIFY_SWITCH_DEVICE      0x0
 	#define GET_PHYSICAL_PORT_STATE     0x1
@@ -328,7 +328,7 @@ enum {
 	#define GET_DCD_INFO                0x0
 	#define GET_HOST_DC_REGION_CONFIG   0x1
 	#define SET_DC_REGION_CONFIG        0x2
-	#define GET_DC_REGION_EXTENT_LIST   0x3
+	#define GET_DC_REGION_EXTENT_LISTS  0x3
 	#define INITIATE_DC_ADD             0x4
 	#define INITIATE_DC_RELEASE         0x5
 	#define DC_ADD_REFERENCE            0x6
