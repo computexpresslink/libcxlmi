@@ -725,6 +725,40 @@ class TestListCapacity(unittest.TestCase):
         self.assertEqual(rsp.record_count, 0)
 
 
+class TestGetFeature(unittest.TestCase):
+    """cxlmi_cmd_get_feature() through the generated bindings, against a
+    mock endpoint: num_bytes is the Feature Data returned.
+    """
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def test_fewer_than_count(self):
+        """8 bytes of Feature Data for a Count of 32"""
+        data = bytearray(b'\xaa' * 8)
+        buf = (ctypes.c_uint8 * len(data)).from_buffer(data)
+        rc = cxlmi.cxlmi_mock_set_response(self.ep, 0x05, 0x01,
+                                           cxlmi.CXLMI_RET_SUCCESS,
+                                           buf, len(data))
+        self.assertEqual(rc, 0)
+        req = cxlmi.struct_cxlmi_cmd_get_feature_req()
+        req.count = 32
+        rsp = cxlmi.struct_cxlmi_cmd_get_feature_rsp()
+        rc = cxlmi.cxlmi_cmd_get_feature(self.ep, None, ctypes.byref(req),
+                                         ctypes.byref(rsp))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(rsp.num_bytes, 8)
+        self.assertEqual(rsp.feature_data[7], 0xaa)
+        self.assertEqual(rsp.feature_data[8], 0)
+
+
 class TestSecurityReceive(unittest.TestCase):
     """cxlmi_cmd_memdev_security_receive() through the generated bindings,
     against a mock endpoint: the buffer's size is passed by reference.
@@ -919,6 +953,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestNestedStructs))
     suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
     suite.addTests(loader.loadTestsFromTestCase(TestListCapacity))
+    suite.addTests(loader.loadTestsFromTestCase(TestGetFeature))
     suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
 
     runner = unittest.TextTestRunner(verbosity=2)

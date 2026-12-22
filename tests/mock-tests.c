@@ -2020,6 +2020,7 @@ static int test_cmd_get_feature(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.num_bytes, 32, "the bytes returned");
 	ASSERT_EQ(ret.feature_data[0], 0x12, "feature data mismatch");
 	return 0;
 }
@@ -2069,6 +2070,7 @@ static int test_cmd_get_feature_longer_reply(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.num_bytes, 32, "the Count bytes taken");
 	ASSERT_EQ(ret.feature_data[31], 0xAA, "requested data mismatch");
 	ASSERT_EQ(ret.feature_data[32], 0x5A, "wrote past Count");
 	return 0;
@@ -2076,7 +2078,8 @@ static int test_cmd_get_feature_longer_reply(void)
 
 /*
  * The device returns fewer bytes than Count when Offset + Count runs past
- * the end of the Feature: the rest of the requested bytes read as zero.
+ * the end of the Feature: num_bytes says how many, and the rest of the
+ * requested bytes read as zero.
  */
 static int test_cmd_get_feature_shorter_reply(void)
 {
@@ -2096,6 +2099,7 @@ static int test_cmd_get_feature_shorter_reply(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.num_bytes, 8, "the bytes returned");
 	ASSERT_EQ(ret.feature_data[7], 0xAA, "returned data mismatch");
 	ASSERT_EQ(ret.feature_data[8], 0, "unreturned bytes must be zero");
 	ASSERT_EQ(ret.feature_data[31], 0, "unreturned bytes must be zero");
