@@ -3274,6 +3274,49 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 	return 0;
 }
 
+/*
+ * Set DC Region Configuration's response payload is the request's layout
+ * (CXL r4.0 Table 7-69): it is returned, in CPU order, to a caller that
+ * asks for it. One without it, as QEMU sends, is taken too, and returns
+ * 0s.
+ */
+static int test_cmd_fmapi_set_dc_region_config_payload(void)
+{
+	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {0};
+	struct cxlmi_cmd_fmapi_set_dc_region_config_rsp ret, empty;
+	uint8_t pl[16] = {0};
+	int rc, rc_empty;
+
+	req.region_id = 3;
+	req.block_size = 0x10000000;
+	req.sanitize_on_release = CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
+	pl[0] = 3;			/* Region ID */
+	write_le64(&pl[4], 0x10000000);	/* Region Block Size */
+	pl[0xc] = 0x01;			/* Sanitize on Release */
+	memset(&ret, 0xff, sizeof(ret));
+	memset(&empty, 0xff, sizeof(empty));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req, &ret);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc_empty = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req,
+							&empty);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(ret.region_id, 3, "Region ID");
+	ASSERT_TRUE(ret.block_size == 0x10000000, "Region Block Size");
+	ASSERT_EQ(ret.sanitize_on_release, 0x01, "Sanitize on Release");
+	ASSERT_EQ(ret.rsvd[0], 0, "Reserved");
+	ASSERT_EQ(rc_empty, CXLMI_RET_SUCCESS, "an empty response failed");
+	ASSERT_EQ(empty.region_id, 0, "no Region ID returned reads 0");
+	ASSERT_TRUE(empty.block_size == 0, "no block size returned reads 0");
+	return 0;
+}
+
 static int test_cmd_fmapi_get_dc_region_extent_lists(void)
 {
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
@@ -3419,13 +3462,17 @@ static int test_cmd_set_mctp_event_interrupt_policy(void)
 
 /*
  * The output payload of Set MCTP Event Interrupt Policy is the policy as
- * set (Table 8-236): a response that carries it is a success.
+ * set (Table 8-236): a response that carries it is a success, and it is
+ * returned, in CPU order, to a caller that asks for it. One without it is
+ * taken too, and returns 0.
  */
 static int test_cmd_set_mctp_event_interrupt_policy_payload(void)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {0};
+	struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp ret;
 	uint8_t pl[2] = { 0x0f, 0x80 };
-	int rc;
+	int rc, rc_ret, rc_empty;
+	uint16_t got, got_empty;
 
 	req.event_interrupt_settings = 0x800f;
 
@@ -3433,9 +3480,25 @@ static int test_cmd_set_mctp_event_interrupt_policy_payload(void)
 	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS,
 				pl, sizeof(pl));
 	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
+	memset(&ret, 0xff, sizeof(ret));
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc_ret = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req,
+							   &ret);
+	got = ret.event_interrupt_settings;
+	memset(&ret, 0xff, sizeof(ret));
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc_empty = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL,
+							     &req, &ret);
+	got_empty = ret.event_interrupt_settings;
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a response with the policy failed");
+	ASSERT_EQ(rc_ret, CXLMI_RET_SUCCESS, "a response with ret failed");
+	ASSERT_EQ(got, 0x800f, "the policy as set");
+	ASSERT_EQ(rc_empty, CXLMI_RET_SUCCESS, "an empty response failed");
+	ASSERT_EQ(got_empty, 0, "no policy returned reads 0");
 	return 0;
 }
 
@@ -25791,6 +25854,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_dcd_info);
 	RUN_TEST(test_cmd_fmapi_get_host_dc_region_config);
 	RUN_TEST(test_cmd_fmapi_set_dc_region_config);
+	RUN_TEST(test_cmd_fmapi_set_dc_region_config_payload);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists_too_many);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists_huge_count);

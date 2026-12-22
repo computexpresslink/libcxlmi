@@ -759,6 +759,62 @@ class TestGetFeature(unittest.TestCase):
         self.assertEqual(rsp.feature_data[8], 0)
 
 
+class TestSetOutputs(unittest.TestCase):
+    """Set MCTP Event Interrupt Policy and Set DC Region Configuration
+    return their output payloads through the generated bindings, against
+    a mock endpoint, and take NULL for none.
+    """
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def reply(self, cmdset, cmd, data):
+        buf = (ctypes.c_uint8 * len(data)).from_buffer(data)
+        rc = cxlmi.cxlmi_mock_set_response(self.ep, cmdset, cmd,
+                                           cxlmi.CXLMI_RET_SUCCESS,
+                                           buf, len(data))
+        self.assertEqual(rc, 0)
+
+    def test_mctp_event_interrupt_policy(self):
+        """0105h returns the policy as set"""
+        req = cxlmi.struct_cxlmi_cmd_set_mctp_event_interrupt_policy_req()
+        req.event_interrupt_settings = 0x800f
+        rsp = cxlmi.struct_cxlmi_cmd_set_mctp_event_interrupt_policy_rsp()
+        self.reply(0x01, 0x05, bytearray(b'\x0f\x80'))
+        rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(
+            self.ep, None, ctypes.byref(req), ctypes.byref(rsp))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(rsp.event_interrupt_settings, 0x800f)
+        self.reply(0x01, 0x05, bytearray(b'\x0f\x80'))
+        rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(
+            self.ep, None, ctypes.byref(req), None)
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+
+    def test_dc_region_config(self):
+        """5602h returns the configuration as set"""
+        req = cxlmi.struct_cxlmi_cmd_fmapi_set_dc_region_config_req()
+        req.region_id = 3
+        req.block_size = 0x10000000
+        rsp = cxlmi.struct_cxlmi_cmd_fmapi_set_dc_region_config_rsp()
+        data = bytearray(16)
+        data[0] = 3
+        data[4:12] = (0x10000000).to_bytes(8, 'little')
+        self.reply(0x56, 0x02, data)
+        cxlmi.cxlmi_endpoint_enable_fmapi(self.ep)
+        rc = cxlmi.cxlmi_cmd_fmapi_set_dc_region_config(
+            self.ep, None, ctypes.byref(req), ctypes.byref(rsp))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(rsp.region_id, 3)
+        self.assertEqual(rsp.block_size, 0x10000000)
+
+
 class TestSecurityReceive(unittest.TestCase):
     """cxlmi_cmd_memdev_security_receive() through the generated bindings,
     against a mock endpoint: the buffer's size is passed by reference.
@@ -954,6 +1010,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
     suite.addTests(loader.loadTestsFromTestCase(TestListCapacity))
     suite.addTests(loader.loadTestsFromTestCase(TestGetFeature))
+    suite.addTests(loader.loadTestsFromTestCase(TestSetOutputs))
     suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
 
     runner = unittest.TextTestRunner(verbosity=2)
