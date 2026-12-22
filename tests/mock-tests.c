@@ -3954,6 +3954,138 @@ static int test_cmd_transfer_fw_1mib(void)
 	return 0;
 }
 
+/* the longest payload Message Payload Length[20:0] gives (Table 7-16) */
+#define PL_LENGTH_MAX	0x1fffffUL
+
+enum data_req {
+	DATA_REQ_TRANSFER_FW,
+	DATA_REQ_SET_FEATURE,
+	DATA_REQ_SET_LSA,
+	DATA_REQ_SECURITY_SEND,
+	DATA_REQ_VENDOR,
+};
+
+/* @buf: the command's input payload, then @data_sz bytes of data */
+static int send_data_req(enum data_req which, void *buf, size_t data_sz)
+{
+	switch (which) {
+	case DATA_REQ_TRANSFER_FW:
+		return cxlmi_cmd_transfer_fw(test_ep, NULL, buf, data_sz);
+	case DATA_REQ_SET_FEATURE:
+		return cxlmi_cmd_set_feature(test_ep, NULL, buf, data_sz);
+	case DATA_REQ_SET_LSA:
+		return cxlmi_cmd_memdev_set_lsa(test_ep, NULL, buf, data_sz);
+	case DATA_REQ_SECURITY_SEND:
+		return cxlmi_cmd_memdev_security_send(test_ep, NULL, buf,
+						      data_sz);
+	case DATA_REQ_VENDOR:
+		return cxlmi_cmd_vendor_specific(test_ep, NULL, 0xc000, buf,
+						 data_sz, NULL, 0, NULL);
+	}
+	return -1;
+}
+
+/*
+ * A request of @hdr bytes and @data_sz bytes of data whose payload is
+ * longer than Message Payload Length[20:0] can give (CXL r4.0 Table
+ * 7-16) is refused with EINVAL, and nothing is sent: the field would
+ * carry its length cut to 21 bits. The longest one it can give is sent
+ * whole.
+ */
+static int check_data_req_length(enum data_req which, size_t hdr,
+				 uint8_t cmdset, uint8_t cmd)
+{
+	size_t max = PL_LENGTH_MAX - hdr;
+	size_t got_sz = PL_LENGTH_MAX + 1;
+	uint8_t *buf, *got, last;
+	unsigned int sent_long, sent_wrap;
+	int rc_long, rc_wrap, rc_max, rc_last;
+
+	/* room for one byte more than any payload */
+	buf = calloc(1, PL_LENGTH_MAX + 1);
+	got = calloc(1, got_sz);
+	if (!buf || !got) {
+		free(buf);
+		free(got);
+		ASSERT_TRUE(0, "alloc failed");
+	}
+	memset(buf + hdr, 0xAA, max + 1);
+
+	if (setup()) {
+		free(buf);
+		free(got);
+		ASSERT_TRUE(0, "setup failed");
+	}
+	cxlmi_mock_set_response(test_ep, cmdset, cmd, CXLMI_RET_SUCCESS,
+				NULL, 0);
+	rc_long = send_data_req(which, buf, max + 1);
+	cxlmi_mock_get_stats(test_ep, &sent_long, NULL);
+	/*
+	 * data whose size wraps a size_t with the command's header, or,
+	 * with none, with the CCI message header
+	 */
+	rc_wrap = send_data_req(which, buf, hdr ? SIZE_MAX - hdr + 1 : SIZE_MAX);
+	cxlmi_mock_get_stats(test_ep, &sent_wrap, NULL);
+	/* the reply above is still queued only if nothing was sent */
+	if (sent_wrap)
+		cxlmi_mock_set_response(test_ep, cmdset, cmd,
+					CXLMI_RET_SUCCESS, NULL, 0);
+	rc_max = send_data_req(which, buf, max);
+	rc_last = cxlmi_mock_get_last_command(test_ep, NULL, NULL, got,
+					      &got_sz);
+	teardown();
+	last = got[PL_LENGTH_MAX - 1];
+
+	if (rc_long != -EINVAL || sent_long || rc_wrap != -EINVAL ||
+	    sent_wrap || rc_max != CXLMI_RET_SUCCESS || rc_last ||
+	    got_sz != PL_LENGTH_MAX || last != 0xAA)
+		printf("  %04x: long %d (%u sent), wrap %d (%u sent), max %d, %zu bytes sent\n",
+		       cmdset << 8 | cmd, rc_long, sent_long, rc_wrap,
+		       sent_wrap, rc_max, got_sz);
+	free(buf);
+	free(got);
+
+	ASSERT_EQ(rc_long, -EINVAL, "a payload past 1FFFFFh must fail");
+	ASSERT_EQ(sent_long, 0, "nothing should be sent");
+	ASSERT_EQ(rc_wrap, -EINVAL, "a wrapping size must fail");
+	ASSERT_EQ(sent_wrap, 0, "nothing should be sent");
+	ASSERT_EQ(rc_max, CXLMI_RET_SUCCESS, "a 1FFFFFh byte payload goes");
+	ASSERT_EQ(rc_last, 0, "get last command failed");
+	ASSERT_EQ(got_sz, PL_LENGTH_MAX, "request payload length");
+	ASSERT_EQ(last, 0xAA, "last data byte");
+	return 0;
+}
+
+static int test_cmd_transfer_fw_payload_length(void)
+{
+	return check_data_req_length(DATA_REQ_TRANSFER_FW,
+			sizeof(struct cxlmi_cmd_transfer_fw_req), 0x02, 0x01);
+}
+
+static int test_cmd_set_feature_payload_length(void)
+{
+	return check_data_req_length(DATA_REQ_SET_FEATURE,
+			sizeof(struct cxlmi_cmd_set_feature_req), 0x05, 0x02);
+}
+
+static int test_cmd_memdev_set_lsa_payload_length(void)
+{
+	return check_data_req_length(DATA_REQ_SET_LSA,
+			sizeof(struct cxlmi_cmd_memdev_set_lsa_req), 0x41, 0x03);
+}
+
+static int test_cmd_memdev_security_send_payload_length(void)
+{
+	return check_data_req_length(DATA_REQ_SECURITY_SEND,
+			sizeof(struct cxlmi_cmd_memdev_security_send_req),
+			0x46, 0x00);
+}
+
+static int test_cmd_vendor_specific_payload_length(void)
+{
+	return check_data_req_length(DATA_REQ_VENDOR, 0, 0xc0, 0x00);
+}
+
 /* ============================================================
  * Additional Security Commands (0x45)
  * ============================================================ */
@@ -25221,6 +25353,11 @@ int main(void)
 	RUN_TEST(test_cmd_get_fw_info);
 	RUN_TEST(test_cmd_transfer_fw);
 	RUN_TEST(test_cmd_transfer_fw_1mib);
+	RUN_TEST(test_cmd_transfer_fw_payload_length);
+	RUN_TEST(test_cmd_set_feature_payload_length);
+	RUN_TEST(test_cmd_memdev_set_lsa_payload_length);
+	RUN_TEST(test_cmd_memdev_security_send_payload_length);
+	RUN_TEST(test_cmd_vendor_specific_payload_length);
 	RUN_TEST(test_cmd_activate_fw);
 
 	TEST_SUITE("Timestamp Commands");
