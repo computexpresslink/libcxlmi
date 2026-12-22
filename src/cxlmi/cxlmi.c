@@ -421,7 +421,13 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		return -EPROTO;
 	}
 
-	if (rsp->category != CXL_MCTP_CATEGORY_RSP) {
+	/*
+	 * Bits[3:0] are the Message Category, bits[7:4] are reserved (CXL
+	 * r4.0 Table 7-16), and "the receiver should ignore them" (Table
+	 * 1-1, Reserved)
+	 */
+	if ((rsp->category & CXL_MCTP_CATEGORY_MASK) !=
+	    CXL_MCTP_CATEGORY_RSP) {
 		cxlmi_msg(ctx, LOG_ERR, "Message not a response\n");
 		return -EPROTO;
 	}

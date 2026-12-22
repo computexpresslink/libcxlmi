@@ -419,6 +419,8 @@ struct sockaddr_mctp {
 
 #define CXL_MCTP_CATEGORY_REQ 0
 #define CXL_MCTP_CATEGORY_RSP 1
+/* bits[3:0] of the Message Category byte, CXL r4.0 Table 7-16 */
+#define CXL_MCTP_CATEGORY_MASK 0x0f
 
 struct cxlmi_transport_mctp {
 	int	nid;

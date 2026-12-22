@@ -342,12 +342,12 @@ static bool is_notification(struct cxlmi_endpoint *ep,
 
 	opcode = msg->command_set << 8 | msg->command;
 	pl_len = cci_msg_pl_length(msg);
-	if ((msg->category & 0xf) != CXL_MCTP_CATEGORY_REQ ||
+	if ((msg->category & CXL_MCTP_CATEGORY_MASK) != CXL_MCTP_CATEGORY_REQ ||
 	    opcode != EVENT_NOTIFICATION || pl_len != len - sizeof(*msg) ||
 	    pl_len < sizeof(uint16_t)) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping category %u opcode %04xh, payload %u of %zu bytes\n",
-			  msg->category & 0xf, opcode, pl_len,
+			  msg->category & CXL_MCTP_CATEGORY_MASK, opcode, pl_len,
 			  len - sizeof(*msg));
 		return false;
 	}
