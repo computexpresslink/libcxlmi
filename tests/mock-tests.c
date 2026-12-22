@@ -12232,6 +12232,103 @@ static int test_payload_memdev_flags_reserved(void)
 	return 0;
 }
 
+/*
+ * The reserved bits of the DPAs of the Media and Poison Management
+ * requests and of Media Operations go out as 0: bits 5:1 of the Get
+ * Poison List qword, whose bit 0 is Restart Request (CXL r4.0 Table
+ * 8-320); bits 5:0 of the Inject Poison, Clear Poison, Get Scan Media
+ * Capabilities and Scan Media DPAs (Tables 8-323 to 8-325, 8-327) and of
+ * each DPA Range's Starting DPA (Table 8-330); and Scan Media Flags bits
+ * 7:1 (Table 8-327). Lengths go as given.
+ */
+static int test_payload_media_dpa_reserved(void)
+{
+	struct cxlmi_cmd_memdev_get_poison_list_req poison = {
+		.get_poison_list_phy_addr = ~0ULL,
+		.get_poison_list_phy_addr_len = ~0ULL,
+	};
+	struct cxlmi_cmd_memdev_inject_poison_req inject = {
+		.inject_poison_phy_addr = ~0ULL,
+	};
+	struct cxlmi_cmd_memdev_clear_poison_req clear;
+	struct cxlmi_cmd_memdev_get_scan_media_capabilities_req caps = {
+		.get_scan_media_capabilities_start_physaddr = ~0ULL,
+		.get_scan_media_capabilities_physaddr_length = ~0ULL,
+	};
+	struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp caps_rsp;
+	struct cxlmi_cmd_memdev_scan_media_req scan;
+	uint8_t san_buf[sizeof(struct cxlmi_cmd_memdev_media_operations_sanitize_req) +
+			sizeof(struct cxlmi_cmd_memdev_media_ops_dpa_range_list_entry)];
+	struct cxlmi_cmd_memdev_media_operations_sanitize_req *san =
+		(void *)san_buf;
+	uint8_t poison_rsp[0x20] = { 0 }, caps_buf[4] = { 0 };
+	uint8_t poison_ret[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
+			   sizeof(struct cxlmi_media_error_record)];
+	uint8_t pl[6][128];
+	size_t sz[6];
+	int rc[6], i;
+
+	memset(&clear, 0xff, sizeof(clear));
+	memset(&scan, 0xff, sizeof(scan));
+	memset(san_buf, 0, sizeof(san_buf));
+	san->media_operation_class = 0x01;
+	san->dpa_range_count = 1;
+	san->dpa_range_list[0].starting_dpa = ~0ULL;
+	san->dpa_range_list[0].length = ~0ULL;
+	for (i = 0; i < 6; i++)
+		sz[i] = sizeof(pl[i]);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				poison_rsp, sizeof(poison_rsp));
+	rc[0] = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &poison,
+						 (void *)poison_ret, 1);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[0], &sz[0]);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[1] = cxlmi_cmd_memdev_inject_poison(test_ep, NULL, &inject);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[1], &sz[1]);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[2] = cxlmi_cmd_memdev_clear_poison(test_ep, NULL, &clear);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[2], &sz[2]);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x03, CXLMI_RET_SUCCESS,
+				caps_buf, sizeof(caps_buf));
+	rc[3] = cxlmi_cmd_memdev_get_scan_media_capabilities(test_ep, NULL,
+							     &caps, &caps_rsp);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[3], &sz[3]);
+	cxlmi_mock_set_response(test_ep, 0x43, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[4] = cxlmi_cmd_memdev_scan_media(test_ep, NULL, &scan);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[4], &sz[4]);
+	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[5] = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, san);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[5], &sz[5]);
+	teardown();
+
+	for (i = 0; i < 6; i++)
+		ASSERT_EQ(rc[i], CXLMI_RET_SUCCESS, "command failed");
+
+	ASSERT_EQ(sz[0], 0x10, "4300h is 10h bytes");
+	ASSERT_TRUE(read_le64(&pl[0][0]) == ~0x3eULL,
+		    "4300h bits 5:1 sent, or Restart Request not");
+	ASSERT_TRUE(read_le64(&pl[0][8]) == ~0ULL, "4300h length");
+	ASSERT_EQ(sz[1], 8, "4301h is 8 bytes");
+	ASSERT_TRUE(read_le64(&pl[1][0]) == ~0x3fULL, "4301h bits 5:0 sent");
+	ASSERT_EQ(sz[2], 0x48, "4302h is 48h bytes");
+	ASSERT_TRUE(read_le64(&pl[2][0]) == ~0x3fULL, "4302h bits 5:0 sent");
+	ASSERT_EQ(pl[2][0x47], 0xff, "4302h Write Data");
+	ASSERT_EQ(sz[3], 0x10, "4303h is 10h bytes");
+	ASSERT_TRUE(read_le64(&pl[3][0]) == ~0x3fULL, "4303h bits 5:0 sent");
+	ASSERT_TRUE(read_le64(&pl[3][8]) == ~0ULL, "4303h length");
+	ASSERT_EQ(sz[4], 0x11, "4304h is 11h bytes");
+	ASSERT_TRUE(read_le64(&pl[4][0]) == ~0x3fULL, "4304h bits 5:0 sent");
+	ASSERT_TRUE(read_le64(&pl[4][8]) == ~0ULL, "4304h length");
+	ASSERT_EQ(pl[4][0x10], 0x01, "Scan Media Flags 7:1 sent");
+	ASSERT_EQ(sz[5], 0x18, "4402h is 8h bytes and a range");
+	ASSERT_TRUE(read_le64(&pl[5][8]) == ~0x3fULL,
+		    "Starting DPA bits 5:0 sent");
+	ASSERT_TRUE(read_le64(&pl[5][0x10]) == ~0ULL, "the range's Length");
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26307,6 +26404,7 @@ int main(void)
 	RUN_TEST(test_payload_set_mctp_event_interrupt_policy);
 	RUN_TEST(test_payload_event_requests_reserved);
 	RUN_TEST(test_payload_memdev_flags_reserved);
+	RUN_TEST(test_payload_media_dpa_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
