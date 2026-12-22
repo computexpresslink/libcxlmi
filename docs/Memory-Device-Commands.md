@@ -25,7 +25,7 @@ command set, as per the latest specification.
 * [Sanitize and Media Operations (44h)](#sanitize-and-media-operations-44h)
    * [Sanitize (4400h)](#sanitize-4400h)
    * [Secure Erase (4401h)](#secure-erase-4401h)
-   * [Media Operations (4402h)](#media-operations-4402h)
+   * [Media Operation (4402h)](#media-operation-4402h)
 * [Persistent Memory Data-at-rest Security (45h)](#persistent-memory-data-at-rest-security-45h)
    * [Get Security State (4500h)](#get-security-state-4500h)
    * [Set Passphrase (4501h)](#set-passphrase-4501h)
@@ -487,7 +487,7 @@ Command name:
 int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti);
    ```
 
-## Media Operations (4402h)
+## Media Operation (4402h)
 
 The correct class and subclass must be passed as payload inputs for the corresponding
 discovery or sanitize operations, otherwise the payloads will not correspond to what

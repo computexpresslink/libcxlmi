@@ -59,7 +59,7 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 | :------------------------------------ | :---------------- | :----------------------------------------- |
 | **Identify Memory Device** |                   |                                            |
 |                                       | ✅ `4000h`        | [Identify Memory Device](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#identify-memory-device-4000h) |
-| **Capacity Configuration and LSA** |                   |                                            |
+| **Capacity Config and Label Storage** |                   |                                            |
 |                                       | ✅ `4100h`        | [Get Partition Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-partition-info-4100h) |
 |                                       | ✅ `4101h`        | [Set Partition Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-partition-info-4101h) |
 |                                       | ✅ `4102h`        | [Get LSA](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-lsa-4102h) |
@@ -80,27 +80,27 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 | **Sanitize and Media Operations** |                   |                                            |
 |                                       | ✅ `4400h`        | [Sanitize](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#sanitize-4400h) |
 |                                       | ✅ `4401h`        | [Secure Erase](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#secure-erase-4401h) |
-|                                       | ✅ `4402h`        | [Media Operations](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#media-operations-4402h) |
-| **Persistent Memory Security** |                   |                                            |
+|                                       | ✅ `4402h`        | [Media Operation](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#media-operation-4402h) |
+| **Persistent Memory Data-at-rest Security** |                   |                                            |
 |                                       | ✅ `4500h`        | [Get Security State](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-security-state-4500h) |
 |                                       | ✅ `4501h`        | [Set Passphrase](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-passphrase-4501h) |
 |                                       | ✅ `4502h`        | [Disable Passphrase](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#disable-passphrase-4502h) |
 |                                       | ✅ `4503h`        | [Unlock](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#unlock-4503h) |
 |                                       | ✅ `4504h`        | [Freeze Security State](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#freeze-security-state-4504h) |
 |                                       | ✅ `4505h`        | [Passphrase Secure Erase](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#passphrase-secure-erase-4505h) |
-| **Security Send/Receive** |                   |                                            |
+| **Security Passthrough** |                   |                                            |
 |                                       | ✅ `4600h`        | [Security Send](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#security-send-4600h) |
 |                                       | ✅ `4601h`        | [Security Receive](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#security-receive-4601h) |
 | **SLD QoS Telemetry** |                   |                                            |
 |                                       | ✅ `4700h`        | [Get SLD QoS Control](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-sld-qos-control-4700h) |
 |                                       | ✅ `4701h`        | [Set SLD QoS Control](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#set-sld-qos-control-4701h) |
 |                                       | ✅ `4702h`        | [Get SLD QoS Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-sld-qos-status-4702h) |
-| **Dynamic Capacity** |                   |                                            |
+| **Dynamic Capacity for LD-FAM** |                   |                                            |
 |                                       | ✅ `4800h`        | [Get Dynamic Capacity Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-dynamic-capacity-configuration-4800h) |
 |                                       | ✅ `4801h`        | [Get Dynamic Capacity Extent List](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-dynamic-capacity-extent-list-4801h) |
 |                                       | ✅ `4802h`        | [Add Dynamic Capacity Response](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#add-dynamic-capacity-response-4802h) |
 |                                       | ✅ `4803h`        | [Release Dynamic Capacity](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#release-dynamic-capacity-4803h) |
-| **GFD Commands** |                   |                                            |
+| **GFD Component Management** |                   |                                            |
 |                                       | ✅ `4900h`        | [Identify GFD](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#identify-gfd-4900h) |
 |                                       | ✅ `4901h`        | [Get GFD Status](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-status-4901h) |
 |                                       | ✅ `4902h`        | [Get GFD DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/Memory-Device-Commands.md#get-gfd-dc-region-configuration-4902h) |
@@ -161,16 +161,16 @@ This document summarizes the support status of CXL commands within the `libcxlmi
 | **Multi-Headed Devices** |                   |                                            |
 |                                       | ✅ `5500h`        | [Get Multi-Headed Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-multi-headed-info-5500h) |
 |                                       | ✅ `5501h`        | [Get Head Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-head-info-5501h) |
-| **DCD Management** |                   |                                            |
+| **DCD Management for LD-FAM** |                   |                                            |
 |                                       | ✅ `5600h`        | [Get DCD Info](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-dcd-info-5600h) |
-|                                       | ✅ `5601h`        | [Get Host DC Region Config](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-host-dc-region-config-5601h) |
-|                                       | ✅ `5602h`        | [Set DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-host-dc-region-config-5602h) |
+|                                       | ✅ `5601h`        | [Get Host DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-host-dc-region-configuration-5601h) |
+|                                       | ✅ `5602h`        | [Set DC Region Configuration](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#set-dc-region-configuration-5602h) |
 |                                       | ✅ `5603h`        | [Get DC Region Extent Lists](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#get-dc-region-extent-lists-5603h) |
-|                                       | ✅ `5604h`        | [Initiate DC Add](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#initiate-dc-add-5604h) |
-|                                       | ✅ `5605h`        | [Initiate DC Release](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#initiate-dc-release-5605h) |
-|                                       | ✅ `5606h`        | [DC Add Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dc-add-reference-5606h) |
-|                                       | ✅ `5607h`        | [DC Remove Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dc-remove-reference-5607h) |
-|                                       | ✅ `5608h`        | [DC List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dc-list-tags-5608h) |
+|                                       | ✅ `5604h`        | [Initiate Dynamic Capacity Add](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#initiate-dynamic-capacity-add-5604h) |
+|                                       | ✅ `5605h`        | [Initiate Dynamic Capacity Release](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#initiate-dynamic-capacity-release-5605h) |
+|                                       | ✅ `5606h`        | [Dynamic Capacity Add Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dynamic-capacity-add-reference-5606h) |
+|                                       | ✅ `5607h`        | [Dynamic Capacity Remove Reference](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dynamic-capacity-remove-reference-5607h) |
+|                                       | ✅ `5608h`        | [Dynamic Capacity List Tags](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#dynamic-capacity-list-tags-5608h) |
 | **PBR Switch** |                   |                                            |
 |                                       | ✅ `5700h`        | [Identify PBR Switch](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#identify-pbr-switch-5700h) |
 |                                       | ✅ `5701h`        | [Fabric Crawl Out](https://github.com/computexpresslink/libcxlmi/blob/main/docs/FM-API.md#fabric-crawl-out-5701h) |

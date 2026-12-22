@@ -36,14 +36,14 @@ command set, as per the latest specification.
    * [Get Head Info (5501h)](#get-head-info-5501h)
 * [DCD Management (56h)](#dcd-management-56h)
    * [Get DCD Info (5600h)](#get-dcd-info-5600h)
-   * [Get Host DC Region Config (5601h)](#get-host-dc-region-config-5601h)
-   * [Set Host DC Region Config (5602h)](#set-host-dc-region-config-5602h)
+   * [Get Host DC Region Configuration (5601h)](#get-host-dc-region-configuration-5601h)
+   * [Set DC Region Configuration (5602h)](#set-dc-region-configuration-5602h)
    * [Get DC Region Extent Lists (5603h)](#get-dc-region-extent-lists-5603h)
-   * [Initiate DC Add (5604h)](#initiate-dc-add-5604h)
-   * [Initiate DC Release (5605h)](#initiate-dc-release-5605h)
-   * [DC Add Reference (5606h)](#dc-add-reference-5606h)
-   * [DC Remove Reference (5607h)](#dc-remove-reference-5607h)
-   * [DC List Tags (5608h)](#dc-list-tags-5608h)
+   * [Initiate Dynamic Capacity Add (5604h)](#initiate-dynamic-capacity-add-5604h)
+   * [Initiate Dynamic Capacity Release (5605h)](#initiate-dynamic-capacity-release-5605h)
+   * [Dynamic Capacity Add Reference (5606h)](#dynamic-capacity-add-reference-5606h)
+   * [Dynamic Capacity Remove Reference (5607h)](#dynamic-capacity-remove-reference-5607h)
+   * [Dynamic Capacity List Tags (5608h)](#dynamic-capacity-list-tags-5608h)
 * [PBR Switch (57h)](#pbr-switch-57h)
    * [Identify PBR Switch (5700h)](#identify-pbr-switch-5700h)
    * [Fabric Crawl Out (5701h)](#fabric-crawl-out-5701h)
@@ -937,7 +937,7 @@ int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
    ```
 
-## Get Host DC Region Config (5601h)
+## Get Host DC Region Configuration (5601h)
 Note that the returned number of DC region configurations
 is limited by the library to 8. This is because of the
 change of payload size in newer versions of the specification.
@@ -983,7 +983,7 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret);
    ```
 
-## Set Host DC Region Config (5602h)
+## Set DC Region Configuration (5602h)
 Input Payload:
 ```C
 struct cxlmi_cmd_fmapi_set_dc_region_config_req {
@@ -1054,7 +1054,7 @@ int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret);
    ```
 
-## Initiate DC Add (5604h)
+## Initiate Dynamic Capacity Add (5604h)
 Input Payload:
 ```C
 struct cxlmi_cmd_fmapi_initiate_dc_add_req {
@@ -1082,7 +1082,7 @@ int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_initiate_dc_add_req *in);
    ```
 
-## Initiate DC Release (5605h)
+## Initiate Dynamic Capacity Release (5605h)
 Input Payload:
 ```C
 struct cxlmi_cmd_fmapi_initiate_dc_release_req {
@@ -1110,7 +1110,7 @@ int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_initiate_dc_release_req *in);
    ```
 
-## DC Add Reference (5606h)
+## Dynamic Capacity Add Reference (5606h)
 Input Payload:
 ```C
 struct cxlmi_cmd_fmapi_dc_add_reference_req {
@@ -1126,7 +1126,7 @@ int cxlmi_cmd_fmapi_dc_add_reference(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_dc_add_reference_req *in);
    ```
 
-## DC Remove Reference (5607h)
+## Dynamic Capacity Remove Reference (5607h)
 Input Payload:
 ```C
 struct cxlmi_cmd_fmapi_dc_remove_reference_req {
@@ -1143,7 +1143,7 @@ int cxlmi_cmd_fmapi_dc_remove_reference(struct cxlmi_endpoint *ep,
    ```
 
 
-## DC List Tags (5608h)
+## Dynamic Capacity List Tags (5608h)
 Input Payload:
 
    ```C
