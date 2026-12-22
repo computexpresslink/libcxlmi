@@ -2685,7 +2685,12 @@ struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp {
 } __attribute__((packed));
 
 #define CXLMI_GAE_PROXY_CSN_MASK	0x07
-/* CXL r4.0 Section 3.1.11.1: a CCI message of up to 1024 bytes, header included */
+/*
+ * A CCI message of up to 1024 bytes, header included, each way: a command
+ * "of size up to 1024B" (CXL r4.0 Section 3.1.11.1, step 4a), and a
+ * response of the length that the DCReq-Last VDM's SeqLen gives, in
+ * DWORDs, at most 256 (Sections 3.1.11.4 and 3.1.11.5, Table 3-8)
+ */
 #define CXLMI_GAE_PROXY_MAX_MSG		0x400
 
 /*

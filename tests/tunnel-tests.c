@@ -2931,7 +2931,7 @@ static void test_gae_proxy_success(struct env *e)
 	      fake.gae_response_addr ==
 	      (uintptr_t)proxy_buf + FAKE_GAE_BUS_OFFSET +
 	      CXLMI_PROXY_BUFFER_RSP_OFFSET &&
-	      fake.gae_max_response_size == 12 + sizeof(gfd) &&
+	      fake.gae_max_response_size == CXLMI_GAE_PROXY_MAX_MSG &&
 	      fake.gae_polled == fake.gae_thread,
 	      "mctp proxy 5809h: PID %03x, request %u bytes, room %u, thread %04x polled %04x",
 	      fake.gae_pbr_id, fake.gae_request_size,
@@ -3144,9 +3144,10 @@ static void test_gae_proxy_malformed(struct env *e)
  * Each message is at most 400h bytes, header included (CXL r4.0 Section
  * 3.1.11.1), and the response at most the room the buffer has: a request
  * of 400h bytes is sent, one of 401h is not (-E2BIG); Maximum Response
- * Size is the room the command needs, rounded up to DWORDs, within the
- * buffer and 400h; a command that needs more than that is not sent.
- * Request Size is the request's own length.
+ * Size is all of the room, in DWORDs, at most 400h, so that a response
+ * longer than the command needs (CXL r4.0 Section 8.2.10) is written
+ * whole; a command that needs more than that is not sent. Request Size
+ * is the request's own length.
  */
 static void test_gae_proxy_sizes(struct env *e)
 {
@@ -3188,15 +3189,15 @@ static void test_gae_proxy_sizes(struct env *e)
 	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
 				       &out_size);
 	check(rc == 0 && out_size == 0x13 && fake.gae_request_size == 15 &&
-	      fake.gae_max_response_size == 0x20 && !fake.bad_request,
+	      fake.gae_max_response_size == 0x400 && !fake.bad_request,
 	      "proxy, odd sizes: rc=%d, %zu bytes back, Request Size %u, Maximum Response Size %x",
 	      rc, out_size, fake.gae_request_size,
 	      fake.gae_max_response_size);
 
 	/*
-	 * the GAE may write the room rounded up, 20h bytes, one more than the
-	 * 1Fh the command has room for: not past it; that reply is whole, and
-	 * one byte longer than the buffer: -EOVERFLOW
+	 * a vendor response one byte longer than the command has room for:
+	 * written whole, and refused as well formed, but with no room for
+	 * it, as on every path; not written past the room
 	 */
 	fake_reset();
 	fake.gae = 1;
@@ -3206,8 +3207,62 @@ static void test_gae_proxy_sizes(struct env *e)
 	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
 				       &out_size);
 	check(rc == -EOVERFLOW && fake.gae_wrote == 0x20 && out[0x13] == 0x5a,
-	      "proxy, a response of the room rounded up: rc=%d, %ld written, %zu bytes back",
+	      "proxy, a vendor response a byte past the room: rc=%d, %ld written, %zu bytes back",
 	      rc, fake.gae_wrote, out_size);
+	/*
+	 * and one many bytes longer, still within the GAE's room: written
+	 * whole, -EOVERFLOW; one past the GAE's room is cut by the GFD at
+	 * Maximum Response Size (Section 3.1.11.1, step 6), and cannot be
+	 * checked whole: -EPROTO
+	 */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x100;
+	out_size = 0x13;
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
+				       &out_size);
+	check(rc == -EOVERFLOW && fake.gae_wrote == 12 + 0x100 &&
+	      out_size == 0x13 && out[0x13] == 0x5a,
+	      "proxy, a vendor response 100h bytes long in 13h: rc=%d, %ld written, %zu bytes back",
+	      rc, fake.gae_wrote, out_size);
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x400 - 11;
+	out_size = 0x13;
+	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
+				       &out_size);
+	check(rc == -EPROTO && fake.gae_wrote == 0x400 && out_size == 0x13,
+	      "proxy, a vendor response past the GAE's room: rc=%d, %ld written",
+	      rc, fake.gae_wrote);
+
+	/*
+	 * Identify GFD of 94h bytes and more, fields appended by a later
+	 * revision (CXL r4.0 Section 8.2.10): taken, up to the end of the
+	 * room; past it, the GFD cuts it at Maximum Response Size ("up to
+	 * total length of Max_Rsp_Len", Section 3.1.11.1, step 6) and it
+	 * cannot be checked whole: -EPROTO
+	 */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x400 - 12;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == 0 && fake.gae_wrote == 0x400 && !fake.bad_request,
+	      "proxy, an Identify GFD response of the whole room: rc=%d, %ld written",
+	      rc, fake.gae_wrote);
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = 0x400 - 11;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == -EPROTO && fake.gae_wrote == 0x400,
+	      "proxy, an Identify GFD response past the room: rc=%d, %ld written",
+	      rc, fake.gae_wrote);
+	/* and one in between */
+	fake_reset();
+	fake.gae = 1;
+	fake.inner_pl_len = sizeof(gfd) + 0x40;
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == 0 && fake.gae_wrote == 12 + sizeof(gfd) + 0x40,
+	      "proxy, an Identify GFD response 40h bytes longer: rc=%d", rc);
 
 	/* room for more than 400h asked: 400h */
 	fake_reset();

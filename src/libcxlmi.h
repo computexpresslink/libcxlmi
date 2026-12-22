@@ -230,16 +230,24 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
  * the GAE can read and write by DMA at @bus_addr, coherent with this
  * process's view of it at @va, for as long as it is set: the library can
  * neither get such memory nor check it. Each message is at most
- * CXLMI_GAE_PROXY_MAX_MSG bytes, header included (Section 3.1.11.1). A
+ * CXLMI_GAE_PROXY_MAX_MSG bytes, header included: a command "of size up
+ * to 1024B" (Section 3.1.11.1), and a response of the length the
+ * DCReq-Last VDM's SeqLen gives, at most 256 DWORDs (Sections 3.1.11.4
+ * and 3.1.11.5). A
  * buffer of CXLMI_PROXY_BUFFER_SIZE bytes has room for the largest
  * response; a smaller one limits the responses the GFD may return.
  *
  * The counts of a list command, such as the Extent Count of 4904h or the
  * Max Tags of 490Bh, are not brought down to what the room holds: the
  * caller asks for no more than fits. With CXLMI_PROXY_BUFFER_SIZE, a 4904h
- * response holds at most 24 extents, (400h - 0Ch - 18h) / 28h. A response
- * the GFD makes longer than the room fails with -EPROTO, if the GFD does
- * not refuse the command itself (CXL r4.0 does not say what it does).
+ * response holds at most 24 extents, (400h - 0Ch - 18h) / 28h. The GAE is
+ * given all of the room as Maximum Response Size, so that a response
+ * longer than the command knows, with fields appended by a later revision
+ * (CXL r4.0 Section 8.2.10), is written whole, and taken. The GFD sends a
+ * response "up to total length of Max_Rsp_Len" (Section 3.1.11.1, step
+ * 6): one whose header says it is longer than the room was cut, cannot be
+ * checked, and fails with -EPROTO, if the GFD does not refuse the command
+ * itself (CXL r4.0 does not say which it does).
  *
  * A proxied command is sent as follows, and fails as each step says:
  *
@@ -255,10 +263,11 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
  *    -ETIMEDOUT. The timeout is checked between polls, and each 580Ah may
  *    take up to the timeout of its own, as may the 580Bh that follows: a
  *    proxied command that times out can take two to three times as long.
- * 4. The response is checked as one received from the GFD directly would
- *    be: one that does not answer the request (its tag, opcode or
- *    category), or whose length does not add up or is more than the room
- *    given, fails with -EPROTO, as does none at all. The GFD's return code
+ * 4. The response, as long as its header says, is checked as one
+ *    received from the GFD directly would be: one that does not answer
+ *    the request (its tag, opcode or category), that is shorter than the
+ *    command needs, or longer than the room given, fails with -EPROTO, as
+ *    does none at all. The GFD's return code
  *    is returned as for any command. Over the ioctl the tag of every
  *    request is 0, so the check cannot tell a late response of an earlier
  *    thread to the same opcode, whose 580Bh failed, from this command's.

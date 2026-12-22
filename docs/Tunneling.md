@@ -304,9 +304,15 @@ A proxied command is sent as follows:
    the 580Bh that follows: a proxied command that times out can take two
    to three times as long.
 4. The GFD's response is checked as one received from the GFD directly,
-   and its return code returned as for any command. A response longer than
-   the room given fails with `-EPROTO`, if the GFD does not refuse the
-   command itself (CXL r4.0 does not say what it does).
+   and its return code returned as for any command. 5809h gives the GAE
+   all of the buffer's response room as Maximum Response Size, at most
+   `CXLMI_GAE_PROXY_MAX_MSG`, the 256 DWORDs a response can be (CXL r4.0
+   Sections 3.1.11.4 and 3.1.11.5, Table 3-8), so that a response with
+   fields a later revision appends (Section 8.2.10) comes whole; the
+   command is given as much of it as it has room for. A response longer
+   than the room was cut by the GFD (Section 3.1.11.1) and fails with
+   `-EPROTO`, if the GFD does not refuse the command itself (CXL r4.0 does
+   not say what it does).
 
 If the thread was started but not seen to complete, at the timeout or
 after a failed 580Ah, the library cancels it with Cancel Proxy Thread

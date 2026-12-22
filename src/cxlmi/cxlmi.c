@@ -1462,7 +1462,10 @@ static bool cxlmi_cmd_is_fmapi(int cmdset)
 	}
 }
 
-/* the room for the response in the proxy buffer, in DWORDs, at most 400h */
+/*
+ * The room for the response in the proxy buffer, in bytes: whole DWORDs,
+ * at most CXLMI_GAE_PROXY_MAX_MSG (400h)
+ */
 static size_t proxy_rsp_room(const struct cxlmi_endpoint *ep)
 {
 	size_t room = ep->proxy_len - CXLMI_PROXY_BUFFER_RSP_OFFSET;
@@ -1522,7 +1525,7 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp cancelled;
 	struct timespec deadline, now;
 	bool has_deadline = false;
-	uint8_t *buf = ep->proxy_va;
+	uint8_t *buf = ep->proxy_va, copy[CXLMI_GAE_PROXY_MAX_MSG];
 	struct cxlmi_cci_msg *rsp;
 	size_t max, len;
 	int rc;
@@ -1539,10 +1542,14 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 			  pid, req_msg_sz, CXLMI_GAE_PROXY_MAX_MSG);
 		return -E2BIG;
 	}
-	/* the room the command asks for, in DWORDs, within the buffer's */
-	max = (rsp_msg_sz + 3) & ~(size_t)3;
-	if (max > proxy_rsp_room(ep))
-		max = proxy_rsp_room(ep);
+	/*
+	 * All of the room, not just what the command asks for: the GFD
+	 * sends its response "up to total length of Max_Rsp_Len" (CXL r4.0
+	 * Section 3.1.11.1, step 6), and one longer than the command knows,
+	 * its fields appended by a later revision (Section 8.2.10), is to
+	 * come whole, to be checked
+	 */
+	max = proxy_rsp_room(ep);
 	if (rsp_msg_sz_min > max) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "Proxy to PID %03x: a response of at least %zu bytes, room for %zu\n",
@@ -1601,6 +1608,14 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 	/* read after the GAE is seen to be done with it */
 	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 
+	/*
+	 * Copied out of the buffer first, so that what is checked is what is
+	 * given to the command. Its length is what its header says: past
+	 * the room, the GFD cut it at Max_Rsp_Len, and what it said cannot
+	 * be checked.
+	 */
+	memcpy(copy, rsp, max);
+	rsp = (struct cxlmi_cci_msg *)copy;
 	len = sizeof(*rsp) + cci_msg_pl_length(rsp);
 	if (len > max) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
@@ -1608,13 +1623,10 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 			  len, max);
 		return -EPROTO;
 	}
-	/* as a reply received into @rsp_msg_sz bytes */
-	if (len > rsp_msg_sz)
-		len = rsp_msg_sz;
-	memcpy(rsp_msg, rsp, len);
-	memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
-	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
-				     rsp_msg_sz_min);
+	/* checked whole, and given to the command as a direct reply is */
+	rc = sanity_check_mctp_rsp(ep, req_msg, rsp, len, rsp_msg_sz_min);
+	cci_rsp_deliver(rsp_msg, rsp_msg_sz, rsp, len);
+	return rc;
 
 cancel:
 	cancel_req.thread = status_req.thread;
