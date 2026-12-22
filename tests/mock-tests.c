@@ -4731,7 +4731,8 @@ static int test_cmd_fmapi_dc_list_tags_error(void)
 
 /*
  * Identify PBR Switch (5700h): no input payload, and the 0Ch-byte
- * response of Table 7-114 decoded.
+ * response of Table 7-114 decoded, bits 5:3 of byte Bh and byte Ah,
+ * reserved, returned as 0.
  */
 static int test_cmd_fmapi_identify_pbr_switch(void)
 {
@@ -4744,7 +4745,9 @@ static int test_cmd_fmapi_identify_pbr_switch(void)
 	write_le64(&rsp[0x00], 0x8000000000000005ULL);
 	rsp[0x08] = 4;		/* Number of DRTs */
 	rsp[0x09] = 2;		/* Number of RGTs */
-	rsp[0x0b] = 0xc5;	/* Random, Advanced CA, vendor modes 1 and 2 */
+	rsp[0x0a] = 0xff;	/* reserved */
+	/* Random, Advanced CA, vendor modes 1 and 2; and bits 5:3 */
+	rsp[0x0b] = 0xfd;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x00, CXLMI_RET_SUCCESS, rsp,
@@ -4762,8 +4765,9 @@ static int test_cmd_fmapi_identify_pbr_switch(void)
 		    "GAE Support Map mismatch");
 	ASSERT_EQ(ret.num_drts, 4, "Number of DRTs mismatch");
 	ASSERT_EQ(ret.num_rgts, 2, "Number of RGTs mismatch");
+	ASSERT_EQ(ret.rsvd, 0, "reserved byte Ah returned");
 	ASSERT_EQ(ret.routing_modes_supported, 0xc5,
-		  "routing modes supported mismatch");
+		  "routing modes supported, bits 5:3 0");
 	return 0;
 }
 
