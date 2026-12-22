@@ -1661,12 +1661,19 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 
 	/*
 	 * A CXL 2.0 device's reply ends before the Dynamic Capacity Event Log
-	 * Size, which then reads 0, as with Get Event Interrupt Policy
+	 * Size, which then reads 0, as with Get Event Interrupt Policy. One
+	 * that ends inside it is neither, and is refused.
 	 */
 	rc = send_cmd_cci(ep, ti, &req, sizeof(req), rsp, rsp_sz,
 			  rsp_sz - sizeof(rsp_pl->dc_event_log_size));
 	if (rc)
 		return rc;
+	if (cci_msg_pl_length(rsp) == sizeof(*rsp_pl) - 1) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Identify Memory Device: a %zu byte reply ends inside the Dynamic Capacity Event Log Size\n",
+			  sizeof(*rsp_pl) - 1);
+		return -EPROTO;
+	}
 
 	rsp_pl = (struct memdev_identify_pl *)rsp->payload;
 	memset(ret, 0, sizeof(*ret));

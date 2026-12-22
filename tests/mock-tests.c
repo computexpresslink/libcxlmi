@@ -14123,6 +14123,42 @@ static int test_cxl20_memdev_identify(void)
 	return 0;
 }
 
+/*
+ * A 44h-byte Identify Memory Device reply ends in the middle of the
+ * Dynamic Capacity Event Log Size (CXL r4.0 Table 8-309, 43h, 2 bytes): it
+ * is neither a CXL 2.0 reply nor a whole one, and fails with -EPROTO,
+ * strict or not, rather than return half of that field. One longer than
+ * 45h is taken, as fields appended by a later revision (Section 8.2.10).
+ */
+static int test_memdev_identify_half_field(void)
+{
+	uint8_t rsp[sizeof(struct memdev_identify_pl) + 3];
+	struct cxlmi_cmd_memdev_identify_rsp ret;
+	int rc, strict;
+
+	memset(rsp, 0, sizeof(rsp));
+	write_le16(&rsp[offsetof(struct memdev_identify_pl,
+				 dc_event_log_size)], 0x1234);
+
+	for (strict = 0; strict <= 1; strict++) {
+		ASSERT_EQ(setup(), 0, "setup failed");
+		ASSERT_EQ(cxlmi_mock_set_strict(test_ep, strict), 0,
+			  "set strict");
+		cxlmi_mock_set_response(test_ep, 0x40, 0x00,
+					CXLMI_RET_SUCCESS, rsp, 0x44);
+		rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
+		ASSERT_EQ(rc, -EPROTO, "44h-byte reply taken");
+
+		cxlmi_mock_set_response(test_ep, 0x40, 0x00,
+					CXLMI_RET_SUCCESS, rsp, sizeof(rsp));
+		rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "48h-byte reply refused");
+		ASSERT_EQ(ret.dc_event_log_size, 0x1234, "dc_event_log_size");
+	}
+	return 0;
+}
+
 static int test_response_get_mctp_event_interrupt_policy(void)
 {
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = {0}, ret = {0};
@@ -26789,6 +26825,7 @@ int main(void)
 	RUN_TEST(test_cxl20_get_event_interrupt_policy);
 	RUN_TEST(test_cxl20_set_event_interrupt_policy);
 	RUN_TEST(test_cxl20_memdev_identify);
+	RUN_TEST(test_memdev_identify_half_field);
 	RUN_TEST(test_response_get_mctp_event_interrupt_policy);
 	RUN_TEST(test_response_get_log_capabilities);
 	RUN_TEST(test_response_get_supported_logs_sublist);

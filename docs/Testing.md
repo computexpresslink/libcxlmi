@@ -1065,7 +1065,7 @@ assert(payload[3] == 0x12);  /* High byte */
 
 ### Regression Testing
 
-With 714 tests covering various commands, return codes, and edge cases, the
+With 715 tests covering various commands, return codes, and edge cases, the
 test suite catches regressions when modifying the library.
 
 ## Limitations
@@ -1451,7 +1451,7 @@ Mock Infrastructure:
   ...
 
 ==========================================================
-Results: 714 passed, 0 failed, 714 total
+Results: 715 passed, 0 failed, 715 total
 ==========================================================
 ```
 

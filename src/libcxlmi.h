@@ -1667,6 +1667,20 @@ int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 /*
  * Definitions for Memory Device Commands, per CXL r4.0 Table 8-308.
  */
+
+/**
+ * cxlmi_cmd_memdev_identify() - Identify Memory Device (4000h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the output payload of CXL r4.0 Table 8-309, in CPU order.
+ *
+ * A CXL 2.0 device's reply is 43h bytes, without the Dynamic Capacity
+ * Event Log Size, which then reads 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO
+ * if the reply is shorter than 43h bytes, or is 44h bytes, ending inside
+ * the Dynamic Capacity Event Log Size.
+ */
 int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_identify_rsp *ret);
