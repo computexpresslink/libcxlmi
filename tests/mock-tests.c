@@ -3320,9 +3320,9 @@ static int test_cmd_fmapi_get_head_info(void)
 
 	rsp->num_heads = 2;
 	rsp->head_info_list[0].port_num = 1;
-	rsp->head_info_list[0].ltssm_state = 0x10;
+	rsp->head_info_list[0].ltssm_state = 0x04;	/* L0 (Table 7-64) */
 	rsp->head_info_list[1].port_num = 2;
-	rsp->head_info_list[1].ltssm_state = 0x10;
+	rsp->head_info_list[1].ltssm_state = 0x04;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x55, 0x01, CXLMI_RET_SUCCESS,
@@ -14838,7 +14838,7 @@ static int test_response_fmapi_get_head_info(void)
 	rsp_buf[7] = 0x1F; /* supported_link_speeds_vector */
 	rsp_buf[8] = 0x04; /* max_link_speed */
 	rsp_buf[9] = 0x03; /* current_link_speed */
-	rsp_buf[10] = 0x10; /* ltssm_state */
+	rsp_buf[10] = 0x04; /* ltssm_state: L0 (Table 7-64) */
 	rsp_buf[11] = 0;   /* first_negotiated_lane_num */
 	rsp_buf[12] = 0x01; /* link_state_flags */
 
@@ -14849,7 +14849,7 @@ static int test_response_fmapi_get_head_info(void)
 	rsp_buf[16] = 0x1F; /* supported_link_speeds_vector */
 	rsp_buf[17] = 0x04; /* max_link_speed */
 	rsp_buf[18] = 0x03; /* current_link_speed */
-	rsp_buf[19] = 0x10; /* ltssm_state */
+	rsp_buf[19] = 0x04; /* ltssm_state: L0 */
 	rsp_buf[20] = 0;    /* first_negotiated_lane_num */
 	rsp_buf[21] = 0x01; /* link_state_flags */
 
@@ -14862,7 +14862,7 @@ static int test_response_fmapi_get_head_info(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret->num_heads, 2, "num_heads mismatch");
 	ASSERT_EQ(ret->head_info_list[0].port_num, 1, "head[0].port_num mismatch");
-	ASSERT_EQ(ret->head_info_list[0].ltssm_state, 0x10, "head[0].ltssm_state mismatch");
+	ASSERT_EQ(ret->head_info_list[0].ltssm_state, 0x04, "head[0].ltssm_state mismatch");
 	ASSERT_EQ(ret->head_info_list[0].link_state_flags, 0x01, "head[0].link_state_flags mismatch");
 	ASSERT_EQ(ret->head_info_list[1].port_num, 2, "head[1].port_num mismatch");
 	ASSERT_EQ(ret->head_info_list[1].current_link_speed, 0x03, "head[1].current_link_speed mismatch");
@@ -18409,7 +18409,7 @@ static int test_longer_reply_list(void)
 	req->ports[0] = 7;
 	pl[0] = 1;			/* Number of Ports */
 	pl[4] = 7;			/* Port ID */
-	pl[4 + 0x0b] = 0x11;		/* LTSSM State */
+	pl[4 + 0x0b] = 0x04;		/* LTSSM State: L0 */
 	memset(&pl[4 + 0x10], 0xee, sizeof(pl) - 4 - 0x10);
 	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
 	rc = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
@@ -18417,7 +18417,7 @@ static int test_longer_reply_list(void)
 	ASSERT_EQ(rc, 0, "a port, then appended bytes");
 	ASSERT_EQ(ret->num_ports, 1, "Number of Ports");
 	ASSERT_EQ(ret->ports[0].port_id, 7, "Port ID");
-	ASSERT_EQ(ret->ports[0].ltssm_state, 0x11, "LTSSM State");
+	ASSERT_EQ(ret->ports[0].ltssm_state, 0x04, "LTSSM State");
 
 	pl[0] = 2;
 	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
@@ -18449,7 +18449,7 @@ static int test_response_fmapi_port_state_fewer_blocks(void)
 	req->ports[1] = 9;
 	pl[0] = 1;		/* Number of Ports */
 	pl[4] = 7;		/* Port ID */
-	pl[4 + 0x0b] = 0x11;	/* LTSSM State */
+	pl[4 + 0x0b] = 0x04;	/* LTSSM State: L0 */
 	memset(ret_buf, 0xff, sizeof(ret_buf));
 
 	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
@@ -18459,7 +18459,7 @@ static int test_response_fmapi_port_state_fewer_blocks(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "one block of the two asked for");
 	ASSERT_EQ(ret->num_ports, 1, "Number of Ports");
 	ASSERT_EQ(ret->ports[0].port_id, 7, "Port ID");
-	ASSERT_EQ(ret->ports[0].ltssm_state, 0x11, "LTSSM State");
+	ASSERT_EQ(ret->ports[0].ltssm_state, 0x04, "LTSSM State");
 	return 0;
 }
 
