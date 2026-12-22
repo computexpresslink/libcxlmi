@@ -52,6 +52,7 @@ static struct {
 	unsigned int calls;
 	struct cxlmi_endpoint *ep;
 	struct cxlmi_notification n;
+	uint8_t last;		/* the last byte of its payload */
 	int acks;		/* fake.ack_hits as it was called */
 } seen;
 
@@ -62,6 +63,8 @@ static void handler(struct cxlmi_endpoint *ep,
 	seen.calls++;
 	seen.ep = ep;
 	seen.n = *n;
+	seen.last = n->payload_len ?
+		((const uint8_t *)n->payload)[n->payload_len - 1] : 0;
 	seen.acks = fake.ack_hits;
 }
 
@@ -348,31 +351,60 @@ static void test_other_senders(void)
 	cxlmi_free_ctx(ctx);
 }
 
+/* a 0106h of @len bytes in @m, its Payload Length set to match */
+static size_t long_note(uint8_t *m, size_t len, uint8_t cci_tag)
+{
+	size_t pl_len = len - 12;
+
+	memset(m, 0xee, len);
+	note(m, cci_tag, 0x0001);
+	m[5] = pl_len & 0xff;
+	m[6] = (pl_len >> 8) & 0xff;
+	m[7] = (pl_len >> 16) & 0x1f;
+	return len;
+}
+
 /*
- * A message longer than the listener's buffer is dropped, unanswered: the
- * kernel's recvfrom() with MSG_TRUNC gives its whole length, and a 0106h
- * whose length field says as much is otherwise well-formed
+ * A notification longer than 0106h's 2 bytes of payload carries fields a
+ * later revision appends (CXL r4.0 Section 8.2.10): it is taken whole, up
+ * to the largest message AF_MCTP delivers, 65535 bytes (mctp_message_maxlen,
+ * net/mctp/route.c, 64 KiB with the MCTP type byte), and acknowledged, as
+ * is one of 64 KiB, the listener's buffer. A longer message, which the
+ * kernel does not deliver, is dropped, unanswered: recvfrom() with MSG_TRUNC
+ * gives its whole length, and a 0106h whose length field says as much is
+ * otherwise well-formed.
  */
 static void test_long(void)
 {
-	static uint8_t m[5000];
+	static uint8_t m[65536 + 1];
+	static const size_t sizes[] = { 5000, 65535, 65536 };
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep = open_mctp(ctx, NET, EID);
-	size_t pl_len = sizeof(m) - 12;
+	size_t i;
 	int rc;
 
 	reset();
 	check(enable(ep, 0, 0x000f) == 0, "enable");
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+		reset();
+		check(!fake_notify(NET, EID, 8, 0x08 | 1, m,
+				   long_note(m, sizes[i], 0x5f)), "notify");
+		rc = cxlmi_notify_process(ep, NULL);
+		check(rc == 1 && seen.calls == 1 && fake.ack_hits == 1 &&
+		      seen.n.events == 0x0001 &&
+		      seen.n.payload_len == sizes[i] - 12 && seen.last == 0xee,
+		      "%zu bytes: %d, %u calls (payload_len %zu), %d acks",
+		      sizes[i], rc, seen.calls, seen.n.payload_len,
+		      fake.ack_hits);
+	}
+
 	reset();
-	note(m, 0x60, 0x0001);
-	m[5] = pl_len & 0xff;
-	m[6] = (pl_len >> 8) & 0xff;
-	m[7] = (pl_len >> 16) & 0x1f;
-	check(!fake_notify(NET, EID, 8, 0x08 | 2, m, sizeof(m)), "notify");
+	check(!fake_notify(NET, EID, 8, 0x08 | 2, m,
+			   long_note(m, sizeof(m), 0x60)), "notify");
 	rc = cxlmi_notify_process(ep, NULL);
 	check(rc == 0 && !seen.calls && !fake.ack_hits,
-	      "5000 bytes: %d, %u calls (payload_len %zu), %d acks", rc,
-	      seen.calls, seen.n.payload_len, fake.ack_hits);
+	      "%zu bytes: %d, %u calls (payload_len %zu), %d acks",
+	      sizeof(m), rc, seen.calls, seen.n.payload_len, fake.ack_hits);
 
 	/* and the next one is taken */
 	reset();

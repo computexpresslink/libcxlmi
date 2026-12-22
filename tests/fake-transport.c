@@ -116,7 +116,7 @@ struct sockaddr_mctp {
 #define CCI_HDR 12
 #define TUNNEL_HDR 4	/* 5300h request, and 5300h and 5701h response */
 #define CRAWL_HDR 6	/* 5701h request */
-#define FAKE_BUF (1 << 16)
+#define FAKE_BUF (1 << 17)
 
 struct fake_cxl fake;
 

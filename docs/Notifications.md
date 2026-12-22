@@ -103,9 +103,12 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
   whatever the listener has in it.
 - `cxlmi_notify_process()` takes what came, without waiting, up to 32
   messages, acknowledges each notification, and calls the handler with it.
-  It returns how many it delivered. Anything that is not a well-formed
-  0106h request from the endpoint is dropped, unanswered, and counts
-  towards the 32. A failed receive returns its negative errno, unless a
+  It returns how many it delivered. A 0106h whose payload is longer than
+  its 2-byte Event carries fields a later revision appends (CXL r4.0
+  Section 8.2.10): it is taken whole, up to the 65535 bytes one `AF_MCTP`
+  message delivers, and the handler gets all of it. Anything that is not a
+  well-formed 0106h request from the endpoint is dropped, unanswered, and
+  counts towards the 32. A failed receive returns its negative errno, unless a
   notification was delivered before it: then the count is returned, and an
   error that lasts comes with the next call.
 - `cxlmi_notify_disable()` reads the bits with 0104h, clears this

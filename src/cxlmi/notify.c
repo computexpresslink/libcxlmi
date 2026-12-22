@@ -30,8 +30,15 @@
 
 /* the most messages one cxlmi_notify_process() takes */
 #define NOTIFY_MAX_PER_PROCESS	32
-/* the largest message taken: longer ones are dropped */
-#define NOTIFY_MSG_MAX		4096
+/*
+ * The largest message taken, longer ones dropped: 64 KiB, the most one
+ * AF_MCTP message holds with its MCTP message type byte
+ * (mctp_message_maxlen, net/mctp/route.c), which recvfrom() does not
+ * return. So any request the kernel delivers, at most 65535 bytes, is
+ * taken whole, with whatever fields a later revision appends to it (CXL
+ * r4.0 Section 8.2.10).
+ */
+#define NOTIFY_MSG_MAX		(64 * 1024)
 /* a mock record: [MCTP type][MCTP tag][CCI message] */
 #define NOTIFY_MOCK_HDR		2
 

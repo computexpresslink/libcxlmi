@@ -18329,7 +18329,7 @@ static int test_notify_fifo(void)
 /* Anything but a well-formed 0106h request is dropped, unanswered */
 static int test_notify_malformed(void)
 {
-	static uint8_t m[5000];
+	static uint8_t m[64 * 1024 + 1];
 	uint8_t pl[2] = { 0x01, 0x00 };
 	struct {
 		const char *what;
@@ -18373,11 +18373,13 @@ static int test_notify_malformed(void)
 			m[5] = 3;
 			break;
 		case 6:
-			bad[i].what = "a 5000 byte message";
+			/* more than AF_MCTP delivers in one message */
+			bad[i].what = "a message of 64 KiB and a byte";
 			bad[i].len = mk_msg(m, 0, 0x20, 0x0106, pl, 2);
-			m[5] = (5000 - 12) & 0xff;
-			m[6] = (5000 - 12) >> 8;
-			bad[i].len = 5000;
+			m[5] = (sizeof(m) - 12) & 0xff;
+			m[6] = ((sizeof(m) - 12) >> 8) & 0xff;
+			m[7] = ((sizeof(m) - 12) >> 16) & 0x1f;
+			bad[i].len = sizeof(m);
 			break;
 		}
 		ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 4, m,
@@ -18415,6 +18417,29 @@ static int test_notify_long_payload(void)
 	ASSERT_EQ(nh.n.payload_len, 4, "payload length");
 	ASSERT_EQ(nh.payload[2], 0xaa, "payload byte 2");
 	ASSERT_EQ(nh.payload[3], 0xbb, "payload byte 3");
+
+	/*
+	 * a message of 64 KiB, the listener's buffer: more than the 65535
+	 * bytes AF_MCTP delivers in one message
+	 */
+	{
+		static uint8_t big[65536];
+		size_t len = sizeof(big) - 12;
+
+		memset(big, 0xee, sizeof(big));
+		mk_msg(big, 0, 0x14, 0x0106, NULL, 0);
+		big[5] = len & 0xff;
+		big[6] = (len >> 8) & 0xff;
+		big[7] = (len >> 16) & 0x1f;
+		big[12] = 0x02;
+		big[13] = 0x00;
+		ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 0, big,
+						    sizeof(big)), 0, "inject");
+		ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
+			  "64 KiB delivered");
+		ASSERT_EQ(nh.n.events, 0x0002, "its events");
+		ASSERT_EQ(nh.n.payload_len, len, "its payload length");
+	}
 
 	/* Message Category Bits[7:4], Reserved */
 	pl[0] = 0x04;
