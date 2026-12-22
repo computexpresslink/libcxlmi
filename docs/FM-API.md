@@ -995,11 +995,23 @@ struct cxlmi_cmd_fmapi_set_dc_region_config_req {
 };
 ```
 
+Return Payload:
+```C
+struct cxlmi_cmd_fmapi_set_dc_region_config_rsp {
+	uint8_t region_id;
+	uint8_t rsvd[3];
+	uint64_t block_size;
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+};
+```
+
 Command name:
    ```C
 int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in);
+			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in,
+			struct cxlmi_cmd_fmapi_set_dc_region_config_rsp *ret);
    ```
 
 ## Get DC Region Extent Lists (5603h)

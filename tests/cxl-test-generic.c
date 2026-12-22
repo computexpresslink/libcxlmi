@@ -1111,7 +1111,8 @@ static void test_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep)
 	/* Set same policy (safe operation) */
 	set_req.event_interrupt_settings = get_rsp.event_interrupt_settings;
 
-	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(ep, get_tunnel_info(), &set_req);
+	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(ep, get_tunnel_info(),
+						       &set_req, NULL);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("set_mctp_event_interrupt_policy", "not supported");
 		return;

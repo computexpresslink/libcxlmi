@@ -659,7 +659,7 @@ static int test_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep)
 
 	printf("0x5602: FMAPI Set DC Region Config\n");
 
-	if (cxlmi_cmd_fmapi_set_dc_region_config(ep, NULL, &req)) {
+	if (cxlmi_cmd_fmapi_set_dc_region_config(ep, NULL, &req, NULL)) {
 		return -1;
 	}
 

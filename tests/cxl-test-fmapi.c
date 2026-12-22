@@ -963,7 +963,8 @@ static void test_set_dc_region_config(struct cxlmi_endpoint *ep)
 	req.block_size = 0; /* Use default block size */
 	req.sanitize_on_release = 0;
 
-	rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, get_tunnel_info(), &req);
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, get_tunnel_info(), &req,
+						  NULL);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("set_dc_region_config", "not supported");
 		return;

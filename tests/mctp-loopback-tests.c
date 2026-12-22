@@ -659,7 +659,8 @@ static void test_commands(bool is_switch)
 	CHECK(rc == 0, "background operation status: %d", rc);
 
 	/* a response with the output payload Table 8-236 gives it */
-	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &set_policy);
+	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &set_policy,
+						       NULL);
 	CHECK(rc == 0, "set MCTP event interrupt policy: %d", rc);
 	rc = cxlmi_cmd_get_mctp_event_interrupt_policy(ep, NULL, &policy);
 	CHECK(rc == 0 && policy.event_interrupt_settings == 0x801f,

@@ -3267,7 +3267,7 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req);
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req, NULL);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -3410,7 +3410,7 @@ static int test_cmd_set_mctp_event_interrupt_policy(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req);
+	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -3432,7 +3432,7 @@ static int test_cmd_set_mctp_event_interrupt_policy_payload(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS,
 				pl, sizeof(pl));
-	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req);
+	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a response with the policy failed");
@@ -12012,7 +12012,7 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req);
+	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -12400,7 +12400,7 @@ static int test_payload_fmapi_set_dc_region_config(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req);
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req, NULL);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -13975,7 +13975,7 @@ static int test_dc_region_attributes(void)
 	set.sanitize_on_release = CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &set);
+	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &set, NULL);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 

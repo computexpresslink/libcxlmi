@@ -209,6 +209,11 @@ struct cxlmi_cmd_set_mctp_event_interrupt_policy_req {
 	uint16_t event_interrupt_settings;
 } __attribute__((packed));
 
+/* the output payload, Table 8-236 too: the policy as set */
+struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp {
+	uint16_t event_interrupt_settings;
+} __attribute__((packed));
+
 /* CXL r3.1 Section 8.2.9.2.8: Event Notification (Opcode 0106h) */
 struct cxlmi_cmd_event_notification_req {
 	uint16_t event;
@@ -2021,6 +2026,15 @@ struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp {
  * Sanitize on Release field": CXLMI_DC_REGION_SANITIZE_ON_RELEASE.
  */
 struct cxlmi_cmd_fmapi_set_dc_region_config_req {
+	uint8_t region_id;
+	uint8_t rsvd[3];
+	uint64_t block_size;
+	uint8_t sanitize_on_release;
+	uint8_t rsvd2[3];
+}__attribute__((packed));
+
+/* the response payload, Table 7-69 too */
+struct cxlmi_cmd_fmapi_set_dc_region_config_rsp {
 	uint8_t region_id;
 	uint8_t rsvd[3];
 	uint64_t block_size;

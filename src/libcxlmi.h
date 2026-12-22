@@ -1021,9 +1021,21 @@ enum cxlmi_event_notify {
 int cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp *ret);
+/**
+ * cxlmi_cmd_set_mctp_event_interrupt_policy() - Set MCTP Event Interrupt
+ * Policy (0105h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the Event Interrupt Settings to set, &enum cxlmi_event_notify.
+ * @ret: the output payload, the policy as set (CXL r4.0 Table 8-236), or
+ *	NULL. A reply without it is taken, and leaves @ret zeroed.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
-			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in);
+			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in,
+			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *ret);
 int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
@@ -2523,9 +2535,22 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret);
+/**
+ * cxlmi_cmd_fmapi_set_dc_region_config() - Set DC Region Configuration
+ * (5602h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the Region ID, Region Block Size and Sanitize on Release to set.
+ * @ret: the response payload, in the request's layout (CXL r4.0 Table
+ *	7-69), or NULL. A reply without it, as QEMU sends, is taken, and
+ *	leaves @ret zeroed.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
-			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in);
+			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in,
+			struct cxlmi_cmd_fmapi_set_dc_region_config_rsp *ret);
 int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,

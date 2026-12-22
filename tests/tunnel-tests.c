@@ -1120,7 +1120,7 @@ static void test_set_dc_region_config_length(struct env *e)
 		for (n = 0; n < 2; n++) {
 			fake_reset();
 			fake.inner_pl_len = lens[n];
-			rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, tip, &req);
+			rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, tip, &req, NULL);
 			check(rc == 0, "%s, Set DC Region Configuration, %zu byte reply: rc=%d",
 			      name, lens[n], rc);
 		}

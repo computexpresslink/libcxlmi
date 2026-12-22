@@ -90,6 +90,9 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x0004, cxlmi_cmd_set_response_msg_limit,			\
 	  cxlmi_cmd_set_response_msg_limit_req,				\
 	  cxlmi_cmd_set_response_msg_limit_rsp)				\
+	X(0x0105, cxlmi_cmd_set_mctp_event_interrupt_policy,		\
+	  cxlmi_cmd_set_mctp_event_interrupt_policy_req,		\
+	  cxlmi_cmd_set_mctp_event_interrupt_policy_rsp)		\
 	X(0x0402, cxlmi_cmd_get_log_capabilities,			\
 	  cxlmi_cmd_get_log_capabilities_req,				\
 	  cxlmi_cmd_get_log_capabilities_rsp)				\
@@ -126,6 +129,9 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x5601, cxlmi_cmd_fmapi_get_host_dc_region_config,	\
 	  cxlmi_cmd_fmapi_get_host_dc_region_config_req,		\
 	  cxlmi_cmd_fmapi_get_host_dc_region_config_rsp)		\
+	X(0x5602, cxlmi_cmd_fmapi_set_dc_region_config,		\
+	  cxlmi_cmd_fmapi_set_dc_region_config_req,			\
+	  cxlmi_cmd_fmapi_set_dc_region_config_rsp)			\
 	X(0x5705, cxlmi_cmd_fmapi_get_pid_binding,			\
 	  cxlmi_cmd_fmapi_get_pid_binding_req,				\
 	  cxlmi_cmd_fmapi_get_pid_binding_rsp)				\
@@ -157,8 +163,6 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 #define FZ_IN_LIST(X)							\
 	X(0x0103, cxlmi_cmd_set_event_interrupt_policy,		\
 	  cxlmi_cmd_set_event_interrupt_policy_req)			\
-	X(0x0105, cxlmi_cmd_set_mctp_event_interrupt_policy,		\
-	  cxlmi_cmd_set_mctp_event_interrupt_policy_req)		\
 	X(0x0106, cxlmi_cmd_event_notification,			\
 	  cxlmi_cmd_event_notification_req)				\
 	X(0x0107, cxlmi_cmd_gfd_enhanced_event_notification,		\
@@ -206,8 +210,6 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	  cxlmi_cmd_fmapi_unbind_vppb_req)				\
 	X(0x5203, cxlmi_cmd_fmapi_generate_aer_event,			\
 	  cxlmi_cmd_fmapi_generate_aer_event_req)			\
-	X(0x5602, cxlmi_cmd_fmapi_set_dc_region_config,		\
-	  cxlmi_cmd_fmapi_set_dc_region_config_req)			\
 	X(0x5706, cxlmi_cmd_fmapi_configure_pid_binding,		\
 	  cxlmi_cmd_fmapi_configure_pid_binding_req)			\
 	X(0x570d, cxlmi_cmd_fmapi_set_ldst_idt_config,			\

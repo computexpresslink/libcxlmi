@@ -215,7 +215,7 @@ static int set_policy(struct cxlmi_endpoint *ep, uint16_t events)
 	};
 
 	/* never through a tunnel: the component notifies its requester */
-	return cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &req);
+	return cxlmi_cmd_set_mctp_event_interrupt_policy(ep, NULL, &req, NULL);
 }
 
 static int get_policy(struct cxlmi_endpoint *ep, uint16_t *events)

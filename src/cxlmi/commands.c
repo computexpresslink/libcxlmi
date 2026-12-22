@@ -524,15 +524,18 @@ cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 CXLMI_EXPORT int
 cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
-			  struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in)
+			  struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in,
+			  struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *ret)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *req_pl;
+	struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz;
 	int rc = 0;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 2);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl) != 2);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -547,14 +550,21 @@ cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 
 	/*
 	 * The output payload is the policy as set, in the same layout as the
-	 * input (Table 8-236). A response without it is also accepted.
+	 * input (Table 8-236). A response without it is also accepted, and
+	 * reads as 0, as the buffer is zeroed.
 	 */
-	rsp_sz = sizeof(*rsp) + sizeof(*in);
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
+	if (rc || !ret)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *)rsp->payload;
+	ret->event_interrupt_settings =
+		le16_to_cpu(rsp_pl->event_interrupt_settings);
 	return rc;
 }
 
@@ -5635,15 +5645,18 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
-				    struct cxlmi_cmd_fmapi_set_dc_region_config_req *in)
+				    struct cxlmi_cmd_fmapi_set_dc_region_config_req *in,
+				    struct cxlmi_cmd_fmapi_set_dc_region_config_rsp *ret)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req *req_pl;
+	struct cxlmi_cmd_fmapi_set_dc_region_config_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz;
 	int rc = 0;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 16);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl) != 16);
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -5659,13 +5672,22 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 
 	/*
 	 * Table 7-69 is the "Request and Response Payload": the reply echoes
-	 * the 16 bytes. Take one without them too, as QEMU sends.
+	 * the 16 bytes. Take one without them too, as QEMU sends: it reads
+	 * as 0, as the buffer is zeroed.
 	 */
-	rsp_sz = sizeof(*rsp) + sizeof(*in);
+	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
+	if (rc || !ret)
+		return rc;
+
+	rsp_pl = (struct cxlmi_cmd_fmapi_set_dc_region_config_rsp *)rsp->payload;
+	memset(ret, 0, sizeof(*ret));
+	ret->region_id = rsp_pl->region_id;
+	ret->block_size = le64_to_cpu(rsp_pl->block_size);
+	ret->sanitize_on_release = rsp_pl->sanitize_on_release;
 
 	return rc;
 }

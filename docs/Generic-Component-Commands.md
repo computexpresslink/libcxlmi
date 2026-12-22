@@ -317,12 +317,21 @@ struct cxlmi_cmd_set_mctp_event_interrupt_policy_req {
 };
    ```
 
+Return payload:
+
+   ```C
+struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp {
+	uint16_t event_interrupt_settings;
+};
+   ```
+
 Command name:
 
    ```C
 int cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
-				  struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in);
+				  struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in,
+				  struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *ret);
    ```
 
 ## Event Notification (0106h)
