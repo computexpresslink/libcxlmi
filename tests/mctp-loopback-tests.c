@@ -85,7 +85,13 @@ enum fault {
 	F_SHORT,	/* reply cut short of the CCI header */
 	F_BADLEN,	/* payload length field larger than the payload */
 	F_TRUNC,	/* payload shorter than the payload length field */
+	F_LONG,		/* LONG_EXTRA bytes appended to the payload */
+	F_LONG_LATE,	/* F_LONG, and F_LATE */
+	F_LONG_BADLEN,	/* F_LONG, and F_BADLEN */
 };
+
+/* bytes appended by F_LONG: fields of a later revision (CXL r4.0 8.2.10) */
+#define LONG_EXTRA	3000
 
 struct responder {
 	bool is_switch;
@@ -336,6 +342,19 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 				     rsp->payload, &rc);
 	}
 
+	switch (fault_for(r, opcode)) {
+	case F_LONG:
+	case F_LONG_LATE:
+	case F_LONG_BADLEN:
+		if (sizeof(*rsp) + n + LONG_EXTRA <= sizeof(tx)) {
+			memset(rsp->payload + n, 0xee, LONG_EXTRA);
+			n += LONG_EXTRA;
+		}
+		break;
+	default:
+		break;
+	}
+
 	rsp->return_code = cpu_to_le16(rc);
 	rsp->pl_length[0] = n & 0xff;
 	rsp->pl_length[1] = (n >> 8) & 0xff;
@@ -346,6 +365,7 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 	case F_DROP:
 		return;
 	case F_LATE:
+	case F_LONG_LATE:
 		nanosleep(&(struct timespec){ .tv_nsec = LATE_MS * 1000000L },
 			  NULL);
 		break;
@@ -362,12 +382,14 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 		tx_len = 6;
 		break;
 	case F_BADLEN:
+	case F_LONG_BADLEN:
 		rsp->pl_length[0]++;
 		break;
 	case F_TRUNC:
 		tx_len--;
 		break;
 	case F_NONE:
+	case F_LONG:
 		break;
 	}
 
@@ -919,6 +941,66 @@ out:
 }
 
 /*
+ * Replies longer than the command knows, their fields appended by a later
+ * revision (CXL r4.0 Section 8.2.10), through the kernel's AF_MCTP: each
+ * is received whole, however longer than the command's buffer, and taken;
+ * one whose payload length field is not its length is not; and a long
+ * reply that comes late is skipped whole by the next command.
+ */
+static void test_long_replies(void)
+{
+	struct responder r = {
+		.nr_faults = 3,
+		.faults = {
+			{ 0x0001, F_LONG },
+			{ 0x0002, F_LONG_LATE },
+			{ 0x0300, F_LONG_BADLEN },
+		},
+	};
+	struct cxlmi_cmd_bg_op_status_rsp bg;
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	pid_t pid = start(&r);
+	int before = failures, rc, round;
+
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep)
+		goto out;
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	memset(&id, 0, sizeof(id));
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	CHECK(rc == 0 && id.serial_num == SERIAL, "long identify: %d", rc);
+
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == -EPROTO, "long reply, payload length field + 1: %d", rc);
+
+	for (round = 0; round < 2; round++) {
+		rc = cxlmi_cmd_bg_op_status(ep, NULL, &bg);
+		CHECK(rc == -ETIMEDOUT, "round %d, long late reply: %d",
+		      round, rc);
+
+		/* round 1: the late reply is queued before the next request */
+		if (round == 1)
+			nanosleep(&(struct timespec){ .tv_nsec = 300000000L },
+				  NULL);
+
+		memset(&id, 0, sizeof(id));
+		rc = cxlmi_cmd_identify(ep, NULL, &id);
+		CHECK(rc == 0 && id.serial_num == SERIAL,
+		      "round %d, identify after a long late reply: %d",
+		      round, rc);
+	}
+out:
+	responder_stop(pid);
+	cxlmi_free_ctx(ctx);
+	report("long replies", before);
+}
+
+/*
  * A component that does not answer Identify leaves FM-API off; probed
  * again once it answers, FM-API is on, and its FM-API commands work.
  */
@@ -1033,6 +1115,7 @@ int main(void)
 	test_commands(false);
 	test_bad_replies();
 	test_late_reply();
+	test_long_replies();
 	test_probe();
 	test_no_responder(EID, -ENOENT, "no responder");
 	test_no_responder(EID_NOBODY, -EHOSTUNREACH, "no such endpoint");
