@@ -350,9 +350,12 @@ the ioctl, they are sent raw, and with raw commands off a command through
 a GAE fails with `-EPERM`. Table 8-397 has them, too, as Prohibited on
 the Type 1/2/3 Device Mailbox.
 
-Each hop's request has a CCI Message Tag of its own. Over MCTP the
-outermost one is unique on the socket, as for any command; the others,
-and all of them over the ioctl, are fixed.
+Each hop's request, and the command's, has a CCI Message Tag of its own,
+new with each command, so that a command sent again after it timed out,
+a retransmission, has new tags at every hop: "New Message Tags shall be
+used every time that a request is retransmitted" (CXL r4.0 Section
+9.20.2). Over MCTP the outermost one is unique on the socket, as for any
+command.
 
 ## Errors
 
