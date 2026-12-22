@@ -22,7 +22,7 @@ def send_fmapi_commands(ep):
     req = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_req()
     req.host_id = 0
     req.extent_count = 5
-    req.start_ext_index = 0
+    req.start_extent_index = 0
 
     # One contiguous buffer: header + N extents
     buf = ctypes.create_string_buffer(ctypes.sizeof(rsp_t) +
@@ -37,7 +37,7 @@ def send_fmapi_commands(ep):
 
     print(f"Total Extents: {rsp.total_extents}")
     print(f"Extents Returned: {rsp.extents_returned}")
-    print(f"Extent Starting Index: {rsp.start_ext_index}")
+    print(f"Extent Starting Index: {rsp.start_extent_index}")
 
     for i in range(rsp.extents_returned):
         ext = rsp_extents[i]

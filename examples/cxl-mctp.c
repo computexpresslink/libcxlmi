@@ -393,7 +393,7 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
 		.extent_count = 0,
-		.start_extent_idx = 0,
+		.start_extent_index = 0,
 	};
 	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *out;
 
@@ -403,7 +403,7 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 	do {
 		printf("Try to read %d extents starting with id: %d\n",
-				req.extent_count, req.start_extent_idx);
+				req.extent_count, req.start_extent_index);
 		rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &req, out);
 		if (rc)
 			goto free_out;
@@ -418,13 +418,14 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 		printf("# of extents returned: %u\n", out->num_extents_returned);
 		for (i = 0; i < out->num_extents_returned; i++) {
-			printf("extent[%u] : [%" PRIx64 ", %" PRIx64 "]\n", i + req.start_extent_idx,
+			printf("extent[%u] : [%" PRIx64 ", %" PRIx64 "]\n",
+					i + req.start_extent_index,
 					out->extents[i].start_dpa,
 					out->extents[i].len);
 		}
 
 		extent_returned += out->num_extents_returned;
-		req.start_extent_idx = extent_returned;
+		req.start_extent_index = extent_returned;
 		req.extent_count = total_cnt - extent_returned;
 	} while (extent_returned < total_cnt);
 
@@ -680,7 +681,7 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
 
     req.host_id = host_id;
     req.extent_count = ext_cnt;
-    req.start_ext_index = start_ext_ind;
+    req.start_extent_index = start_ext_ind;
 
     rsp = calloc(1, sizeof(*rsp) + req.extent_count * sizeof(rsp->extents[0]));
 
@@ -698,7 +699,7 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
         if (first) {
             ext_cnt = MIN(ext_cnt, rsp->total_extents);
             printf("\tHost Id: %hu\n", rsp->host_id);
-            printf("\tStarting Extent Index: %u\n", rsp->start_ext_index);
+            printf("\tStarting Extent Index: %u\n", rsp->start_extent_index);
             printf("\tNumber of Extents Returned: %u\n", rsp->extents_returned);
             printf("\tTotal Extents: %u\n", rsp->total_extents);
             printf("\tExtent List Generation Number: %u\n", rsp->list_generation_num);
@@ -707,13 +708,13 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
         }
 
         for (i = 0; i < rsp->extents_returned; i++) {
-            printf("\t\tExtent %d Info:\n", rsp->start_ext_index + i);
+            printf("\t\tExtent %d Info:\n", rsp->start_extent_index + i);
             printf("\t\t\tStart DPA: %" PRIu64 "\n", rsp->extents[i].start_dpa);
             printf("\t\t\tLength: %" PRIu64 "\n", rsp->extents[i].len);
         }
 
         exts_returned += rsp->extents_returned;
-        req.start_ext_index += rsp->extents_returned;;
+        req.start_extent_index += rsp->extents_returned;;
         req.extent_count -= rsp->extents_returned;;
     } while (exts_returned < ext_cnt);
 
@@ -734,7 +735,7 @@ static int get_num_dc_extents(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {
 		.host_id = 0,
 		.extent_count = 0,
-		.start_ext_index = 0
+		.start_extent_index = 0
 	};
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
 	int rc;

@@ -1009,7 +1009,7 @@ struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req {
 	uint16_t host_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 };
 ```
 Return Payload:
@@ -1018,7 +1018,7 @@ Return Payload:
 struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp {
 	uint16_t host_id;
 	uint8_t rsvd1[2];
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 	uint32_t extents_returned;
 	uint32_t total_extents;
 	uint32_t list_generation_num;

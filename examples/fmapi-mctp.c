@@ -204,7 +204,7 @@ static int get_extent_info(struct cxlmi_endpoint *ep, bool print)
 
     req.host_id = 0;
     req.extent_count = MAX_EXTENTS;
-    req.start_ext_index = 0;
+    req.start_extent_index = 0;
 
     rsp = calloc(1, sizeof(*rsp) + req.extent_count * sizeof(rsp->extents[0]));
 
@@ -220,7 +220,7 @@ static int get_extent_info(struct cxlmi_endpoint *ep, bool print)
 
     if (print) {
         printf("\tHost Id: %hu\n", rsp->host_id);
-        printf("\tStarting Extent Index: %u\n", rsp->start_ext_index);
+        printf("\tStarting Extent Index: %u\n", rsp->start_extent_index);
         printf("\tNumber of Extents Returned: %u\n", rsp->extents_returned);
         printf("\tTotal Extents: %u\n", rsp->total_extents);
         printf("\tExtent List Generation Number: %u\n",

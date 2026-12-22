@@ -318,7 +318,7 @@ if ret != 0:
 
 print(f"Total Extents: {rsp.total_extents}")
 print(f"Extents Returned: {rsp.extents_returned}")
-print(f"Extent Starting Index: {rsp.start_ext_index}")
+print(f"Extent Starting Index: {rsp.start_extent_index}")
 
 # Access extents directly from the response structure
 for i in range(rsp.extents_returned):

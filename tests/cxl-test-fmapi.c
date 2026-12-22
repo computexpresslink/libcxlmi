@@ -990,7 +990,7 @@ static void test_get_dc_region_extent_lists(struct cxlmi_endpoint *ep)
 
 	req.host_id = 0;
 	req.extent_count = 8;
-	req.start_ext_index = 0;
+	req.start_extent_index = 0;
 
 	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, get_tunnel_info(), &req, rsp);
 	if (is_unsupported(rc)) {

@@ -994,7 +994,7 @@ struct cxlmi_cmd_memdev_get_dc_config_rsp {
 /* CXL r3.1 Section 8.2.9.9.9.2 Get Dynamic Capacity Extent List (Opcode 4801h) */
 struct cxlmi_cmd_memdev_get_dc_extent_list_req {
        uint32_t extent_count;
-       uint32_t start_extent_idx;
+       uint32_t start_extent_index;
 } __attribute__((packed));
 
 struct cxlmi_cmd_memdev_get_dc_extent_list_rsp {
@@ -1214,7 +1214,7 @@ struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 } __attribute__((packed));
 
 /*
@@ -1237,7 +1237,7 @@ struct cxlmi_cmd_memdev_gfd_extent {
 struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp {
 	uint16_t grp_id;
 	uint8_t rsvd[2];
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 	uint32_t extents_returned;
 	uint32_t total_extents;
 	uint32_t list_generation_num;
@@ -2023,13 +2023,13 @@ struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req {
 	uint16_t host_id;
 	uint8_t rsvd[2];
 	uint32_t extent_count;
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 }__attribute__((packed));
 
 struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp {
 	uint16_t host_id;
 	uint8_t rsvd1[2];
-	uint32_t start_ext_index;
+	uint32_t start_extent_index;
 	uint32_t extents_returned;
 	uint32_t total_extents;
 	uint32_t list_generation_num;

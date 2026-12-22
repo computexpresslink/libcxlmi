@@ -2724,7 +2724,7 @@ static int test_cmd_memdev_get_dc_extent_list(void)
 	int rc;
 
 	req.extent_count = 8;
-	req.start_extent_idx = 0;
+	req.start_extent_index = 0;
 
 	/* Return 0 extents to avoid accessing flexible array member */
 	rsp.num_extents_returned = 0;
@@ -3250,7 +3250,7 @@ static int test_cmd_fmapi_get_dc_region_extent_lists(void)
 
 	req.host_id = 0;
 	req.extent_count = 8;
-	req.start_ext_index = 0;
+	req.start_extent_index = 0;
 
 	/* Return 0 extents to avoid accessing flexible array member */
 	rsp.extents_returned = 0;
@@ -8888,7 +8888,7 @@ static int test_edge_get_dc_extent_list_empty(void)
 	int rc;
 
 	req.extent_count = 8;
-	req.start_extent_idx = 0;
+	req.start_extent_index = 0;
 
 	rsp.num_extents_returned = 0;
 	rsp.total_num_extents = 0;
@@ -11354,7 +11354,7 @@ static int test_payload_memdev_get_dc_extent_list(void)
 
 	/* Note: library clamps extent_count > 8 to 8, so use a value <= 8 */
 	req.extent_count = 6;
-	req.start_extent_idx = 5;
+	req.start_extent_index = 5;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x48, 0x01, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -11368,7 +11368,7 @@ static int test_payload_memdev_get_dc_extent_list(void)
 	cnt = read_le32(&payload[0]);
 	start = read_le32(&payload[4]);
 	ASSERT_EQ(cnt, 6, "extent_count mismatch");
-	ASSERT_EQ(start, 5, "start_extent_idx mismatch");
+	ASSERT_EQ(start, 5, "start_extent_index mismatch");
 
 	return 0;
 }
@@ -12084,12 +12084,12 @@ static int test_payload_fmapi_get_dc_region_extent_lists(void)
 	uint8_t payload[16];
 	size_t payload_size = sizeof(payload);
 	uint16_t host_id;
-	uint32_t extent_count, start_ext_index;
+	uint32_t extent_count, start_extent_index;
 	int rc;
 
 	req.host_id = 0x0203;
 	req.extent_count = 8;
-	req.start_ext_index = 4;
+	req.start_extent_index = 4;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -12104,8 +12104,8 @@ static int test_payload_fmapi_get_dc_region_extent_lists(void)
 	ASSERT_EQ(host_id, 0x0203, "host_id mismatch");
 	extent_count = read_le32(&payload[4]);
 	ASSERT_EQ(extent_count, 8, "extent_count mismatch");
-	start_ext_index = read_le32(&payload[8]);
-	ASSERT_EQ(start_ext_index, 4, "start_ext_index mismatch");
+	start_extent_index = read_le32(&payload[8]);
+	ASSERT_EQ(start_extent_index, 4, "start_extent_index mismatch");
 
 	return 0;
 }
@@ -13323,7 +13323,7 @@ static int test_response_memdev_get_dc_extent_list(void)
 	rsp.generation_num = cpu_to_le32(5);
 
 	req.extent_count = 8;
-	req.start_extent_idx = 0;
+	req.start_extent_index = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x48, 0x01, CXLMI_RET_SUCCESS,
@@ -13818,14 +13818,14 @@ static int test_response_fmapi_get_dc_region_extent_lists(void)
 	int rc;
 
 	rsp.host_id = cpu_to_le16(1);
-	rsp.start_ext_index = cpu_to_le32(0);
+	rsp.start_extent_index = cpu_to_le32(0);
 	rsp.extents_returned = cpu_to_le32(0);
 	rsp.total_extents = cpu_to_le32(10);
 	rsp.list_generation_num = cpu_to_le32(5);
 
 	req.host_id = 1;
 	req.extent_count = 8;
-	req.start_ext_index = 0;
+	req.start_extent_index = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
@@ -15565,7 +15565,7 @@ static int test_endian_get_dc_extent_list_request(void)
 	int rc;
 
 	req.extent_count = 0x12345678;
-	req.start_extent_idx = 0xDEADBEEF;
+	req.start_extent_index = 0xDEADBEEF;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	/* Provide minimal response */
@@ -15582,13 +15582,13 @@ static int test_endian_get_dc_extent_list_request(void)
 
 	/*
 	 * Note: Library clamps extent_count to 8 if > 8 or 0, so we check
-	 * that at least start_extent_idx is encoded correctly.
-	 * start_extent_idx: 0xDEADBEEF -> EF BE AD DE (32-bit LE at offset 4)
+	 * that at least start_extent_index is encoded correctly.
+	 * start_extent_index: 0xDEADBEEF -> EF BE AD DE (32-bit LE at offset 4)
 	 */
-	ASSERT_EQ(cmd_payload[4], 0xEF, "start_extent_idx byte 0 wrong");
-	ASSERT_EQ(cmd_payload[5], 0xBE, "start_extent_idx byte 1 wrong");
-	ASSERT_EQ(cmd_payload[6], 0xAD, "start_extent_idx byte 2 wrong");
-	ASSERT_EQ(cmd_payload[7], 0xDE, "start_extent_idx byte 3 wrong");
+	ASSERT_EQ(cmd_payload[4], 0xEF, "start_extent_index byte 0 wrong");
+	ASSERT_EQ(cmd_payload[5], 0xBE, "start_extent_index byte 1 wrong");
+	ASSERT_EQ(cmd_payload[6], 0xAD, "start_extent_index byte 2 wrong");
+	ASSERT_EQ(cmd_payload[7], 0xDE, "start_extent_index byte 3 wrong");
 
 	return 0;
 }
@@ -15637,7 +15637,7 @@ static int test_endian_get_dc_extent_list_response(void)
 	wire_rsp.extents[1].shared_seq = cpu_to_le16(0xF00D);
 
 	req.extent_count = 2;
-	req.start_extent_idx = 0;
+	req.start_extent_index = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x48, 0x01, CXLMI_RET_SUCCESS,
@@ -15781,7 +15781,8 @@ static int test_endian_fmapi_get_dc_region_extent_lists_request(void)
 	req.host_id = 0x1234;
 	/* Use small extent_count - cmd allocates extent_count * sizeof(extent) bytes */
 	req.extent_count = 0x0201;  /* 513 - small enough to allocate, distinct bytes */
-	req.start_ext_index = 0x04030201; /* Distinct bytes for endianness check */
+	/* Distinct bytes for endianness check */
+	req.start_extent_index = 0x04030201;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	/* DCD_MANAGEMENT=0x56, GET_DC_REGION_EXTENT_LISTS=0x03 */
@@ -15807,11 +15808,11 @@ static int test_endian_fmapi_get_dc_region_extent_lists_request(void)
 	ASSERT_EQ(payload[6], 0x00, "extent_count byte 2 wrong");
 	ASSERT_EQ(payload[7], 0x00, "extent_count byte 3 wrong");
 
-	/* Check start_ext_index encoding (32-bit LE at offset 8) */
-	ASSERT_EQ(payload[8], 0x01, "start_ext_index byte 0 wrong");
-	ASSERT_EQ(payload[9], 0x02, "start_ext_index byte 1 wrong");
-	ASSERT_EQ(payload[10], 0x03, "start_ext_index byte 2 wrong");
-	ASSERT_EQ(payload[11], 0x04, "start_ext_index byte 3 wrong");
+	/* Check start_extent_index encoding (32-bit LE at offset 8) */
+	ASSERT_EQ(payload[8], 0x01, "start_extent_index byte 0 wrong");
+	ASSERT_EQ(payload[9], 0x02, "start_extent_index byte 1 wrong");
+	ASSERT_EQ(payload[10], 0x03, "start_extent_index byte 2 wrong");
+	ASSERT_EQ(payload[11], 0x04, "start_extent_index byte 3 wrong");
 
 	return 0;
 }
@@ -15832,7 +15833,7 @@ static int test_endian_fmapi_get_dc_region_extent_lists_response(void)
 	struct __attribute__((packed)) {
 		uint16_t host_id;
 		uint8_t rsvd1[2];
-		uint32_t start_ext_index;
+		uint32_t start_extent_index;
 		uint32_t extents_returned;
 		uint32_t total_extents;
 		uint32_t list_generation_num;
@@ -15850,7 +15851,7 @@ static int test_endian_fmapi_get_dc_region_extent_lists_response(void)
 
 	/* Header fields */
 	wire_rsp.host_id = cpu_to_le16(0xABCD);
-	wire_rsp.start_ext_index = cpu_to_le32(0x11223344);
+	wire_rsp.start_extent_index = cpu_to_le32(0x11223344);
 	wire_rsp.extents_returned = cpu_to_le32(2);
 	wire_rsp.total_extents = cpu_to_le32(0xDEADBEEF);
 	wire_rsp.list_generation_num = cpu_to_le32(0xCAFEBABE);
@@ -15867,7 +15868,7 @@ static int test_endian_fmapi_get_dc_region_extent_lists_response(void)
 
 	req.host_id = 0;
 	req.extent_count = 2;
-	req.start_ext_index = 0;
+	req.start_extent_index = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
@@ -15879,8 +15880,8 @@ static int test_endian_fmapi_get_dc_region_extent_lists_response(void)
 
 	/* Header checks */
 	ASSERT_EQ(ret->host_id, 0xABCD, "host_id endianness wrong");
-	ASSERT_EQ(ret->start_ext_index, 0x11223344,
-		  "start_ext_index endianness wrong");
+	ASSERT_EQ(ret->start_extent_index, 0x11223344,
+		  "start_extent_index endianness wrong");
 	ASSERT_EQ(ret->extents_returned, 2, "extents_returned wrong");
 	ASSERT_EQ(ret->total_extents, 0xDEADBEEF,
 		  "total_extents endianness wrong");
@@ -19842,7 +19843,8 @@ static int gfd_ext_list_check(
 
 	ASSERT_EQ(ret->grp_id, 0x1234, "GrpID");
 	ASSERT_EQ(ret->rsvd[0] | ret->rsvd[1], 0, "bytes 2h-3h must be cleared");
-	ASSERT_TRUE(ret->start_ext_index == 0x05060708, "Starting Extent Index");
+	ASSERT_TRUE(ret->start_extent_index == 0x05060708,
+		    "Starting Extent Index");
 	ASSERT_TRUE(ret->extents_returned == n, "Returned Extent Count");
 	ASSERT_TRUE(ret->total_extents == 0x0a0b0c0d, "Total Extent Count");
 	ASSERT_TRUE(ret->list_generation_num == 0x11121314,
@@ -19881,7 +19883,7 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 	memset(&req, 0xff, sizeof(req));
 	req.grp_id = 0xabcd;
 	req.extent_count = 3;
-	req.start_ext_index = 0x01020304;
+	req.start_extent_index = 0x01020304;
 	len = gfd_ext_list_rsp(rsp, 2, 2);
 
 	ASSERT_EQ(sizeof(req), 0x0c, "the request is 0Ch bytes");

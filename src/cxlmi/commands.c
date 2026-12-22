@@ -2677,7 +2677,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, sizeof(*req_pl), DCD_CONFIG, GET_DYN_CAP_EXTENT_LIST);
 	req_pl = (struct cxlmi_cmd_memdev_get_dc_extent_list_req *)req->payload;
 	req_pl->extent_count = cpu_to_le32(count);
-	req_pl->start_extent_idx = cpu_to_le32(in->start_extent_idx);
+	req_pl->start_extent_index = cpu_to_le32(in->start_extent_index);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + count * sizeof(rsp_pl->extents[0]);
 	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
@@ -3253,7 +3253,7 @@ static int gfd_extent_list_parse(struct cxlmi_endpoint *ep,
 
 	memset(ret, 0, sizeof(*ret));
 	ret->grp_id = le16_to_cpu(rsp_pl->grp_id);
-	ret->start_ext_index = le32_to_cpu(rsp_pl->start_ext_index);
+	ret->start_extent_index = le32_to_cpu(rsp_pl->start_extent_index);
 	ret->extents_returned = n;
 	ret->total_extents = le32_to_cpu(rsp_pl->total_extents);
 	ret->list_generation_num = le32_to_cpu(rsp_pl->list_generation_num);
@@ -3318,7 +3318,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_en
 	req_pl = (struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *)req->payload;
 	req_pl->grp_id = cpu_to_le16(in->grp_id);
 	req_pl->extent_count = cpu_to_le32(count);
-	req_pl->start_ext_index = cpu_to_le32(in->start_ext_index);
+	req_pl->start_extent_index = cpu_to_le32(in->start_extent_index);
 
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -5602,7 +5602,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoin
 	req_pl = (struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *)req->payload;
 	req_pl->host_id = cpu_to_le16(in->host_id);
 	req_pl->extent_count = cpu_to_le32(in->extent_count);
-	req_pl->start_ext_index = cpu_to_le32(in->start_ext_index);
+	req_pl->start_extent_index = cpu_to_le32(in->start_extent_index);
 
 	min_rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
 	count = in->extent_count;
@@ -5618,7 +5618,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoin
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *) rsp->payload;
 	ret->host_id = le16_to_cpu(rsp_pl->host_id);
-	ret->start_ext_index = le32_to_cpu(rsp_pl->start_ext_index);
+	ret->start_extent_index = le32_to_cpu(rsp_pl->start_extent_index);
 	ret->extents_returned = le32_to_cpu(rsp_pl->extents_returned);
 	ret->total_extents = le32_to_cpu(rsp_pl->total_extents);
 	ret->list_generation_num = le32_to_cpu(rsp_pl->list_generation_num);
