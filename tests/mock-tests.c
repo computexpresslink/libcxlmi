@@ -18719,6 +18719,22 @@ static int test_notify_bounded(void)
 	return 0;
 }
 
+/*
+ * Disable writes back the policy it read less its own bits, but not the
+ * reserved Bits[14:5] the component returned (CXL r4.0 Table 8-236): "message
+ * reserved bits should be cleared to 0 by the sender" (Table 1-1)
+ */
+static int test_notify_disable_reserved(void)
+{
+	ASSERT_EQ(notify_setup(), 0, "setup failed");
+	ASSERT_EQ(notify_enable(test_ep, 0, 0x000f, note_handler), 0, "enable");
+	cd.policy = 0xffff;
+	ASSERT_EQ(cxlmi_notify_disable(test_ep), 0, "disable");
+	ASSERT_EQ(cd.last_0105, 0x8010, "reserved bits written back");
+	teardown();
+	return 0;
+}
+
 /* Disable clears the bits enable set, keeps the others, and closes */
 static int test_notify_disable(void)
 {
@@ -24981,6 +24997,7 @@ int main(void)
 	RUN_TEST(test_notify_during_command);
 	RUN_TEST(test_notify_bounded);
 	RUN_TEST(test_notify_disable);
+	RUN_TEST(test_notify_disable_reserved);
 	RUN_TEST(test_notify_reenable);
 	RUN_TEST(test_notify_get_enabled);
 	RUN_TEST(test_notify_close);
