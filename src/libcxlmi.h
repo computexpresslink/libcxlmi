@@ -2405,8 +2405,10 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
  * Request (5302h).
  * @ep: endpoint
  * @ti: tunnel information, or NULL
- * @in: the request, followed by min(@in->transaction_len, 4 KB) bytes of
- *	Transaction Data (sent for a read too)
+ * @in: the request, followed, for a write (Bit[23] of the field at 01h
+ *	set), by min(@in->transaction_len, 4 KB) bytes of Transaction Data.
+ *	A read sends none: Transaction Data is "Valid only for write
+ *	transactions" (CXL r4.0 Table 7-43).
  * @ret: Return Size, and for a read the Return Data: it must have room for
  *	min(@in->transaction_len, 4 KB) bytes of return_data. For a write
  *	(Bit[23] of the field at 01h set), Return Data is not valid and is

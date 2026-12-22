@@ -4723,7 +4723,7 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
 	size_t pl_len;
-	uint16_t datalen, return_size;
+	uint16_t datalen, wr_len, return_size;
 	bool write;
 	int rc;
 
@@ -4733,12 +4733,21 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	/* 4KB maximum */
 	datalen = min(in->transaction_len, 0x1000);
 
-	req_sz = sizeof(*req_pl) + sizeof(*req) + datalen;
+	/* Bit[23] of the field at 01h: the Transaction Type, 1 for a write */
+	write = CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
+		CXLMI_CXLIO_TRANSACTION_WRITE;
+	/*
+	 * Transaction Data is "Write data. Valid only for write transactions"
+	 * (Table 7-43): a read sends none.
+	 */
+	wr_len = write ? datalen : 0;
+
+	req_sz = sizeof(*req_pl) + sizeof(*req) + wr_len;
 	req = calloc(1, req_sz);
 	if (!req)
 		return -ENOMEM;
 
-	arm_cci_request(ep, req, sizeof(*req_pl) + datalen, MLD_PORT, SEND_LD_CXLIO_MEM_REQ);
+	arm_cci_request(ep, req, sizeof(*req_pl) + wr_len, MLD_PORT, SEND_LD_CXLIO_MEM_REQ);
 	req_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *)req->payload;
 
 	req_pl->port_id = in->port_id;
@@ -4747,7 +4756,7 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 	req_pl->ld_id = cpu_to_le16(in->ld_id);
 	req_pl->transaction_len = cpu_to_le16(in->transaction_len);
 	req_pl->transaction_addr = cpu_to_le64(in->transaction_addr);
-	memcpy(req_pl->transaction_data, in->transaction_data, datalen);
+	memcpy(req_pl->transaction_data, in->transaction_data, wr_len);
 
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + datalen;
 	rsp = calloc(1, rsp_sz);
@@ -4766,10 +4775,6 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *)rsp->payload;
 	return_size = le16_to_cpu(rsp_pl->return_size);
-
-	/* Bit[23] of the field at 01h: the Transaction Type, 1 for a write */
-	write = CXLMI_CXLIO_FIELDS_GET(in->transaction_fields) &
-		CXLMI_CXLIO_TRANSACTION_WRITE;
 
 	/* Return Data is read data, and valid only for a read */
 	if (!write) {

@@ -10975,17 +10975,25 @@ static int test_payload_send_ld_cxlio_mem_request_layout(void)
 	return 0;
 }
 
-/* The Return Data of a read is copied, as many bytes as Return Size says. */
+/*
+ * A read sends the 10h bytes before Transaction Data, "Write data. Valid
+ * only for write transactions" (CXL r4.0 Table 7-43), whatever Transaction
+ * Length says, and its Return Data is copied, as many bytes as Return Size
+ * says.
+ */
 static int test_payload_send_ld_cxlio_mem_request_read(void)
 {
-	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 4] = {0};
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req;
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp) + 4 + 16] = {0};
-	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req = (void *)req_buf;
 	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
+	uint8_t req_buf[sizeof(*req)] = {0};
 	uint8_t reply[8] = {0};
+	uint8_t payload[64];
+	size_t payload_size = sizeof(payload);
 	int rc;
 
-	/* a read still carries Transaction Length bytes of (unused) data */
+	/* a request with room for no data: a read has none */
+	req = (void *)req_buf;
 	req->transaction_len = 4;
 	write_le16(reply, 4);
 	memcpy(&reply[4], "\xde\xad\xbe\xef", 4);
@@ -10994,9 +11002,12 @@ static int test_payload_send_ld_cxlio_mem_request_read(void)
 	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
 				reply, sizeof(reply));
 	rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(payload_size, 0x10, "a read carries no Transaction Data");
+	ASSERT_EQ(read_le16(&payload[6]), 4, "Transaction Length");
 	ASSERT_EQ(ret->return_size, 4, "return_size mismatch");
 	ASSERT_TRUE(!memcmp(ret->return_data, "\xde\xad\xbe\xef", 4),
 		    "return data mismatch");
@@ -11020,7 +11031,6 @@ static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
 	int rc_big, rc_short, i;
 
 	memset(canary, 0x5a, 16);
-	/* a read still carries Transaction Length bytes of (unused) data */
 	req->transaction_len = 4;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
