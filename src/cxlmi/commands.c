@@ -4389,10 +4389,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 
 	/*
 	 * Table 7-34: each block is 4 bytes and min(vPPB List Limit, Number
-	 * of vPPBs) 4-byte entries. The blocks must fill the reply exactly,
-	 * so cxlmi_fmapi_vcs_info_block() stays within it. A block read past
+	 * of vPPBs) 4-byte entries. The blocks must lie within the reply, so
+	 * cxlmi_fmapi_vcs_info_block() stays within it. A block read past
 	 * the reply is still within @rsp, which has room for num_vcs blocks
-	 * of vPPB List Limit entries, and fails the check below.
+	 * of vPPB List Limit entries, and fails the check below. Bytes after
+	 * the blocks are fields appended by a later revision (CXL r4.0
+	 * Section 8.2.10): not returned.
 	 */
 	off = sizeof(*rsp_pl);
 	for (int i = 0; i < rsp_pl->num_vcs; i++) {
@@ -4403,11 +4405,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 		off += sizeof(*b) + sizeof(b->vppbs[0]) *
 			CXLMI_VCS_INFO_NUM_ENTRIES(b, in->vppb_list_limit);
 	}
-	if (off != pl_len)
+	if (off > pl_len)
 		goto bad_reply;
 
-	memcpy(ret, rsp_pl, pl_len);
-	memset((uint8_t *)ret + pl_len, 0, rsp_pl_sz - pl_len);
+	memcpy(ret, rsp_pl, off);
+	memset((uint8_t *)ret + off, 0, rsp_pl_sz - off);
 	return 0;
 
 bad_reply:

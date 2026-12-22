@@ -1631,7 +1631,11 @@ static int test_cmd_fmapi_get_vcs_info_bound_pid(void)
 	return 0;
 }
 
-/* A reply whose blocks don't add up to its length is refused */
+/*
+ * A reply whose blocks run past its length is refused. Bytes after the
+ * blocks are fields a later revision appends (CXL r4.0 Section 8.2.10):
+ * ignored, and not returned.
+ */
 static int test_cmd_fmapi_get_vcs_info_bad_length(void)
 {
 	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_vcs_info_req) + 2];
@@ -1656,10 +1660,14 @@ static int test_cmd_fmapi_get_vcs_info_bad_length(void)
 	vcs_rsp_start(2);
 	vcs_rsp_block(3, 1, 0, 1, 1);
 	vcs_rsp_block(5, 1, 1, 1, 1);
+	memset(&vcs_rsp[vcs_rsp_len], 0xee, 4);
 	vcs_rsp_len += 4;
+	memset(retbuf, 0xaa, sizeof(retbuf));
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -EPROTO, "long reply refused");
+	ASSERT_EQ(rc, 0, "bytes after the blocks are ignored");
+	ASSERT_TRUE(retbuf[4 + 8 + 8] == 0 && retbuf[4 + 8 + 8 + 3] == 0,
+		    "and not returned");
 
 	/* More VCSs than asked for */
 	vcs_rsp_start(3);
