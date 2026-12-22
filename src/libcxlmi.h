@@ -3482,11 +3482,10 @@ int cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep,
  *	GMV or the VTV, or update its latency and bandwidth; and the ACPI
  *	HMAT Latency and Bandwidth Entry Base Units and Entries of the path
  *	from the host to the target. The HMAT fields are reserved for the
- *	two disable operations; they are sent as given. Bit 15 and reserved
- *	bytes are sent as 0.
+ *	two disable operations; they are sent as given, as is a reserved
+ *	Operation (above 4). Bit 15 and reserved bytes are sent as 0.
  *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the Operation is a reserved encoding (above 4), and nothing is sent.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

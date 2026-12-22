@@ -24582,46 +24582,30 @@ static int test_cmd_fmapi_configure_vcs_pid_access(void)
 	return 0;
 }
 
-/* The reserved Operation encodings 5-7: -EINVAL, nothing sent */
-static int test_cmd_fmapi_configure_vcs_pid_access_bad_op(void)
+/*
+ * The HMAT fields are reserved for the disable operations, 1 and 3, and
+ * are sent as given (as 5706h); and for an enable, 0 and 2. The reserved
+ * Operations, 5-7, are sent as given too, for the switch to answer.
+ */
+static int test_cmd_fmapi_configure_vcs_pid_access_as_given(void)
 {
 	uint8_t payload[64], op;
-	size_t payload_size = sizeof(payload);
+	size_t payload_size;
 	unsigned int before, sent;
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	for (op = 5; op <= 7; op++) {
-		cxlmi_mock_get_stats(test_ep, &before, NULL);
-		rc = configure_vcs_pid_access(op, 1, payload, &payload_size);
-		cxlmi_mock_get_stats(test_ep, &sent, NULL);
-		ASSERT_EQ(rc, -EINVAL, "a reserved Operation");
-		ASSERT_EQ(sent, before, "a reserved Operation sent");
-	}
-	teardown();
-	return 0;
-}
-
-/*
- * The HMAT fields are reserved for the disable operations, 1 and 3, and
- * are sent as given (as 5706h); and for an enable, 0 and 2
- */
-static int test_cmd_fmapi_configure_vcs_pid_access_as_given(void)
-{
-	static const uint8_t ops[] = { 0, 1, 2, 3 };
-	uint8_t payload[64];
-	size_t payload_size, i;
-	int rc;
-
-	ASSERT_EQ(setup(), 0, "setup failed");
-	for (i = 0; i < sizeof(ops); i++) {
+	for (op = 0; op <= 7; op++) {
 		payload_size = sizeof(payload);
-		rc = configure_vcs_pid_access(ops[i], 0x123, payload,
+		cxlmi_mock_get_stats(test_ep, &before, NULL);
+		rc = configure_vcs_pid_access(op, 0x123, payload,
 					      &payload_size);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(sent, before + 1, "the Operation sent");
 		ASSERT_EQ(read_le16(&payload[2]),
-			  (ops[i] << CXLMI_GAE_PID_OP_SHIFT) | 0x123,
-			  "PID and Operation");
+			  (op << CXLMI_GAE_PID_OP_SHIFT) | 0x123,
+			  "PID and Operation as given, bit 15 0");
 		ASSERT_EQ(read_le64(&payload[4]), 0x0102030405060708ULL,
 			  "Latency Entry Base Unit sent as given");
 		ASSERT_EQ(read_le16(&payload[0x0c]), 0x1112,
@@ -26568,7 +26552,6 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_vcs_pid_access_vectors);
 	RUN_TEST(test_cmd_fmapi_get_vcs_pid_access_vectors_errors);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access);
-	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_bad_op);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_as_given);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_pid_access_error);
 	RUN_TEST(test_cmd_fmapi_get_vendprefixl0_state);

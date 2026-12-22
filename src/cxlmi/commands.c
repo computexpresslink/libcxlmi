@@ -8167,18 +8167,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint 
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz;
-	uint16_t op;
 
 	/* the HMAT fields at 4h, Ch, Eh and 16h */
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
-
-	op = (in->pid_operation >> CXLMI_GAE_PID_OP_SHIFT) & CXLMI_GAE_PID_OP_MASK;
-	if (op > CXLMI_GAE_PID_OP_UPDATE_LATENCY_BW) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Configure VCS PID Access: Operation %xh is reserved\n",
-			  op);
-		return -EINVAL;
-	}
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -8189,7 +8180,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint 
 			VCS_GAE_CONFIGURE_PID_ACCESS);
 	req_pl = (struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *)req->payload;
 	req_pl->vcs_id = in->vcs_id;
-	/* bit 15 is reserved */
+	/* bit 15 is reserved; a reserved Operation is for the switch to answer */
 	req_pl->pid_operation = cpu_to_le16(in->pid_operation & 0x7fff);
 	/* reserved for operations 1 and 3: sent as given, as 5706h */
 	req_pl->latency_base_unit = cpu_to_le64(in->latency_base_unit);
