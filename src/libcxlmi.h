@@ -570,7 +570,8 @@ struct cxlmi_endpoint *cxlmi_first_endpoint(struct cxlmi_ctx *ctx);
  *	length specified for the command is invalid or exceeds the
  *	component's Maximum Supported Message Size. The device is required to
  *	perform this check prior to processing any command defined in the
- *	specification.
+ *	specification. The library does not check a request against that
+ *	size (see cxlmi_cmd_identify()).
  * @CXLMI_RET_LOG: 0017h Invalid Log: the log page is not supported or not
  *	valid.
  * @CXLMI_RET_INTERRUPTED: 0018h Interrupted: the command could not be
@@ -913,6 +914,29 @@ struct cxlmi_tunnel_info {
 
 /*
  * Definitions for Generic Component Commands, per CXL r3.1 Table 8-37.
+ */
+
+/**
+ * cxlmi_cmd_identify() - Identify (0001h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the component's IDs, Maximum Supported Message Size and Component
+ *	Type.
+ *
+ * Maximum Supported Message Size is n, for 2^n bytes, n from 8 to 10:
+ * the largest Message Payload of a request the component takes (CXL r4.0
+ * Table 8-216), each CCI its own. The library does not check a request
+ * against it: the component returns Invalid Payload Length for one that
+ * exceeds it. A caller sizes to it the requests whose payload it chooses
+ * the size of, such as Clear Event Records (0101h), Transfer FW (0201h),
+ * Security Send (4600h) and vendor commands. Through a tunnel, the
+ * payload of each hop's request is the message it carries, 0Ch bytes of
+ * CCI message header (Table 7-16) and its payload, after a 4-byte header
+ * for a Tunnel Management Command (5300h, Table 7-39) or a 6-byte one for
+ * Fabric Crawl Out (5701h, Table 7-115): each hop adds 10h or 12h bytes
+ * to the payload the component before it receives.
+ *
+ * Return: 0 on success, a CXL return code, or a negative errno.
  */
 int cxlmi_cmd_identify(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,

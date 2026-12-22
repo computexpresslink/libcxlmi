@@ -393,6 +393,15 @@ The library does not enforce these, and leaves them to the components:
 - Only one proxy request may be outstanding per target PID; another fails
   with Invalid Input, and 5809h fails with Resources Exhausted when no
   proxy thread is free (Section 7.7.14.10).
+- Each component takes requests whose Message Payload is no longer than
+  its Maximum Supported Message Size, which Identify (`0001h`) gives: 256,
+  512 or 1024 bytes (Table 8-216). It returns Invalid Payload Length for a
+  longer one. The payload of each hop's request is the message it
+  carries, 0Ch bytes of CCI message header (Table 7-16) and its payload,
+  after the 4-byte header of a Tunnel Management Command (Table 7-39) or
+  the 6-byte header of Fabric Crawl Out (Table 7-115): each hop adds 10h
+  or 12h bytes. A command through two 5300h hops reaches the first
+  component in a payload 20h bytes longer than its own.
 
 ## API
 
