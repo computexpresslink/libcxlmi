@@ -1980,9 +1980,15 @@ int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
  * Section 8.2.10.9.10 and Table 8-308. A G-FAM device (GFD) takes them on its
  * FM Interface, reached by the FM through a PBR switch with Fabric Crawl Out
  * (5701h): @ti a CXLMI_TUNNEL_HOP_PBR_PORT hop before the GFD has a PID, a
- * CXLMI_TUNNEL_HOP_PBR_PID one after. A GFD answers every one of them with
- * Unsupported until an FM has claimed it (Section 7.7.12.2). They are not
- * FM-API commands: sent directly, over MCTP they go out as CXL CCI messages.
+ * CXLMI_TUNNEL_HOP_PBR_PID one after. A GFD is a PBR device, which "shall
+ * accept only" Identify, Get Supported Logs, Get Log, Identify PBR
+ * Component and Claim Ownership "from an FM that is not registered as the
+ * primary FM", and fails all others (Section 7.7.12.2), these among them:
+ * the FM sending them must be its primary FM (Claim Ownership, 0701h).
+ * A GFD also takes them on its Host Interface, from a host through the
+ * GAE of its switch (Proxy GFD Management Command, 5809h): @ti a
+ * CXLMI_TUNNEL_HOP_GAE_PROXY hop. They are not FM-API commands: sent
+ * directly, over MCTP they go out as CXL CCI messages.
  */
 
 /**
