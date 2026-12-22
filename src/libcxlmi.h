@@ -1375,9 +1375,14 @@ int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
  *	package, sent as given.
  * @data_sz: size of @in->data.
  *
+ * "FW packages and all parts of each FW package shall be 128-byte
+ * aligned", and Offset is "Expressed in multiples of 128 bytes" (CXL r4.0
+ * Section 8.2.10.3.2, Table 8-245): the library checks neither, and the
+ * device answers a part that is not.
+ *
  * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
  * if the request is longer than Message Payload Length can give, 1FFFFFh
- * bytes (CXL r4.0 Table 7-16).
+ * bytes (Table 7-16).
  */
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
