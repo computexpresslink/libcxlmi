@@ -479,7 +479,7 @@ static void test_get_supported_logs(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), rsp);
+	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), rsp, 16);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_supported_logs", "not supported");
 		free(rsp);
@@ -556,7 +556,7 @@ static void test_get_log_cel(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), gsl);
+	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), gsl, 16);
 	if (rc) {
 		TEST_SKIP("get_log_cel", "failed to get supported logs");
 		free(gsl);
@@ -1187,7 +1187,7 @@ static void test_get_log(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), gsl);
+	rc = cxlmi_cmd_get_supported_logs(ep, get_tunnel_info(), gsl, 16);
 	if (is_unsupported(rc) || gsl->num_supported_log_entries == 0) {
 		TEST_SKIP("get_log", "no logs available");
 		free(gsl);

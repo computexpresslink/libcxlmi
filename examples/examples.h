@@ -13,7 +13,8 @@
 
 const uint8_t cel_uuid[0x10] = CXLMI_LOG_UUID_CEL;
 
-const int maxlogs = 10; /* Only 7 in CXL r4.0, but let us leave room */
+/* room for more logs than the 7 CXL r4.0 Table 8-250 defines */
+const int maxlogs = 10;
 
 typedef enum CxlExtentSelectionPolicy {
     CXL_EXTENT_SELECTION_POLICY_FREE,
@@ -104,7 +105,7 @@ static inline bool ep_supports_op(struct cxlmi_endpoint *ep, uint16_t opcode)
 	if (!gsl)
 		return op_support;
 
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl, maxlogs);
 	if (rc) {
 		free(gsl);
 		return op_support;

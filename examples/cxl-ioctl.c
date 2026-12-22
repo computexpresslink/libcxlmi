@@ -266,7 +266,8 @@ static int get_device_logs(struct cxlmi_endpoint *ep)
 	if (!gsl)
 		return -1;
 
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	if (rc)
 		goto done;
 

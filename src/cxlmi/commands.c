@@ -876,11 +876,13 @@ CXLMI_EXPORT int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 				      struct cxlmi_tunnel_info *ti,
-				      struct cxlmi_cmd_get_supported_logs_rsp *ret)
+				      struct cxlmi_cmd_get_supported_logs_rsp *ret,
+				      size_t max_entries)
 {
 	struct cxlmi_cmd_get_supported_logs_rsp *rsp_pl;
 	struct cxlmi_cci_msg req;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp;
+	uint32_t room;
 	int rc, i;
 	ssize_t rsp_sz;
 
@@ -889,8 +891,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 
 	arm_cci_request(ep, &req, 0, LOGS, GET_SUPPORTED);
 
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
-		CXLMI_MAX_SUPPORTED_LOGS * sizeof(*rsp_pl->entries);
+	/* the list is the device's (CXL r4.0 Table 8-249) */
+	rsp_sz = cci_rsp_room(sizeof(*rsp_pl), sizeof(*rsp_pl->entries),
+			      max_entries, &room);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
@@ -906,7 +909,7 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 	ret->num_supported_log_entries =
 		le16_to_cpu(rsp_pl->num_supported_log_entries);
 	if (!cci_list_fits(ep, "log entries", ret->num_supported_log_entries,
-			   CXLMI_MAX_SUPPORTED_LOGS)) {
+			   room)) {
 		ret->num_supported_log_entries = 0;
 		return -EOVERFLOW;
 	}

@@ -366,7 +366,8 @@ static int call_get_supported_logs(struct cxlmi_endpoint *ep,
 				   void *ret, const uint8_t *p)
 {
 	(void)in; (void)p;
-	return cxlmi_cmd_get_supported_logs(ep, ti, ret);
+	return cxlmi_cmd_get_supported_logs(ep, ti, ret,
+					    CXLMI_MAX_SUPPORTED_LOGS);
 }
 
 /* 0401h: the log is Length bytes */

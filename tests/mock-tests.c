@@ -984,7 +984,7 @@ static int test_cmd_get_supported_logs(void)
 		goto cleanup;
 	}
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS, rsp, struct_sz);
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret, 2);
 	teardown();
 
 	if (rc != CXLMI_RET_SUCCESS) {
@@ -8545,7 +8545,7 @@ static int test_edge_get_supported_logs_empty(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -8577,7 +8577,7 @@ static int test_edge_get_supported_logs_multiple(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS,
 				rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret, 3);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -12697,7 +12697,7 @@ static int test_response_get_supported_logs(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS,
 				rsp_buf, sizeof(rsp_buf));
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret, 3);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -14694,7 +14694,7 @@ static int test_endian_supported_logs_size(void)
 	}
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS,
 				wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret, 1);
 	teardown();
 
 	if (rc != CXLMI_RET_SUCCESS) {
@@ -16841,7 +16841,8 @@ static int test_cmd_list_too_many(void)
  */
 static int call_0400(void *ret)
 {
-	return cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	return cxlmi_cmd_get_supported_logs(test_ep, NULL, ret,
+					    CXLMI_MAX_SUPPORTED_LOGS);
 }
 
 static int call_0405(void *ret)
@@ -17160,7 +17161,8 @@ static int supported_logs_with(bool strict, size_t len,
 	cxlmi_mock_set_strict(test_ep, strict);
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS, pl,
 				len);
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	*count = ret->num_supported_log_entries;
 	*log_size = ret->entries[0].log_size;
 	teardown();
@@ -17373,7 +17375,8 @@ static int test_longer_reply_list_within_room(void)
 	memset(&pl[8 + 0x14], 0xee, 8);		/* appended */
 	memset(&ret, 0x5a, sizeof(ret));
 	ASSERT_EQ(strict_reply(0x04, 0x00, pl, sizeof(pl)), 0, "setup");
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret.rsp);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret.rsp,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	teardown();
 	ASSERT_EQ(rc, 0, "a log, then appended bytes within the room");
 	ASSERT_EQ(ret.rsp.num_supported_log_entries, 1, "one log");
@@ -17655,7 +17658,8 @@ static int test_mock_handler_reply(void)
 
 	/* a reply under the minimum */
 	hd.answer.payload_size = 4;
-	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, logs);
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	ASSERT_EQ(rc, -EPROTO, "reply under the minimum");
 
 	/* a return code, and Background Operation Started */
@@ -24706,8 +24710,7 @@ static int count_call_supported_logs(struct cxlmi_endpoint *ep, uint32_t n,
 	struct cxlmi_cmd_get_supported_logs_rsp *ret = (void *)count_ret;
 	int rc;
 
-	(void)n;
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, ret);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, ret, n);
 	*got = ret->num_supported_log_entries;
 	return rc;
 }

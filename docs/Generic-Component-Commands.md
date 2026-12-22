@@ -552,9 +552,8 @@ struct cxlmi_supported_log_entry {
 };
    ```
 
-The latest specification defines the following possible log entries, capped
-by `CXLMI_MAX_SUPPORTED_LOGS` (CXL r4.0 Table 8-250), each with a constant
-that initializes a `uint8_t[16]` in payload order:
+CXL r4.0 Table 8-250 defines the following Log Identifiers, each with a
+constant that initializes a `uint8_t[16]` in payload order:
 
 - `0da9c0b5-bf41-4b78-8f79-96b1623b3f17` – Command Effects Log (CEL), `CXLMI_LOG_UUID_CEL`
 - `5e1819d9-11a9-400c-811f-d60719403d86` – Vendor Debug Log, `CXLMI_LOG_UUID_VENDOR_DEBUG`
@@ -587,7 +586,8 @@ Command name:
    ```C
 int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
-				 struct cxlmi_cmd_get_supported_logs_rsp *ret);
+				 struct cxlmi_cmd_get_supported_logs_rsp *ret,
+				 size_t max_entries);
    ```
 
 ## Get Log (0401h)

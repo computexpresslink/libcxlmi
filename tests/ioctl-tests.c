@@ -207,7 +207,8 @@ static void test_mainline(void)
 		exit(1);
 	fake.inner_pl_len = 8;
 	fake.inner_pl = (const uint8_t[8]) { 0 };
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	check(rc == 0, "Get Supported Logs: rc %d", rc);
 	check_sent("Get Supported Logs", 3, 0x0400);
 	check(fake.send_out_size == 8 + CXLMI_MAX_SUPPORTED_LOGS * 0x14,
@@ -553,7 +554,8 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 				RSP(cxlmi_cmd_memdev_identify_rsp));
 	case 0x0400:
 		return cxlmi_cmd_get_supported_logs(ep, NULL,
-				RSP(cxlmi_cmd_get_supported_logs_rsp));
+				RSP(cxlmi_cmd_get_supported_logs_rsp),
+				CXLMI_MAX_SUPPORTED_LOGS);
 	case 0x0200:
 		return cxlmi_cmd_get_fw_info(ep, NULL,
 				RSP(cxlmi_cmd_get_fw_info_rsp));
@@ -783,7 +785,8 @@ static void test_raw_payload_max(void)
 		exit(1);
 	fake.inner_pl_len = 8;
 	fake.inner_pl = (const uint8_t[8]) { 0 };
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	check(rc == 0 && fake.payload_max_hits == 0,
 	      "named: rc %d, payload_max read %d times", rc,
 	      fake.payload_max_hits);
@@ -839,7 +842,8 @@ static void test_short_list(void)
 	for (i = 0; i < ARRAY_SIZE(logs_cases); i++) {
 		memset(rsp_buf, 0xff, sizeof(rsp_buf));
 		fake.inner_pl_len = logs_cases[i].len;
-		rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+		rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 		check(rc == logs_cases[i].rc &&
 		      logs->num_supported_log_entries == logs_cases[i].n,
 		      "Get Supported Logs, %zu bytes: rc %d, %u entries",

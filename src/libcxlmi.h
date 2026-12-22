@@ -1382,15 +1382,35 @@ int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
 			    struct cxlmi_cmd_set_timestamp_req *in);
 
 /*
- * @ret of cxlmi_cmd_get_supported_logs() has room for this many entries. A
- * device that reports more fails the command with -EOVERFLOW: read a
- * longer list with cxlmi_cmd_get_supported_logs_sublist(). A reply that
- * holds fewer entries than it reports fails with -EPROTO.
+ * A number of entries a caller of cxlmi_cmd_get_supported_logs() may make
+ * room for: the logs CXL r4.0 Table 8-250 defines. It is the library's,
+ * not a limit of the specification.
  */
 #define CXLMI_MAX_SUPPORTED_LOGS 7
+/**
+ * cxlmi_cmd_get_supported_logs() - Get Supported Logs (0400h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the output payload, with room for @max_entries entries.
+ * @max_entries: the number of entries @ret has room for; 0 for none.
+ *
+ * The list is the device's (CXL r4.0 Table 8-249), and may hold logs
+ * other than those Table 8-250 defines; the request has no field to ask
+ * for fewer entries. A device that returns more than @max_entries fails the
+ * command with -EOVERFLOW; a retry with more room reads them, or Get
+ * Supported Logs Sub-List, cxlmi_cmd_get_supported_logs_sublist(), reads
+ * the list in parts, where the component supports it (it is optional on
+ * a mailbox, Table 8-215). More room than a message can carry is taken
+ * as the room a message carries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
+ * if the device returns more than @max_entries entries, or -EPROTO if
+ * fewer than it reports.
+ */
 int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
-				 struct cxlmi_cmd_get_supported_logs_rsp *ret);
+				 struct cxlmi_cmd_get_supported_logs_rsp *ret,
+				 size_t max_entries);
 int cxlmi_cmd_get_log(struct cxlmi_endpoint *ep,
 		      struct cxlmi_tunnel_info *ti,
 		      struct cxlmi_cmd_get_log_req *in,

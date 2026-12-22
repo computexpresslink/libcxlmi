@@ -671,7 +671,8 @@ static void test_commands(bool is_switch)
 		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	CHECK(rc == 0 && logs->num_supported_log_entries == 2,
 	      "get supported logs: %d, %d entries", rc,
 	      logs->num_supported_log_entries);
@@ -857,7 +858,8 @@ static void test_bad_replies(void)
 		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
-	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
+					  CXLMI_MAX_SUPPORTED_LOGS);
 	CHECK(rc == -EPROTO,
 	      "reply shorter than the header: %d", rc);
 	free(logs);
