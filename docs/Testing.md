@@ -1766,11 +1766,12 @@ scripts/check-symbols.py build/src/libcxlmi.a
 
 CI checks the docs against the code:
 
-- The C examples in `README.md`, this file and
-  `docs/Vendor-Specific-Commands.md` are compiled against the library's
-  headers. The examples may leave things to the reader, such as a buffer to
-  fill in, but every libcxlmi function, structure, field, macro and constant
-  they use must exist and be used with the right arguments.
+- The C examples in `README.md`, this file, `docs/Notifications.md`,
+  `docs/Tunneling.md` and `docs/Vendor-Specific-Commands.md` are compiled
+  against the library's headers. The examples may leave things to the
+  reader, such as a buffer to fill in, but every libcxlmi function,
+  structure, field, macro and constant they use must exist and be used with
+  the right arguments.
 - Each payload structure, prototype and `DEFINE_CXLMI_TUNNEL_*()` macro in
   the command references must match the headers, token for token, ignoring
   comments, whitespace and `__attribute__((packed))`. Each command function

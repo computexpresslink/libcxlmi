@@ -434,7 +434,7 @@ Tunnel Management Command (5300h) or a Fabric Crawl Out (5701h), so the same
 path can cross switch ports, LDs of an MLD, the LD Pool CCI of a
 Multi-Headed Device, and a PBR fabric.
 
-For more information refer to [Issuing CCI Commands](https://github.com/computexpresslink/libcxlmi/tree/main?tab=readme-ov-file#issuing-cci-commands).
+For more information refer to [Tunneling](Tunneling.md).
 
    ```C
 enum cxlmi_tunnel_hop_type {
