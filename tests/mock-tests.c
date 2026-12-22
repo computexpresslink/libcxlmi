@@ -9820,7 +9820,7 @@ static int test_payload_set_event_interrupt_policy(void)
 	req.informational_settings = 0x01;
 	req.warning_settings = 0x02;
 	req.failure_settings = 0x03;
-	req.fatal_settings = 0x04;
+	req.fatal_settings = 0x42;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
@@ -9833,7 +9833,7 @@ static int test_payload_set_event_interrupt_policy(void)
 	ASSERT_EQ(payload[0], 0x01, "informational_settings mismatch");
 	ASSERT_EQ(payload[1], 0x02, "warning_settings mismatch");
 	ASSERT_EQ(payload[2], 0x03, "failure_settings mismatch");
-	ASSERT_EQ(payload[3], 0x04, "fatal_settings mismatch");
+	ASSERT_EQ(payload[3], 0x42, "fatal_settings mismatch");
 
 	return 0;
 }
@@ -12071,7 +12071,7 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 	uint16_t settings;
 	int rc;
 
-	req.event_interrupt_settings = 0x1234;
+	req.event_interrupt_settings = 0x8015;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
@@ -12083,7 +12083,7 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 2, "payload size mismatch");
 	settings = read_le16(&payload[0]);
-	ASSERT_EQ(settings, 0x1234, "event_interrupt_settings mismatch");
+	ASSERT_EQ(settings, 0x8015, "event_interrupt_settings mismatch");
 
 	return 0;
 }
@@ -13479,8 +13479,8 @@ static int test_cxl20_set_event_interrupt_policy(void)
 	struct cxlmi_cmd_set_event_interrupt_policy_req req = {
 		.informational_settings = 0x01,
 		.warning_settings = 0x02,
-		.failure_settings = 0x04,
-		.fatal_settings = 0x08,
+		.failure_settings = 0x10,
+		.fatal_settings = 0x20,
 	};
 	uint8_t sent[8];
 	size_t len;
@@ -13496,7 +13496,7 @@ static int test_cxl20_set_event_interrupt_policy(void)
 		  0, "last command");
 	ASSERT_EQ(len, 4, "dcd_settings 0: payload length");
 	ASSERT_EQ(sent[0], 0x01, "informational sent");
-	ASSERT_EQ(sent[3], 0x08, "fatal sent");
+	ASSERT_EQ(sent[3], 0x20, "fatal sent");
 
 	req.dcd_settings = 0x01;
 	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS,

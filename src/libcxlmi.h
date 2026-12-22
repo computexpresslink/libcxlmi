@@ -984,12 +984,36 @@ int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_cmd_get_event_records_req *in,
 				struct cxlmi_cmd_get_event_records_rsp *ret,
 				size_t max_records);
+/**
+ * cxlmi_cmd_clear_event_records() - Clear Event Records (0101h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Event Log, Clear Event Flags (bit 0, Clear All Events), Number of
+ *	Event Record Handles, and that many handles. Bits 7:1 of Clear Event
+ *	Flags are reserved, and sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_clear_event_records_req *in);
 int cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_get_event_interrupt_policy_rsp *ret);
+/**
+ * cxlmi_cmd_set_event_interrupt_policy() - Set Event Interrupt Policy
+ * (0103h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: the Interrupt Settings of each Event Log: Interrupt Mode in bits
+ *	1:0, and for the four of 00h-03h the FW Interrupt Message Number in
+ *	bits 7:4 (CXL r4.0 Table 8-235). Bits 3:2, and bits 7:2 of the
+ *	Dynamic Capacity Event Log's, are reserved, and sent as 0. The
+ *	Dynamic Capacity byte, not part of the Minimum Input Payload Length,
+ *	is left out when it is 0 then.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_set_event_interrupt_policy_req *in);
@@ -1027,6 +1051,7 @@ int cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: the Event Interrupt Settings to set, &enum cxlmi_event_notify.
+ *	Bits 14:5 are reserved, and sent as 0.
  * @ret: the output payload, the policy as set (CXL r4.0 Table 8-236), or
  *	NULL. A reply without it is taken, and leaves @ret zeroed.
  *

@@ -379,6 +379,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* CXL r4.0 Table 8-233 01h: Clear All Events is bit 0, bits 7:1 are reserved */
+#define CLEAR_EVENT_FLAGS_DEFINED	0x01
+
 CXLMI_EXPORT int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
 				     struct cxlmi_cmd_clear_event_records_req *in)
@@ -400,7 +403,7 @@ CXLMI_EXPORT int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_clear_event_records_req *)req->payload;
 
 	req_pl->event_log = in->event_log;
-	req_pl->clear_flags = in->clear_flags;
+	req_pl->clear_flags = in->clear_flags & CLEAR_EVENT_FLAGS_DEFINED;
 	req_pl->nr_recs = in->nr_recs;
 	for (i = 0; i < in->nr_recs; i++)
 		req_pl->handles[i] = cpu_to_le16(in->handles[i]);
@@ -450,6 +453,14 @@ cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * CXL r4.0 Table 8-235: Interrupt Mode is bits 1:0 of each settings byte,
+ * and FW Interrupt Message Number bits 7:4 of the four Event Log ones;
+ * bits 3:2, and bits 7:2 of the Dynamic Capacity one, are reserved
+ */
+#define LOG_IRQ_SETTINGS_DEFINED	0xf3
+#define DCD_IRQ_SETTINGS_DEFINED	0x03
+
 CXLMI_EXPORT int
 cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
@@ -459,9 +470,12 @@ cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz, pl_sz;
+	uint8_t dcd_settings;
 	int rc = 0;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 5);
+
+	dcd_settings = in->dcd_settings & DCD_IRQ_SETTINGS_DEFINED;
 
 	/*
 	 * The Dynamic Capacity byte is not part of the Minimum Input Payload
@@ -470,7 +484,7 @@ cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	 * one a CXL 2.0 device, which has no such byte, takes as well.
 	 */
 	pl_sz = sizeof(*in);
-	if (!in->dcd_settings)
+	if (!dcd_settings)
 		pl_sz -= sizeof(in->dcd_settings);
 
 	req_sz = sizeof(*req) + pl_sz;
@@ -481,11 +495,12 @@ cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, pl_sz, EVENTS, SET_EVENT_IRQ_POL);
 
 	req_pl = (struct cxlmi_cmd_set_event_interrupt_policy_req *)req->payload;
-	req_pl->informational_settings = in->informational_settings;
-	req_pl->warning_settings = in->warning_settings;
-	req_pl->failure_settings = in->failure_settings;
-	req_pl->fatal_settings = in->fatal_settings;
-	req_pl->dcd_settings = in->dcd_settings;
+	req_pl->informational_settings =
+		in->informational_settings & LOG_IRQ_SETTINGS_DEFINED;
+	req_pl->warning_settings = in->warning_settings & LOG_IRQ_SETTINGS_DEFINED;
+	req_pl->failure_settings = in->failure_settings & LOG_IRQ_SETTINGS_DEFINED;
+	req_pl->fatal_settings = in->fatal_settings & LOG_IRQ_SETTINGS_DEFINED;
+	req_pl->dcd_settings = dcd_settings;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 	return rc;
@@ -545,8 +560,10 @@ cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, sizeof(*in), EVENTS, SET_MCTP_EVENT_IRQ_POL);
 
 	req_pl = (struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *)req->payload;
+	/* Reserved message bits should be cleared by the sender */
 	req_pl->event_interrupt_settings =
-		cpu_to_le16(in->event_interrupt_settings);
+		cpu_to_le16(in->event_interrupt_settings &
+			    CXLMI_EVENT_NOTIFY_DEFINED);
 
 	/*
 	 * The output payload is the policy as set, in the same layout as the
