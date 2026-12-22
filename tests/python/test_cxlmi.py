@@ -105,7 +105,7 @@ class TestReturnCodes(unittest.TestCase):
         self.assertEqual(cxlmi.CXLMI_RET_FWAUTH, 0x0A)
         self.assertEqual(cxlmi.CXLMI_RET_PADDR, 0x0F)
         self.assertEqual(cxlmi.CXLMI_RET_PASSPHRASE, 0x14)
-        self.assertEqual(cxlmi.CXLMI_RET_EXTLIST, 0x1E)
+        self.assertEqual(cxlmi.CXLMI_RET_EXTENT_LIST, 0x1E)
         self.assertEqual(cxlmi.CXLMI_RET_NO_BGABORT, 0x20)
 
     def tostr(self, code):

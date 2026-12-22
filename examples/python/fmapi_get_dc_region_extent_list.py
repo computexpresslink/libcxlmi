@@ -17,7 +17,7 @@ from cxlmi import *
 def send_fmapi_commands(ep):
     rsp_t = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp
     # the extents[] element is an anonymous struct; take its type from the field
-    ext_t = type(rsp_t().extents)._type_
+    extent_t = type(rsp_t().extents)._type_
 
     req = struct_cxlmi_cmd_fmapi_get_dc_region_extent_lists_req()
     req.host_id = 0
@@ -26,9 +26,9 @@ def send_fmapi_commands(ep):
 
     # One contiguous buffer: header + N extents
     buf = ctypes.create_string_buffer(ctypes.sizeof(rsp_t) +
-                                      req.extent_count * ctypes.sizeof(ext_t))
+                                      req.extent_count * ctypes.sizeof(extent_t))
     rsp = rsp_t.from_buffer(buf)
-    rsp_extents = (ext_t * req.extent_count).from_buffer(buf, ctypes.sizeof(rsp_t))
+    rsp_extents = (extent_t * req.extent_count).from_buffer(buf, ctypes.sizeof(rsp_t))
 
     ret = cxlmi_cmd_fmapi_get_dc_region_extent_lists(ep, None, req, rsp)
     if ret != 0:
@@ -40,10 +40,10 @@ def send_fmapi_commands(ep):
     print(f"Extent Starting Index: {rsp.start_extent_index}")
 
     for i in range(rsp.extents_returned):
-        ext = rsp_extents[i]
+        extent = rsp_extents[i]
         print(f"Extent {i}:")
-        print(f"  Start DPA: {hex(ext.start_dpa)}")
-        print(f"  Length: {hex(ext.len)}")
+        print(f"  Start DPA: {hex(extent.start_dpa)}")
+        print(f"  Length: {hex(extent.len)}")
 
     print("Done")
     return 0

@@ -2726,9 +2726,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
  * Payload Length can describe.
  */
 static bool dc_extents_too_many(struct cxlmi_endpoint *ep, const char *cmd,
-				uint32_t count, size_t hdr_sz, size_t ext_sz)
+				uint32_t count, size_t hdr_sz, size_t extent_sz)
 {
-	if (count <= (CCI_MAX_PAYLOAD - hdr_sz) / ext_sz)
+	if (count <= (CCI_MAX_PAYLOAD - hdr_sz) / extent_sz)
 		return false;
 
 	cxlmi_msg(ep->ctx, LOG_ERR, "%s: %u extents do not fit in a request\n",

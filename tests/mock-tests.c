@@ -369,7 +369,7 @@ static const struct {
 	{ CXLMI_RET_FEATURETRANSFERIP, 0x001B, "feature transfer in progress" },
 	{ CXLMI_RET_FEATURETRANSFEROOO, 0x001C, "feature transfer out of order" },
 	{ CXLMI_RET_RESOURCEEXHAUSTED, 0x001D, "resources are exhausted" },
-	{ CXLMI_RET_EXTLIST, 0x001E, "invalid Extent List" },
+	{ CXLMI_RET_EXTENT_LIST, 0x001E, "invalid Extent List" },
 	{ CXLMI_RET_TRANSFEROOO, 0x001F, "transfer out of order" },
 	{ CXLMI_RET_NO_BGABORT, 0x0020,
 	  "on-going background cmd is not abortable" },
@@ -4338,15 +4338,15 @@ static int test_cmd_fmapi_dc_list_tags(void)
  * The extent and tag lists below have a count from the caller, which sizes
  * the response buffer, and a count from the device, which drives the copy.
  */
-#define DC_EXT_LIST_SZ(n) \
+#define DC_EXTENT_LIST_SZ(n) \
 	(sizeof(struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp) + \
 	 (n) * sizeof(((struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *)0)->extents[0]))
 
 static int test_cmd_fmapi_get_dc_region_extent_lists_too_many(void)
 {
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
-	uint8_t rsp_buf[DC_EXT_LIST_SZ(4)] = {0};
-	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
+	uint8_t rsp_buf[DC_EXTENT_LIST_SZ(4)] = {0};
+	uint8_t ret_buf[DC_EXTENT_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret = (void *)ret_buf;
 	int rc, i;
@@ -4364,7 +4364,7 @@ static int test_cmd_fmapi_get_dc_region_extent_lists_too_many(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
-				rsp, DC_EXT_LIST_SZ(4));
+				rsp, DC_EXTENT_LIST_SZ(4));
 	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, ret);
 	teardown();
 
@@ -4380,8 +4380,8 @@ static int test_cmd_fmapi_get_dc_region_extent_lists_too_many(void)
 static int test_cmd_fmapi_get_dc_region_extent_lists_huge_count(void)
 {
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req = {0};
-	uint8_t rsp_buf[DC_EXT_LIST_SZ(2)] = {0};
-	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
+	uint8_t rsp_buf[DC_EXTENT_LIST_SZ(2)] = {0};
+	uint8_t ret_buf[DC_EXTENT_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret = (void *)ret_buf;
 	int rc;
@@ -4397,7 +4397,7 @@ static int test_cmd_fmapi_get_dc_region_extent_lists_huge_count(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
-				rsp, DC_EXT_LIST_SZ(2));
+				rsp, DC_EXTENT_LIST_SZ(2));
 	rc = cxlmi_cmd_fmapi_get_dc_region_extent_lists(test_ep, NULL, &req, ret);
 	teardown();
 
@@ -8309,11 +8309,11 @@ static int test_error_code_extent_list(void)
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_EXTLIST, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_EXTENT_LIST, NULL, 0);
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
 	teardown();
 
-	ASSERT_EQ(rc, CXLMI_RET_EXTLIST, "expected EXTLIST error");
+	ASSERT_EQ(rc, CXLMI_RET_EXTENT_LIST, "expected EXTENT_LIST error");
 	return 0;
 }
 
@@ -19799,28 +19799,28 @@ static int test_cmd_memdev_set_gfd_dmp_config_error(void)
 }
 
 /* The fixed part of a GFD extent list response (Table 8-360), and an extent */
-#define GFD_EXT_HDR_SZ 0x18
-#define GFD_EXT_SZ 0x28
-#define GFD_EXT_LIST_SZ(n) (GFD_EXT_HDR_SZ + (n) * GFD_EXT_SZ)
+#define GFD_EXTENT_HDR_SZ 0x18
+#define GFD_EXTENT_SZ 0x28
+#define GFD_EXTENT_LIST_SZ(n) (GFD_EXTENT_HDR_SZ + (n) * GFD_EXTENT_SZ)
 /* the most extents a response carries (CCI_MAX_PAYLOAD 0xfffff) */
-#define GFD_EXT_MAX ((0xfffff - GFD_EXT_HDR_SZ) / GFD_EXT_SZ)
+#define GFD_EXTENT_MAX ((0xfffff - GFD_EXTENT_HDR_SZ) / GFD_EXTENT_SZ)
 
 /*
  * A GFD extent list response (Tables 8-360, 8-366, 8-368) of @n extents,
  * reporting @returned, at @r: every reserved bit and byte set
  */
-static size_t gfd_ext_list_rsp(uint8_t *r, int n, uint32_t returned)
+static size_t gfd_extent_list_rsp(uint8_t *r, int n, uint32_t returned)
 {
 	int i;
 
-	memset(r, 0xff, GFD_EXT_LIST_SZ(n));
+	memset(r, 0xff, GFD_EXTENT_LIST_SZ(n));
 	write_le16(&r[0x00], 0x1234);		/* GrpID */
 	write_le32(&r[0x04], 0x05060708);	/* Starting Extent Index */
 	write_le32(&r[0x08], returned);		/* Returned Extent Count */
 	write_le32(&r[0x0c], 0x0a0b0c0d);	/* Total Extent Count */
 	write_le32(&r[0x10], 0x11121314);	/* Generation Number */
 	for (i = 0; i < n; i++) {
-		uint8_t *e = &r[GFD_EXT_LIST_SZ(i)];
+		uint8_t *e = &r[GFD_EXTENT_LIST_SZ(i)];
 		int k;
 
 		/* bits 5:0 of the Starting DPA are reserved */
@@ -19830,11 +19830,11 @@ static size_t gfd_ext_list_rsp(uint8_t *r, int n, uint32_t returned)
 			e[0x10 + k] = 0xa0 + i * 0x10 + k;
 		write_le16(&e[0x20], 0x0102 + i);
 	}
-	return GFD_EXT_LIST_SZ(n);
+	return GFD_EXTENT_LIST_SZ(n);
 }
 
-/* the decoded response of gfd_ext_list_rsp() with @n extents */
-static int gfd_ext_list_check(
+/* the decoded response of gfd_extent_list_rsp() with @n extents */
+static int gfd_extent_list_check(
 	const struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret,
 	uint32_t n)
 {
@@ -19873,7 +19873,7 @@ static int gfd_ext_list_check(
 static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 {
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req;
-	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(3)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(2)], ret_buf[GFD_EXTENT_LIST_SZ(3)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[32], cmd_set, cmd;
@@ -19884,11 +19884,11 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 	req.grp_id = 0xabcd;
 	req.extent_count = 3;
 	req.start_extent_index = 0x01020304;
-	len = gfd_ext_list_rsp(rsp, 2, 2);
+	len = gfd_extent_list_rsp(rsp, 2, 2);
 
 	ASSERT_EQ(sizeof(req), 0x0c, "the request is 0Ch bytes");
-	ASSERT_EQ(sizeof(*ret), GFD_EXT_HDR_SZ, "the response header is 18h");
-	ASSERT_EQ(sizeof(ret->extents[0]), GFD_EXT_SZ, "an extent is 28h");
+	ASSERT_EQ(sizeof(*ret), GFD_EXTENT_HDR_SZ, "the response header is 18h");
+	ASSERT_EQ(sizeof(ret->extents[0]), GFD_EXTENT_SZ, "an extent is 28h");
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_strict(test_ep, true);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
@@ -19909,9 +19909,9 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 	ASSERT_TRUE(read_le32(&payload[4]) == 3, "Extent Count");
 	ASSERT_TRUE(read_le32(&payload[8]) == 0x01020304,
 		    "Starting Extent Index");
-	if (gfd_ext_list_check(ret, 2))
+	if (gfd_extent_list_check(ret, 2))
 		return 1;
-	for (i = 0; i < GFD_EXT_SZ; i++)
+	for (i = 0; i < GFD_EXTENT_SZ; i++)
 		ASSERT_EQ(((uint8_t *)&ret->extents[2])[i], 0x5a,
 			  "wrote past the extents returned");
 	return 0;
@@ -19921,14 +19921,14 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists(void)
 static int test_cmd_memdev_get_gfd_dc_region_extent_lists_zero(void)
 {
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
-	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(0)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(0)], ret_buf[GFD_EXTENT_LIST_SZ(0)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[32];
 	size_t payload_size = sizeof(payload), len;
 	int rc;
 
-	len = gfd_ext_list_rsp(rsp, 0, 0);
+	len = gfd_extent_list_rsp(rsp, 0, 0);
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_strict(test_ep, true);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
@@ -19940,14 +19940,14 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists_zero(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_TRUE(read_le32(&payload[4]) == 0, "Extent Count 0 sent");
-	return gfd_ext_list_check(ret, 0);
+	return gfd_extent_list_check(ret, 0);
 }
 
 /* A return code is returned as is, and nothing is written */
 static int test_cmd_memdev_get_gfd_dc_region_extent_lists_error(void)
 {
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	size_t i;
 	int rc;
 
@@ -19972,7 +19972,7 @@ static int test_cmd_memdev_get_gfd_dc_region_extent_lists_error(void)
 	struct T *req = (struct T *)req##_buf
 
 /* the three commands that return a GFD extent list, by opcode */
-static int gfd_ext_cmd(int op, uint32_t room,
+static int gfd_extent_cmd(int op, uint32_t room,
 		       struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, add, 0);
@@ -19999,32 +19999,32 @@ static int gfd_ext_cmd(int op, uint32_t room,
 	}
 }
 
-static const int gfd_ext_ops[] = { 0x04, 0x07, 0x08 };
+static const int gfd_extent_ops[] = { 0x04, 0x07, 0x08 };
 
 /*
  * More extents than asked for, in a reply that holds them: refused, the
  * count 0, and nothing written past the room asked for
  */
-static int test_cmd_memdev_gfd_ext_list_too_many(void)
+static int test_cmd_memdev_gfd_extent_list_too_many(void)
 {
-	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(3)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(3)], ret_buf[GFD_EXTENT_LIST_SZ(3)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i, k;
 	int rc;
 
-	len = gfd_ext_list_rsp(rsp, 3, 3);
+	len = gfd_extent_list_rsp(rsp, 3, 3);
 	for (i = 0; i < 3; i++) {
 		memset(ret_buf, 0x5a, sizeof(ret_buf));
 		ASSERT_EQ(setup(), 0, "setup failed");
-		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
+		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_extent_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
-		rc = gfd_ext_cmd(gfd_ext_ops[i], 2, ret);
+		rc = gfd_extent_cmd(gfd_extent_ops[i], 2, ret);
 		teardown();
 
 		ASSERT_EQ(rc, -EOVERFLOW, "more extents than requested");
 		ASSERT_EQ(ret->extents_returned, 0, "extents reported");
-		for (k = 0; k < 2 * GFD_EXT_SZ; k++)
+		for (k = 0; k < 2 * GFD_EXTENT_SZ; k++)
 			ASSERT_EQ(((uint8_t *)ret->extents)[k], 0x5a,
 				  "extents written for a refused reply");
 	}
@@ -20032,21 +20032,21 @@ static int test_cmd_memdev_gfd_ext_list_too_many(void)
 }
 
 /* Fewer extents than the reply reports */
-static int test_cmd_memdev_gfd_ext_list_short(void)
+static int test_cmd_memdev_gfd_extent_list_short(void)
 {
-	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(4)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(2)], ret_buf[GFD_EXTENT_LIST_SZ(4)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i;
 	int rc;
 
-	len = gfd_ext_list_rsp(rsp, 2, 2);
+	len = gfd_extent_list_rsp(rsp, 2, 2);
 	for (i = 0; i < 3; i++) {
 		memset(ret_buf, 0x5a, sizeof(ret_buf));
 		ASSERT_EQ(setup(), 0, "setup failed");
-		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
+		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_extent_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len - 1);
-		rc = gfd_ext_cmd(gfd_ext_ops[i], 4, ret);
+		rc = gfd_extent_cmd(gfd_extent_ops[i], 4, ret);
 		teardown();
 
 		ASSERT_EQ(rc, -EPROTO, "extents missing from the response");
@@ -20061,34 +20061,34 @@ static int test_cmd_memdev_gfd_ext_list_short(void)
  * revision (CXL r4.0 Section 8.2.10), cut off by the strict mock, as
  * MCTP gives the command no more than its buffer holds, and by the other
  */
-static int test_cmd_memdev_gfd_ext_list_long(void)
+static int test_cmd_memdev_gfd_extent_list_long(void)
 {
-	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(2)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(3)], ret_buf[GFD_EXTENT_LIST_SZ(2)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	size_t len, i;
 	int rc;
 
-	len = gfd_ext_list_rsp(rsp, 3, 2);
+	len = gfd_extent_list_rsp(rsp, 3, 2);
 	for (i = 0; i < 3; i++) {
 		ASSERT_EQ(setup(), 0, "setup failed");
 		cxlmi_mock_set_strict(test_ep, true);
-		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
+		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_extent_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
-		rc = gfd_ext_cmd(gfd_ext_ops[i], 2, ret);
+		rc = gfd_extent_cmd(gfd_extent_ops[i], 2, ret);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
-		if (gfd_ext_list_check(ret, 2)) {
+		if (gfd_extent_list_check(ret, 2)) {
 			teardown();
 			return 1;
 		}
 
 		cxlmi_mock_set_strict(test_ep, false);
-		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
+		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_extent_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
-		rc = gfd_ext_cmd(gfd_ext_ops[i], 2, ret);
+		rc = gfd_extent_cmd(gfd_extent_ops[i], 2, ret);
 		teardown();
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "clamped");
-		if (gfd_ext_list_check(ret, 2))
+		if (gfd_extent_list_check(ret, 2))
 			return 1;
 	}
 	return 0;
@@ -20098,31 +20098,31 @@ static int test_cmd_memdev_gfd_ext_list_long(void)
  * A count past what a response carries is sent brought down to that, in
  * 4904h Extent Count and 4907h/4908h Max Response Extent List Size
  */
-static int test_cmd_memdev_gfd_ext_list_huge_count(void)
+static int test_cmd_memdev_gfd_extent_list_huge_count(void)
 {
-	uint8_t rsp[GFD_EXT_LIST_SZ(2)], ret_buf[GFD_EXT_LIST_SZ(2)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(2)], ret_buf[GFD_EXTENT_LIST_SZ(2)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[64];
 	size_t payload_size, len, i;
 	int rc;
 
-	len = gfd_ext_list_rsp(rsp, 2, 2);
+	len = gfd_extent_list_rsp(rsp, 2, 2);
 	for (i = 0; i < 3; i++) {
 		payload_size = sizeof(payload);
 		ASSERT_EQ(setup(), 0, "setup failed");
-		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
+		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_extent_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
 		/* times the size of an extent, this does not fit in 32 bits */
-		rc = gfd_ext_cmd(gfd_ext_ops[i], 0xffffffff, ret);
+		rc = gfd_extent_cmd(gfd_extent_ops[i], 0xffffffff, ret);
 		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
 					    &payload_size);
 		teardown();
 
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-		ASSERT_TRUE(read_le32(&payload[gfd_ext_ops[i] == 4 ? 4 : 0x20]) ==
-			    GFD_EXT_MAX, "the count sent brought down");
-		if (gfd_ext_list_check(ret, 2))
+		ASSERT_TRUE(read_le32(&payload[gfd_extent_ops[i] == 4 ? 4 : 0x20]) ==
+			    GFD_EXTENT_MAX, "the count sent brought down");
+		if (gfd_extent_list_check(ret, 2))
 			return 1;
 	}
 	return 0;
@@ -20164,7 +20164,7 @@ static int gfd_req_extent_check(const uint8_t *e, int n)
 static int test_cmd_memdev_gfd_dc_add(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, req, 2);
-	uint8_t rsp[GFD_EXT_LIST_SZ(3)], ret_buf[GFD_EXT_LIST_SZ(3)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(3)], ret_buf[GFD_EXTENT_LIST_SZ(3)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[256], cmd_set, cmd;
@@ -20182,7 +20182,7 @@ static int test_cmd_memdev_gfd_dc_add(void)
 	req->max_rsp_extents = 3;
 	gfd_req_extent(&req->extents[0], 0);
 	gfd_req_extent(&req->extents[1], 1);
-	len = gfd_ext_list_rsp(rsp, 3, 3);
+	len = gfd_extent_list_rsp(rsp, 3, 3);
 
 	ASSERT_EQ(sizeof(*req), 0x24, "the request header is 24h bytes");
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -20197,7 +20197,7 @@ static int test_cmd_memdev_gfd_dc_add(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
 	ASSERT_EQ(cmd, 0x07, "command should be 07h");
-	ASSERT_EQ(payload_size, 0x24 + 2 * GFD_EXT_SZ,
+	ASSERT_EQ(payload_size, 0x24 + 2 * GFD_EXTENT_SZ,
 		  "request payload is 24h + 28h per extent");
 	ASSERT_EQ(read_le16(&payload[0x00]), 0x0201, "GrpID");
 	ASSERT_EQ(payload[0x02], CXLMI_GFD_SELECTION_PRESCRIPTIVE,
@@ -20210,9 +20210,9 @@ static int test_cmd_memdev_gfd_dc_add(void)
 	ASSERT_TRUE(read_le32(&payload[0x20]) == 3,
 		    "Max Response Extent List Size");
 	for (k = 0; k < 2; k++)
-		if (gfd_req_extent_check(&payload[0x24 + k * GFD_EXT_SZ], k))
+		if (gfd_req_extent_check(&payload[0x24 + k * GFD_EXTENT_SZ], k))
 			return 1;
-	return gfd_ext_list_check(ret, 3);
+	return gfd_extent_list_check(ret, 3);
 }
 
 /*
@@ -20227,12 +20227,12 @@ static int test_cmd_memdev_gfd_dc_add_as_given(void)
 				       CXLMI_GFD_SELECTION_PRESCRIPTIVE,
 				       CXLMI_GFD_SELECTION_ENABLE_SHARED_ACCESS };
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, req, 1);
-	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(0)], ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	uint8_t payload[128];
 	size_t payload_size, i;
 	int k, rc;
 
-	gfd_ext_list_rsp(rsp, 0, 0);
+	gfd_extent_list_rsp(rsp, 0, 0);
 	for (i = 0; i < sizeof(pol); i++) {
 		memset(req_buf, 0, sizeof(req_buf));
 		req->selection_policy = pol[i];
@@ -20255,7 +20255,7 @@ static int test_cmd_memdev_gfd_dc_add_as_given(void)
 		teardown();
 
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-		ASSERT_EQ(payload_size, 0x24 + GFD_EXT_SZ, "one extent sent");
+		ASSERT_EQ(payload_size, 0x24 + GFD_EXTENT_SZ, "one extent sent");
 		ASSERT_EQ(payload[0x02], pol[i], "Selection Policy");
 		ASSERT_EQ(payload[0x03], 7, "Region Number as given");
 		ASSERT_TRUE(read_le64(&payload[0x04]) == 0x0102030405060708ULL,
@@ -20274,7 +20274,7 @@ static int test_cmd_memdev_gfd_dc_add_as_given(void)
 static int test_cmd_memdev_gfd_dc_add_bad_policy(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, req, 0);
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	unsigned int sent;
 	int pol, rc;
 
@@ -20300,8 +20300,8 @@ static int test_cmd_memdev_gfd_dc_too_many_extents(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, add, 0);
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, rel, 0);
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
-	static const uint32_t counts[] = { (0xfffff - 0x24) / GFD_EXT_SZ + 1,
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
+	static const uint32_t counts[] = { (0xfffff - 0x24) / GFD_EXTENT_SZ + 1,
 					   0xffffffff };
 	unsigned int sent;
 	size_t i;
@@ -20332,7 +20332,7 @@ static int test_cmd_memdev_gfd_dc_too_many_extents(void)
 /* A return code is returned as is, and nothing is written */
 static int test_cmd_memdev_gfd_dc_add_error(void)
 {
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	size_t i;
 	int rc;
 
@@ -20340,7 +20340,7 @@ static int test_cmd_memdev_gfd_dc_add_error(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x07, CXLMI_RET_RESOURCEEXHAUSTED,
 				NULL, 0);
-	rc = gfd_ext_cmd(0x07, 1, (void *)ret_buf);
+	rc = gfd_extent_cmd(0x07, 1, (void *)ret_buf);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_RESOURCEEXHAUSTED, "expected Resources Exhausted");
@@ -20356,7 +20356,7 @@ static int test_cmd_memdev_gfd_dc_add_error(void)
 static int test_cmd_memdev_gfd_dc_release(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, req, 2);
-	uint8_t rsp[GFD_EXT_LIST_SZ(1)], ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(1)], ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret =
 		(void *)ret_buf;
 	uint8_t payload[256], cmd_set, cmd;
@@ -20373,7 +20373,7 @@ static int test_cmd_memdev_gfd_dc_release(void)
 	req->max_rsp_extents = 1;
 	gfd_req_extent(&req->extents[0], 0);
 	gfd_req_extent(&req->extents[1], 1);
-	len = gfd_ext_list_rsp(rsp, 1, 1);
+	len = gfd_extent_list_rsp(rsp, 1, 1);
 
 	ASSERT_EQ(sizeof(*req), 0x24, "the request header is 24h bytes");
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -20388,7 +20388,7 @@ static int test_cmd_memdev_gfd_dc_release(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(cmd_set, GFD_SET, "command set should be 49h");
 	ASSERT_EQ(cmd, 0x08, "command should be 08h");
-	ASSERT_EQ(payload_size, 0x24 + 2 * GFD_EXT_SZ,
+	ASSERT_EQ(payload_size, 0x24 + 2 * GFD_EXTENT_SZ,
 		  "request payload is 24h + 28h per extent");
 	ASSERT_EQ(read_le16(&payload[0x00]), 0x0403, "GrpID");
 	ASSERT_EQ(payload[0x02], CXLMI_GFD_RELEASE_SANITIZE |
@@ -20402,9 +20402,9 @@ static int test_cmd_memdev_gfd_dc_release(void)
 	ASSERT_TRUE(read_le32(&payload[0x20]) == 1,
 		    "Max Response Extent List Size");
 	for (k = 0; k < 2; k++)
-		if (gfd_req_extent_check(&payload[0x24 + k * GFD_EXT_SZ], k))
+		if (gfd_req_extent_check(&payload[0x24 + k * GFD_EXTENT_SZ], k))
 			return 1;
-	return gfd_ext_list_check(ret, 1);
+	return gfd_extent_list_check(ret, 1);
 }
 
 /*
@@ -20415,12 +20415,12 @@ static int test_cmd_memdev_gfd_dc_release(void)
 static int test_cmd_memdev_gfd_dc_release_as_given(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, req, 1);
-	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(0)], ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	uint8_t payload[128];
 	size_t payload_size;
 	int pol, k, rc;
 
-	gfd_ext_list_rsp(rsp, 0, 0);
+	gfd_extent_list_rsp(rsp, 0, 0);
 	for (pol = 0; pol <= 1; pol++) {
 		memset(req_buf, 0, sizeof(req_buf));
 		req->flags = CXLMI_GFD_RELEASE_SANITIZE | pol;
@@ -20441,7 +20441,7 @@ static int test_cmd_memdev_gfd_dc_release_as_given(void)
 		teardown();
 
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-		ASSERT_EQ(payload_size, 0x24 + GFD_EXT_SZ, "one extent sent");
+		ASSERT_EQ(payload_size, 0x24 + GFD_EXTENT_SZ, "one extent sent");
 		ASSERT_EQ(payload[0x02], CXLMI_GFD_RELEASE_SANITIZE | pol,
 			  "Flags");
 		ASSERT_TRUE(read_le64(&payload[0x04]) == 0x1112131415161718ULL,
@@ -20460,7 +20460,7 @@ static int test_cmd_memdev_gfd_dc_release_as_given(void)
 static int test_cmd_memdev_gfd_dc_release_bad_policy(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, req, 0);
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	unsigned int sent;
 	int pol, rc;
 
@@ -20484,14 +20484,14 @@ static int test_cmd_memdev_gfd_dc_release_bad_policy(void)
 /* A return code is returned as is, and nothing is written */
 static int test_cmd_memdev_gfd_dc_release_error(void)
 {
-	uint8_t ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	size_t i;
 	int rc;
 
 	memset(ret_buf, 0x5a, sizeof(ret_buf));
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x08, CXLMI_RET_INPUT, NULL, 0);
-	rc = gfd_ext_cmd(0x08, 1, (void *)ret_buf);
+	rc = gfd_extent_cmd(0x08, 1, (void *)ret_buf);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
@@ -20508,7 +20508,7 @@ static int test_cmd_memdev_gfd_dc_release_error(void)
 static int test_gfd_tunnel_routing(void)
 {
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req req = {0};
-	uint8_t rsp[GFD_EXT_LIST_SZ(0)], ret_buf[GFD_EXT_LIST_SZ(1)];
+	uint8_t rsp[GFD_EXTENT_LIST_SZ(0)], ret_buf[GFD_EXTENT_LIST_SZ(1)];
 	DEFINE_CXLMI_TUNNEL(pid, { CXLMI_TUNNEL_HOP_PBR_PID, 0x456 });
 	DEFINE_CXLMI_TUNNEL(port, { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
 			    { CXLMI_TUNNEL_HOP_PBR_PORT, 3 });
@@ -20516,7 +20516,7 @@ static int test_gfd_tunnel_routing(void)
 	int rc;
 
 	req.extent_count = 1;
-	gfd_ext_list_rsp(rsp, 0, 0);
+	gfd_extent_list_rsp(rsp, 0, 0);
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
@@ -25083,10 +25083,10 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists);
 	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists_zero);
 	RUN_TEST(test_cmd_memdev_get_gfd_dc_region_extent_lists_error);
-	RUN_TEST(test_cmd_memdev_gfd_ext_list_too_many);
-	RUN_TEST(test_cmd_memdev_gfd_ext_list_short);
-	RUN_TEST(test_cmd_memdev_gfd_ext_list_long);
-	RUN_TEST(test_cmd_memdev_gfd_ext_list_huge_count);
+	RUN_TEST(test_cmd_memdev_gfd_extent_list_too_many);
+	RUN_TEST(test_cmd_memdev_gfd_extent_list_short);
+	RUN_TEST(test_cmd_memdev_gfd_extent_list_long);
+	RUN_TEST(test_cmd_memdev_gfd_extent_list_huge_count);
 	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config);
 	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_error);
 	RUN_TEST(test_cmd_memdev_get_gfd_dmp_config_too_many);

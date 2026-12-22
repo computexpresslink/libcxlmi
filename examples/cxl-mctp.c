@@ -669,19 +669,19 @@ static int test_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep)
 
 }
 
-static int print_ext_list(struct cxlmi_endpoint *ep,
+static int print_extent_list(struct cxlmi_endpoint *ep,
                           uint16_t host_id,
-                          uint32_t ext_cnt,
-                          uint32_t start_ext_ind)
+                          uint32_t extent_count,
+                          uint32_t start_extent_index)
 {
     struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req req;
     struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *rsp;
-    int i, rc, exts_returned = 0;
+    int i, rc, extents_returned = 0;
     bool first = true;
 
     req.host_id = host_id;
-    req.extent_count = ext_cnt;
-    req.start_extent_index = start_ext_ind;
+    req.extent_count = extent_count;
+    req.start_extent_index = start_extent_index;
 
     rsp = calloc(1, sizeof(*rsp) + req.extent_count * sizeof(rsp->extents[0]));
 
@@ -697,7 +697,7 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
         }
 
         if (first) {
-            ext_cnt = MIN(ext_cnt, rsp->total_extents);
+            extent_count = MIN(extent_count, rsp->total_extents);
             printf("\tHost Id: %hu\n", rsp->host_id);
             printf("\tStarting Extent Index: %u\n", rsp->start_extent_index);
             printf("\tNumber of Extents Returned: %u\n", rsp->extents_returned);
@@ -713,10 +713,10 @@ static int print_ext_list(struct cxlmi_endpoint *ep,
             printf("\t\t\tLength: %" PRIu64 "\n", rsp->extents[i].len);
         }
 
-        exts_returned += rsp->extents_returned;
+        extents_returned += rsp->extents_returned;
         req.start_extent_index += rsp->extents_returned;;
         req.extent_count -= rsp->extents_returned;;
-    } while (exts_returned < ext_cnt);
+    } while (extents_returned < extent_count);
 
 free_out:
 	free(rsp);
@@ -726,7 +726,7 @@ free_out:
 static int test_fmapi_get_dc_region_extent_list(struct cxlmi_endpoint *ep)
 {
 	printf("0x5603: FMAPI Get DC Region Extent List\n");
-	return print_ext_list(ep, 0, 2, 0);
+	return print_extent_list(ep, 0, 2, 0);
 }
 
 /* Returns number of dc extents or -1 if error */
@@ -791,7 +791,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 		goto cleanup;
 	}
 	printf("Show Extents --\n");
-	if (print_ext_list(ep, 0, 2, 0)) {
+	if (print_extent_list(ep, 0, 2, 0)) {
 		rc = -1;
 		goto cleanup;
 	}
@@ -857,7 +857,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 
 	/* Should still have the same extent previously added from testing initiate add */
 	printf("Show Extents --\n");
-	if (print_ext_list(ep, 0, 2, 0)) {
+	if (print_extent_list(ep, 0, 2, 0)) {
 		rc = -1;
 		goto cleanup;
 	}
@@ -879,14 +879,14 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 		goto cleanup;
 	}
 	printf("Show Extents --\n");
-	if (print_ext_list(ep, 0, 2, 0)) {
+	if (print_extent_list(ep, 0, 2, 0)) {
 		rc = -1;
 		goto cleanup;
 	}
 
 	/*
 	 * Add one extent (3 blocks long) and release the middle block
-	 * Ext_0 = {[0 - 127] [128 - 255] [256 - 384]}
+	 * Extent_0 = {[0 - 127] [128 - 255] [256 - 384]}
 	 */
 	printf("Add an extent that is 3 blocks long\n");
 	add_req->host_id = 0;
@@ -909,7 +909,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 		goto cleanup;
 	}
 	printf("Show Extents --\n");
-	if (print_ext_list(ep, 0, 2, 0)) {
+	if (print_extent_list(ep, 0, 2, 0)) {
 		rc = -1;
 		goto cleanup;
 	}
@@ -936,7 +936,7 @@ static int test_fmapi_initiate_dc_add_and_release(struct cxlmi_endpoint *ep)
 		goto cleanup;
 	}
 	printf("Show Extents --\n");
-	if (print_ext_list(ep, 0, 2, 0)) {
+	if (print_extent_list(ep, 0, 2, 0)) {
 		rc = -1;
 		goto cleanup;
 	}

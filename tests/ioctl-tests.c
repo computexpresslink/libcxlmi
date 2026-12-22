@@ -804,10 +804,10 @@ static void test_raw_payload_max(void)
 static void test_short_list(void)
 {
 	static uint8_t pl[0x10 + 2 * 0x28 + 8];
-	struct cxlmi_cmd_memdev_get_dc_extent_list_req ext_req = {
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req extent_req = {
 		.extent_count = 2,
 	};
-	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ext =
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *extent_list =
 		RSP(cxlmi_cmd_memdev_get_dc_extent_list_rsp);
 	struct cxlmi_cmd_get_supported_logs_rsp *logs =
 		RSP(cxlmi_cmd_get_supported_logs_rsp);
@@ -820,7 +820,7 @@ static void test_short_list(void)
 		{ 8 + 2 * 0x14 - 1, -EPROTO, 0 },
 		{ 8 + 2 * 0x14, 0, 2 },
 		{ 8 + 2 * 0x14 + 8, 0, 2 },
-	}, ext_cases[] = {
+	}, extent_cases[] = {
 		{ 0x10 + 0x28, -EPROTO, 0 },
 		{ 0x10 + 2 * 0x28 - 1, -EPROTO, 0 },
 		{ 0x10 + 2 * 0x28, 0, 2 },
@@ -849,15 +849,15 @@ static void test_short_list(void)
 
 	memset(pl, 0, sizeof(pl));
 	pl[0] = 2;			/* Returned Extent Count */
-	for (i = 0; i < ARRAY_SIZE(ext_cases); i++) {
+	for (i = 0; i < ARRAY_SIZE(extent_cases); i++) {
 		memset(rsp_buf, 0xff, sizeof(rsp_buf));
-		fake.inner_pl_len = ext_cases[i].len;
-		rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &ext_req,
-							 ext);
-		check(rc == ext_cases[i].rc &&
-		      ext->num_extents_returned == ext_cases[i].n,
+		fake.inner_pl_len = extent_cases[i].len;
+		rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &extent_req,
+							 extent_list);
+		check(rc == extent_cases[i].rc &&
+		      extent_list->num_extents_returned == extent_cases[i].n,
 		      "Get DC Extent List, %zu bytes: rc %d, %u extents",
-		      ext_cases[i].len, rc, ext->num_extents_returned);
+		      extent_cases[i].len, rc, extent_list->num_extents_returned);
 		check_sent("Get DC Extent List", RAW, 0x4801);
 	}
 

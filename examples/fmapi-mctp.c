@@ -24,16 +24,16 @@ static char *DAX_DEVICE_CMDS[] = {
 /*
  * Prompts user for the number of extents they want to add/release with a max.
  * of 10. Prompts for each start/end DPA in MiB, keeping track of each one in
- * ext_list.
- * Returns the number of extents in ext_list. If user specifies invalid
+ * extent_list.
+ * Returns the number of extents in extent_list. If user specifies invalid
  * start or end DPA, immediately returns number of valid extents previously
  * specified, if any.
  *
- * @param ext_list: used to fill out extent fields (length, start_dpa, etc.)
+ * @param extent_list: used to fill out extent fields (length, start_dpa, etc.)
  * @param add: used to print "add" or "release" when prompting users
  * @returns: the number of extents user specified
  */
-static int parse_extents(extent *ext_list, bool add)
+static int parse_extents(extent *extent_list, bool add)
 {
     uint64_t num_extents;
     char input[MAX_CHARS];
@@ -59,7 +59,7 @@ static int parse_extents(extent *ext_list, bool add)
         return -1;
     }
 
-    if (!ext_list) {
+    if (!extent_list) {
         printf("Failed to allocate extent list\n");
         return -1;
     }
@@ -103,8 +103,8 @@ static int parse_extents(extent *ext_list, bool add)
         start *= MiB;
         end *= MiB;
 
-        ext_list[i - 1].start_dpa =  start;
-        ext_list[i - 1].len = end - start;
+        extent_list[i - 1].start_dpa =  start;
+        extent_list[i - 1].len = end - start;
     }
 
     return num_extents;
@@ -112,13 +112,13 @@ static int parse_extents(extent *ext_list, bool add)
 
 /*
  * Creates and sends 0x5604 FM Initiate DC Add to the given endpoint using
- * extents specified in ext_list.
+ * extents specified in extent_list.
  *
- * @param: num_extents - number of extents in ext_list
- * @param: ext_list - list of extents to include in add request
+ * @param: num_extents - number of extents in extent_list
+ * @param: extent_list - list of extents to include in add request
  * @param: ep - endpoint to send request through
  */
-int send_add(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
+int send_add(int num_extents, extent *extent_list, struct cxlmi_endpoint *ep)
 {
     struct cxlmi_cmd_fmapi_initiate_dc_add_req* add_req = NULL;
     int i, rc;
@@ -135,9 +135,9 @@ int send_add(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
     add_req->extent_count = num_extents;
 
     for (i = 0; i < num_extents; i++) {
-        add_req->extents[i].start_dpa = ext_list[i].start_dpa;
-        add_req->extents[i].len = ext_list[i].len;
-        total_len += ext_list[i].len;
+        add_req->extents[i].start_dpa = extent_list[i].start_dpa;
+        add_req->extents[i].len = extent_list[i].len;
+        total_len += extent_list[i].len;
     }
 
     add_req->length = total_len;
@@ -150,13 +150,13 @@ int send_add(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
 
 /*
  * Creates and sends 0x5605 FM Initiate DC Release to the given endpoint using
- * extents specified in ext_list.
+ * extents specified in extent_list.
  *
- * @param: num_extents - number of extents in ext_list
- * @param: ext_list - list of extents to include in add request
+ * @param: num_extents - number of extents in extent_list
+ * @param: extent_list - list of extents to include in add request
  * @param: ep - endpoint to send request through
  */
-int send_release(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
+int send_release(int num_extents, extent *extent_list, struct cxlmi_endpoint *ep)
 {
     struct cxlmi_cmd_fmapi_initiate_dc_release_req* release_req = NULL;
     int i, rc;
@@ -173,9 +173,9 @@ int send_release(int num_extents, extent *ext_list, struct cxlmi_endpoint *ep)
     release_req->extent_count = num_extents;
 
     for (i = 0; i < num_extents; i++) {
-        release_req->extents[i].start_dpa = ext_list[i].start_dpa;
-        release_req->extents[i].len = ext_list[i].len;
-        total_len += ext_list[i].len;
+        release_req->extents[i].start_dpa = extent_list[i].start_dpa;
+        release_req->extents[i].len = extent_list[i].len;
+        total_len += extent_list[i].len;
     }
 
     release_req->length = total_len;
@@ -416,13 +416,13 @@ int main(int argc, char **argv)
 {
     struct cxlmi_ctx *ctx;
     struct cxlmi_endpoint *ep, *tmp;
-    extent *ext_list;
+    extent *extent_list;
     char buf[MAX_CHARS];
     uint8_t cmd;
     int rc = 0, num_extents;
 
-    ext_list = calloc(MAX_EXTENTS, sizeof(extent));
-    if (!ext_list) {
+    extent_list = calloc(MAX_EXTENTS, sizeof(extent));
+    if (!extent_list) {
         fprintf(stderr, "cannot allocate extent list\n");
         return EXIT_FAILURE;
     }
@@ -430,7 +430,7 @@ int main(int argc, char **argv)
     ctx = cxlmi_new_ctx(stdout, CXLMI_DEFAULT_LOGLEVEL);
     if (!ctx) {
         fprintf(stderr, "cannot create new context object\n");
-        free(ext_list);
+        free(extent_list);
         return EXIT_FAILURE;
     }
 
@@ -473,7 +473,7 @@ int main(int argc, char **argv)
         if (ep_supports_op(ep, 0x5600)) {
             while (true) {
                 memset(buf, 0, MAX_CHARS);
-                memset(ext_list, 0, sizeof(extent) * MAX_EXTENTS);
+                memset(extent_list, 0, sizeof(extent) * MAX_EXTENTS);
                 printf("Enter 1 (add), 2 (release), 3 (print). Otherwise, exit: ");
                 if (!fgets(buf, MAX_CHARS, stdin)) {
                     goto create_dax_device;
@@ -485,15 +485,15 @@ int main(int argc, char **argv)
 
                 switch (cmd) {
                     case 1:
-                        num_extents = parse_extents(ext_list, 1);
+                        num_extents = parse_extents(extent_list, 1);
                         if (num_extents > 0) {
-                            rc = send_add(num_extents, ext_list, ep);
+                            rc = send_add(num_extents, extent_list, ep);
                         }
                         break;
                     case 2:
-                        num_extents = parse_extents(ext_list, 0);
+                        num_extents = parse_extents(extent_list, 0);
                         if (num_extents > 0) {
-                            rc = send_release(num_extents, ext_list, ep);
+                            rc = send_release(num_extents, extent_list, ep);
                         }
                         break;
                     case 3:
@@ -511,7 +511,7 @@ create_dax_device:
         rc = create_dax_device();
     }
 exit_free_ctx:
-    free(ext_list);
+    free(extent_list);
     cleanup_ctx(ctx);
     return rc;
 }

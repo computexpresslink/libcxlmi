@@ -558,9 +558,9 @@ struct cxlmi_endpoint *cxlmi_first_endpoint(struct cxlmi_ctx *ctx);
  *	was transferred out of order.
  * @CXLMI_RET_RESOURCEEXHAUSTED: 001Dh Resources Exhausted: the Device cannot
  *	perform the operation because resources are exhausted.
- * @CXLMI_RET_EXTLIST: 001Eh Invalid Extent List: the Dynamic Capacity Extent
- *	List contains invalid starting DPA and length that are not contained
- *	within the Extent List the device is maintaining.
+ * @CXLMI_RET_EXTENT_LIST: 001Eh Invalid Extent List: the Dynamic Capacity
+ *	Extent List contains invalid starting DPA and length that are not
+ *	contained within the Extent List the device is maintaining.
  * @CXLMI_RET_TRANSFEROOO: 001Fh Transfer Out of Order: the input parameters
  *	data transfer was aborted because it occurred out of order.
  * @CXLMI_RET_NO_BGABORT: 0020h Request Abort Not Supported by Background
@@ -601,7 +601,7 @@ enum cxlmi_cmd_retcode {
 	CXLMI_RET_FEATURETRANSFERIP = 0x1b,
 	CXLMI_RET_FEATURETRANSFEROOO = 0x1c,
 	CXLMI_RET_RESOURCEEXHAUSTED = 0x1d,
-	CXLMI_RET_EXTLIST = 0x1e,
+	CXLMI_RET_EXTENT_LIST = 0x1e,
 	CXLMI_RET_TRANSFEROOO = 0x1f,
 	CXLMI_RET_NO_BGABORT = 0x20,
 };

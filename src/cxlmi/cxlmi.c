@@ -2459,7 +2459,7 @@ CXLMI_EXPORT const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code)
 		return "feature transfer out of order";
 	case CXLMI_RET_RESOURCEEXHAUSTED:
 		return "resources are exhausted";
-	case CXLMI_RET_EXTLIST:
+	case CXLMI_RET_EXTENT_LIST:
 		return "invalid Extent List";
 	case CXLMI_RET_TRANSFEROOO:
 		return "transfer out of order";

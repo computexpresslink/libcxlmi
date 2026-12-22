@@ -322,10 +322,10 @@ print(f"Extent Starting Index: {rsp.start_extent_index}")
 
 # Access extents directly from the response structure
 for i in range(rsp.extents_returned):
-    ext = rsp_extents[i]
+    extent = rsp_extents[i]
     print(f"Extent {i}:")
-    print(f"  Start DPA: {ext.start_dpa}")
-    print(f"  Length: {ext.len}")
+    print(f"  Start DPA: {extent.start_dpa}")
+    print(f"  Length: {extent.len}")
 
 print("Done")
 ```
