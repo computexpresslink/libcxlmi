@@ -10925,8 +10925,8 @@ static int test_payload_media_operations_sanitize_wrapping_count(void)
 
 /*
  * Send LD CXL.io Memory Request (5302h) puts LD ID at 04h, Transaction
- * Length at 06h, Transaction Address at 08h and Transaction Data at 10h
- * (CXL r4.0 Table 7-43): the field at 01h runs to bit 23.
+ * Length at 06h, Transaction Address at 08h and a write's Transaction Data
+ * at 10h (CXL r4.0 Table 7-43): the field at 01h runs to bit 23.
  */
 static int test_payload_send_ld_cxlio_mem_request_layout(void)
 {
@@ -10939,7 +10939,7 @@ static int test_payload_send_ld_cxlio_mem_request_layout(void)
 	size_t payload_size = sizeof(payload);
 	uint8_t want[0x18] = {
 		0x11,				/* Port ID */
-		0x00, 0xf0, 0x03,		/* First, Last DW BE, read */
+		0x00, 0xf0, 0x83,		/* First, Last DW BE, write */
 		0x33, 0x22,			/* LD ID */
 		0x08, 0x00,			/* Transaction Length */
 		0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
@@ -10952,7 +10952,8 @@ static int test_payload_send_ld_cxlio_mem_request_layout(void)
 	/* two Dwords: all of the first, the low two bytes of the last */
 	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
 			       CXLMI_CXLIO_FIRST_DW_BE_MASK |
-			       0x3 << CXLMI_CXLIO_LAST_DW_BE_SHIFT);
+			       0x3 << CXLMI_CXLIO_LAST_DW_BE_SHIFT |
+			       CXLMI_CXLIO_TRANSACTION_WRITE);
 	ASSERT_EQ(CXLMI_CXLIO_FIELDS_GET(req->transaction_fields) &
 		  CXLMI_CXLIO_LAST_DW_BE_MASK, 0x030000, "Last Dword Byte Enable");
 	req->ld_id = 0x2233;
@@ -11792,6 +11793,9 @@ static int test_payload_fmapi_send_ld_cxlio_mem_request(void)
 	memset(ret_buf, 0, sizeof(ret_buf));
 
 	req->port_id = 0x03;
+	/* a write: a read carries no Transaction Data */
+	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
+			       CXLMI_CXLIO_TRANSACTION_WRITE);
 	req->ld_id = 0x0102;
 	req->transaction_len = 8;
 	req->transaction_addr = 0x1000;
