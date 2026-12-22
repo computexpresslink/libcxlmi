@@ -1283,7 +1283,7 @@ static void test_cxl_test_options(struct env *e)
 	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(sw_ld, 2, 1);
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_tunnel_info *ti;
-	char args[64], *argv[16], *tok;
+	char args[64], *argv[16] = { NULL }, *tok;
 	int argc, a, n, t, rc, err;
 	size_t i;
 
