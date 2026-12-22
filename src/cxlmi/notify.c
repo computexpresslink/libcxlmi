@@ -546,11 +546,17 @@ CXLMI_EXPORT int cxlmi_notify_disable(struct cxlmi_endpoint *ep)
 	if (ep->notify->in_handler)
 		return -EBUSY;
 
-	/* clear the bits enable() set, keep the others: none if unknown */
+	/*
+	 * clear the bits enable() set, keep the others: none if unknown. Of
+	 * those, the reserved Bits[14:5] (CXL r4.0 Table 8-236) the component
+	 * returned are not written back: "message reserved bits should be
+	 * cleared to 0 by the sender" (Table 1-1).
+	 */
 	rc_get = get_policy(ep, &cur);
 	if (rc_get)
 		cur = 0;
-	rc_set = set_policy(ep, cur & ~ep->notify->events);
+	rc_set = set_policy(ep, cur & CXLMI_EVENT_NOTIFY_DEFINED &
+			    ~ep->notify->events);
 
 	notify_close(ep);
 

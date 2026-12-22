@@ -1292,11 +1292,11 @@ int cxlmi_notify_process(struct cxlmi_endpoint *ep, void *userdata);
  * @ep: An endpoint
  *
  * Reads the policy (0104h), and sends Set MCTP Event Interrupt Policy
- * (0105h) with the bits cxlmi_notify_enable() set cleared, the others kept;
- * if the read fails, with none set. Then closes the listener, dropping any
- * notification still pending, whatever the component answered. Never
- * through a tunnel. On an endpoint not enabled, sends nothing and returns
- * 0.
+ * (0105h) with the bits cxlmi_notify_enable() set cleared, the others kept
+ * but the reserved Bits[14:5]; if the read fails, with none set. Then
+ * closes the listener, dropping any notification still pending, whatever
+ * the component answered. Never through a tunnel. On an endpoint not
+ * enabled, sends nothing and returns 0.
  *
  * Return: 0; the 0105h return code, or a negative errno, if it failed;
  * else the 0104h return code, or a negative errno, if that failed (and
