@@ -2725,7 +2725,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
  * Congestion Enable is bit 0, Temporary Throughput Reduction Enable bit 1,
  * bits 7:2 are reserved
  */
-#define QOS_TELEMETRY_CONTROL_DEFINED	0x03
+#define QOS_TELEMETRY_CONTROL_DEFINED	(CXLMI_SLD_QOS_EGRESS_PORT_CONGESTION | \
+					 CXLMI_SLD_QOS_TEMP_THROUGHPUT_REDUCTION)
 
 CXLMI_EXPORT int cxlmi_cmd_memdev_set_sld_qos_control(struct cxlmi_endpoint *ep,
 				      struct cxlmi_tunnel_info *ti,
@@ -2881,7 +2882,7 @@ static bool dc_extents_too_many(struct cxlmi_endpoint *ep, const char *cmd,
 }
 
 /* CXL r4.0 Tables 8-350 and 8-352 4h: More is bit 0, bits 7:1 are reserved */
-#define DC_RESPONSE_FLAGS_DEFINED	0x01
+#define DC_RESPONSE_FLAGS_DEFINED	CXLMI_DC_RESPONSE_MORE
 /*
  * The Starting DPA of an extent, Tables 8-230 and 8-351: bits 63:6, with
  * bits 5:0 reserved

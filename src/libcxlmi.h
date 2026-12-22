@@ -1960,10 +1960,10 @@ int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
  * cxlmi_cmd_memdev_set_sld_qos_control() - Set SLD QoS Control (4701h).
  * @ep: endpoint
  * @ti: tunnel information, or NULL
- * @in: QoS Telemetry Control (bit 0 Egress Port Congestion Enable, bit 1
- *	Temporary Throughput Reduction Enable; bits 7:2 are reserved, and
- *	sent as 0), Egress Moderate and Severe Percentage, and Backpressure
- *	Sample Interval.
+ * @in: QoS Telemetry Control (CXLMI_SLD_QOS_*: bit 0 Egress Port Congestion
+ *	Enable, bit 1 Temporary Throughput Reduction Enable; bits 7:2 are
+ *	reserved, and sent as 0), Egress Moderate and Severe Percentage, and
+ *	Backpressure Sample Interval.
  *
  * Return: 0 on success; a CXL return code; or a negative errno.
  */
@@ -2001,8 +2001,9 @@ int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret);
 /*
  * Add Dynamic Capacity Response (4802h) and Release Dynamic Capacity
- * (4803h) send Flags bits 7:1 and bits 5:0 of each Updated Extent's
- * Starting DPA, which are reserved, as 0 (CXL r4.0 Tables 8-350 to 8-352).
+ * (4803h) send Flags bit 0, More (CXLMI_DC_RESPONSE_MORE), as given, and
+ * Flags bits 7:1 and bits 5:0 of each Updated Extent's Starting DPA,
+ * which are reserved, as 0 (CXL r4.0 Tables 8-350 to 8-352).
  */
 int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,

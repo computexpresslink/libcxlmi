@@ -1344,6 +1344,33 @@ static int test_cmd_memdev_secure_erase(void)
  * Security Commands (0x45)
  * ============================================================ */
 
+/*
+ * The Memory Device fields CXL r4.0 encodes: Media Operation Classes and
+ * Subclasses (Table 8-331), Security State (Table 8-335), Passphrase
+ * Type (Tables 8-336, 8-337 and 8-339), QoS Telemetry Control (Table
+ * 8-343), and the More flag of the DC responses (Tables 8-350 and 8-352)
+ */
+static int test_memdev_field_defines(void)
+{
+	ASSERT_EQ(CXLMI_MEDIA_OP_CLASS_GENERAL, 0x00, "General class");
+	ASSERT_EQ(CXLMI_MEDIA_OP_SUBCLASS_DISCOVERY, 0x00, "Discovery");
+	ASSERT_EQ(CXLMI_MEDIA_OP_CLASS_SANITIZE, 0x01, "Sanitize class");
+	ASSERT_EQ(CXLMI_MEDIA_OP_SUBCLASS_SANITIZE, 0x00, "Sanitize");
+	ASSERT_EQ(CXLMI_MEDIA_OP_SUBCLASS_ZERO, 0x01, "Zero");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_USER_PASS_SET, 1 << 0, "bit 0");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_MASTER_PASS_SET, 1 << 1, "bit 1");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_LOCKED, 1 << 2, "bit 2");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_FROZEN, 1 << 3, "bit 3");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_USER_PLIMIT, 1 << 4, "bit 4");
+	ASSERT_EQ(CXLMI_SECURITY_STATE_MASTER_PLIMIT, 1 << 5, "bit 5");
+	ASSERT_EQ(CXLMI_PASSPHRASE_TYPE_MASTER, 0x00, "Master passphrase");
+	ASSERT_EQ(CXLMI_PASSPHRASE_TYPE_USER, 0x01, "User passphrase");
+	ASSERT_EQ(CXLMI_SLD_QOS_EGRESS_PORT_CONGESTION, 1 << 0, "bit 0");
+	ASSERT_EQ(CXLMI_SLD_QOS_TEMP_THROUGHPUT_REDUCTION, 1 << 1, "bit 1");
+	ASSERT_EQ(CXLMI_DC_RESPONSE_MORE, 1 << 0, "More, bit 0");
+	return 0;
+}
+
 static int test_cmd_memdev_get_security_state(void)
 {
 	struct cxlmi_cmd_memdev_get_security_state_rsp rsp = {0}, ret;
@@ -1401,7 +1428,7 @@ static int test_cmd_memdev_set_sld_qos_control(void)
 	struct cxlmi_cmd_memdev_set_sld_qos_control_req req = {0};
 	int rc;
 
-	req.qos_telemetry_control = 0x01;
+	req.qos_telemetry_control = CXLMI_SLD_QOS_EGRESS_PORT_CONGESTION;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x47, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
@@ -4190,7 +4217,7 @@ static int test_cmd_memdev_set_passphrase(void)
 	struct cxlmi_cmd_memdev_set_passphrase_req req = {0};
 	int rc;
 
-	req.passphrase_type = 0x01; /* User passphrase */
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.current_passphrase, 0x11, sizeof(req.current_passphrase));
 	memset(req.new_passphrase, 0x22, sizeof(req.new_passphrase));
 
@@ -4208,7 +4235,7 @@ static int test_cmd_memdev_disable_passphrase(void)
 	struct cxlmi_cmd_memdev_disable_passphrase_req req = {0};
 	int rc;
 
-	req.passphrase_type = 0x01;
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.passphrase, 0x33, sizeof(req.passphrase));
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -4241,7 +4268,7 @@ static int test_cmd_memdev_passphrase_secure_erase(void)
 	struct cxlmi_cmd_memdev_passphrase_secure_erase_req req = {0};
 	int rc;
 
-	req.passphrase_type = 0x01;
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.passphrase, 0x55, sizeof(req.passphrase));
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -4286,8 +4313,8 @@ static int test_cmd_memdev_media_operations_discovery(void)
 	struct cxlmi_cmd_memdev_media_operations_discovery_rsp rsp = {0}, ret;
 	int rc;
 
-	req.media_operation_class = 0x00;
-	req.media_operation_subclass = 0x00;
+	req.media_operation_class = CXLMI_MEDIA_OP_CLASS_GENERAL;
+	req.media_operation_subclass = CXLMI_MEDIA_OP_SUBCLASS_DISCOVERY;
 	req.dpa_range_count = 0;
 	req.discovery_osa.start_index = 0;
 	req.discovery_osa.num_ops = 4;
@@ -4312,8 +4339,8 @@ static int test_cmd_memdev_media_operations_sanitize(void)
 	struct cxlmi_cmd_memdev_media_operations_sanitize_req req = {0};
 	int rc;
 
-	req.media_operation_class = 0x00;
-	req.media_operation_subclass = 0x00;
+	req.media_operation_class = CXLMI_MEDIA_OP_CLASS_SANITIZE;
+	req.media_operation_subclass = CXLMI_MEDIA_OP_SUBCLASS_SANITIZE;
 	req.dpa_range_count = 0; /* No DPA ranges */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -11728,7 +11755,7 @@ static int test_payload_memdev_set_passphrase(void)
 	size_t payload_size = sizeof(payload);
 	int rc;
 
-	req.passphrase_type = 0x01;
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.current_passphrase, 0x11, sizeof(req.current_passphrase));
 	memset(req.new_passphrase, 0x22, sizeof(req.new_passphrase));
 
@@ -11760,7 +11787,7 @@ static int test_payload_memdev_disable_passphrase(void)
 	size_t payload_size = sizeof(payload);
 	int rc;
 
-	req.passphrase_type = 0x01;
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.passphrase, 0x33, sizeof(req.passphrase));
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -11813,7 +11840,7 @@ static int test_payload_memdev_passphrase_secure_erase(void)
 	size_t payload_size = sizeof(payload);
 	int rc;
 
-	req.passphrase_type = 0x01;
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_USER;
 	memset(req.passphrase, 0x55, sizeof(req.passphrase));
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -26254,6 +26281,7 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_media_operations_sanitize);
 
 	TEST_SUITE("Security Commands");
+	RUN_TEST(test_memdev_field_defines);
 	RUN_TEST(test_cmd_memdev_get_security_state);
 	RUN_TEST(test_cmd_memdev_set_passphrase);
 	RUN_TEST(test_cmd_memdev_disable_passphrase);

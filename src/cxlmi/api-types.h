@@ -870,6 +870,13 @@ struct cxlmi_cmd_memdev_get_scan_media_results_rsp {
 #define CXLMI_SCAN_MEDIA_STOPPED_PREMATURELY	(1 << 1)
 
 /* CXL r4.0 Section 8.2.10.9.5.3: Media Operation (Opcode 4402h) */
+/* CXL r4.0 Table 8-331: Media Operation Classes and Subclasses */
+#define CXLMI_MEDIA_OP_CLASS_GENERAL		0x00
+#define CXLMI_MEDIA_OP_SUBCLASS_DISCOVERY	0x00	/* of General */
+#define CXLMI_MEDIA_OP_CLASS_SANITIZE		0x01
+#define CXLMI_MEDIA_OP_SUBCLASS_SANITIZE	0x00	/* of Sanitize */
+#define CXLMI_MEDIA_OP_SUBCLASS_ZERO		0x01	/* of Sanitize */
+
 struct cxlmi_cmd_memdev_media_operations_discovery_req {
 	uint8_t media_operation_class;
 	uint8_t media_operation_subclass;
@@ -910,6 +917,19 @@ struct cxlmi_cmd_memdev_media_operations_sanitize_req {
 struct cxlmi_cmd_memdev_get_security_state_rsp {
 	uint32_t security_state;
 } __attribute__((packed));
+
+/* CXL r4.0 Table 8-335: Security State, bits 31:6 reserved */
+#define CXLMI_SECURITY_STATE_USER_PASS_SET	(1 << 0)
+#define CXLMI_SECURITY_STATE_MASTER_PASS_SET	(1 << 1)
+#define CXLMI_SECURITY_STATE_LOCKED		(1 << 2)
+#define CXLMI_SECURITY_STATE_FROZEN		(1 << 3)
+/* User and Master Passphrase Attempt Count Reached */
+#define CXLMI_SECURITY_STATE_USER_PLIMIT	(1 << 4)
+#define CXLMI_SECURITY_STATE_MASTER_PLIMIT	(1 << 5)
+
+/* CXL r4.0 Tables 8-336, 8-337 and 8-339: Passphrase Type */
+#define CXLMI_PASSPHRASE_TYPE_MASTER	0x00
+#define CXLMI_PASSPHRASE_TYPE_USER	0x01
 
 /* CXL r4.0 Section 8.2.10.9.6.2: Set Passphrase (Opcode 4501h) */
 struct cxlmi_cmd_memdev_set_passphrase_req {
@@ -968,6 +988,10 @@ struct cxlmi_cmd_memdev_set_sld_qos_control_req {
 	uint8_t egress_severe_percentage;
 	uint8_t backpressure_sample_interval;
 } __attribute__((packed));
+
+/* CXL r4.0 Table 8-343: QoS Telemetry Control, bits 7:2 reserved */
+#define CXLMI_SLD_QOS_EGRESS_PORT_CONGESTION	(1 << 0)
+#define CXLMI_SLD_QOS_TEMP_THROUGHPUT_REDUCTION	(1 << 1)
 
 /* CXL r4.0 Section 8.2.10.9.8.3: Get SLD QoS Status (Opcode 4702h) */
 struct cxlmi_cmd_memdev_get_sld_qos_status_rsp {
@@ -1033,6 +1057,12 @@ struct cxlmi_cmd_memdev_get_dc_extent_list_rsp {
 	       uint8_t rsvd[0x6];
        } __attribute__((packed)) extents[];
 } __attribute__((packed));
+
+/*
+ * CXL r4.0 Tables 8-350 and 8-352, the Flags of Add Dynamic Capacity
+ * Response and Release Dynamic Capacity: bit 0 More, bits 7:1 reserved
+ */
+#define CXLMI_DC_RESPONSE_MORE	(1 << 0)
 
 /* CXL r4.0 Section 8.2.10.9.9.3 Add Dynamic Capacity Response (Opcode 4802h) */
 struct cxlmi_cmd_memdev_add_dc_response_req {
