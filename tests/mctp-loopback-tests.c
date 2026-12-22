@@ -806,7 +806,7 @@ static void test_bad_replies(void)
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep;
 	pid_t pid = start(&r);
-	int before = failures, rc, err;
+	int before = failures, rc;
 	struct timespec t0;
 	long ms;
 
@@ -818,50 +818,40 @@ static void test_bad_replies(void)
 	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
 
 	clock_gettime(CLOCK_MONOTONIC, &t0);
-	errno = 0;
 	rc = cxlmi_cmd_bg_op_status(ep, NULL, &bg);
-	/* ms_since()'s clock_gettime() may change errno even on success */
-	err = errno;
 	ms = ms_since(&t0);
-	CHECK(rc == -1 && err == ETIMEDOUT, "no reply: %d, errno %d", rc, err);
+	CHECK(rc == -ETIMEDOUT, "no reply: %d", rc);
 	CHECK(ms >= 250 && ms < 2000, "no reply: gave up after %ld ms", ms);
 
 	/* another tag: another request's reply, discarded, so no reply */
-	errno = 0;
 	rc = cxlmi_cmd_get_response_msg_limit(ep, NULL, &limit);
-	CHECK(rc == -1 && errno == ETIMEDOUT, "wrong tag: %d, errno %d", rc,
-	      errno);
+	CHECK(rc == -ETIMEDOUT, "wrong tag: %d", rc);
 
-	errno = 0;
 	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
-	CHECK(rc == -1 && errno == EPROTO,
-	      "payload length field too large: %d, errno %d", rc, errno);
+	CHECK(rc == -EPROTO,
+	      "payload length field too large: %d", rc);
 
 	logs = calloc(1, sizeof(*logs) +
 		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
-	errno = 0;
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
-	CHECK(rc == -1 && errno == EPROTO,
-	      "reply shorter than the header: %d, errno %d", rc, errno);
+	CHECK(rc == -EPROTO,
+	      "reply shorter than the header: %d", rc);
 	free(logs);
 
-	errno = 0;
 	rc = cxlmi_cmd_set_timestamp(ep, NULL, &set_ts);
-	CHECK(rc == -1 && errno == EPROTO,
-	      "reply that is not a response: %d, errno %d", rc, errno);
+	CHECK(rc == -EPROTO,
+	      "reply that is not a response: %d", rc);
 
-	errno = 0;
 	rc = cxlmi_cmd_set_response_msg_limit(ep, NULL, &set_limit,
 					      &new_limit);
-	CHECK(rc == -1 && errno == EPROTO,
-	      "reply to another command: %d, errno %d", rc, errno);
+	CHECK(rc == -EPROTO,
+	      "reply to another command: %d", rc);
 
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
-	CHECK(rc == -1 && errno == EPROTO, "truncated payload: %d, errno %d",
-	      rc, errno);
+	CHECK(rc == -EPROTO, "truncated payload: %d",
+	      rc);
 
 	/* the endpoint is still good for a well-behaved command */
 	rc = cxlmi_cmd_identify(ep, NULL, &id);
@@ -903,10 +893,9 @@ static void test_late_reply(void)
 	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
 
 	for (round = 0; round < 2; round++) {
-		errno = 0;
 		rc = cxlmi_cmd_bg_op_status(ep, NULL, &bg);
-		CHECK(rc == -1 && errno == ETIMEDOUT,
-		      "round %d, late reply: %d, errno %d", round, rc, errno);
+		CHECK(rc == -ETIMEDOUT,
+		      "round %d, late reply: %d", round, rc);
 
 		/* round 1: the late reply is queued before the next request */
 		if (round == 1)
@@ -914,16 +903,14 @@ static void test_late_reply(void)
 				  NULL);
 
 		memset(&id, 0, sizeof(id));
-		errno = 0;
 		rc = cxlmi_cmd_identify(ep, NULL, &id);
 		CHECK(rc == 0 && id.serial_num == SERIAL,
-		      "round %d, identify after a late reply: %d, errno %d",
-		      round, rc, errno);
+		      "round %d, identify after a late reply: %d",
+		      round, rc);
 
-		errno = 0;
 		rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
-		CHECK(rc == 0, "round %d, timestamp after a late reply: %d, errno %d",
-		      round, rc, errno);
+		CHECK(rc == 0, "round %d, timestamp after a late reply: %d",
+		      round, rc);
 	}
 out:
 	responder_stop(pid);
@@ -977,8 +964,14 @@ out:
 	report("probe", before);
 }
 
-/* nothing answers: commands fail, and do not hang */
-static void test_no_responder(uint8_t eid, const char *test)
+/*
+ * nothing answers: commands fail, and do not hang. They fail with the
+ * errno of the send, @expected: an address of ours with no socket bound
+ * for the message type is refused as the kernel delivers it (-ENOENT,
+ * net/mctp/route.c, mctp_dst_input()), and one with no route is not sent
+ * (-EHOSTUNREACH).
+ */
+static void test_no_responder(uint8_t eid, int expected, const char *test)
 {
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_ctx *ctx = new_ctx();
@@ -1000,7 +993,7 @@ static void test_no_responder(uint8_t eid, const char *test)
 	clock_gettime(CLOCK_MONOTONIC, &t0);
 	rc = cxlmi_cmd_identify(ep, NULL, &id);
 	ms = ms_since(&t0);
-	CHECK(rc == -1, "identify: %d", rc);
+	CHECK(rc == expected, "identify: %d, expected %d", rc, expected);
 	CHECK(ms < 2000, "gave up after %ld ms", ms);
 out:
 	cxlmi_free_ctx(ctx);
@@ -1041,8 +1034,8 @@ int main(void)
 	test_bad_replies();
 	test_late_reply();
 	test_probe();
-	test_no_responder(EID, "no responder");
-	test_no_responder(EID_NOBODY, "no such endpoint");
+	test_no_responder(EID, -ENOENT, "no responder");
+	test_no_responder(EID_NOBODY, -EHOSTUNREACH, "no such endpoint");
 
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

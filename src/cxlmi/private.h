@@ -5,8 +5,6 @@
 #ifndef _LIBCXLMI_PRIVATE_H
 #define _LIBCXLMI_PRIVATE_H
 
-#include <assert.h>
-#include <errno.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -549,34 +547,6 @@ static inline void cci_msg_set_pl_length(struct cxlmi_cci_msg *msg,
 #define mock_get_mctp_addr	cxlmi__mock_get_mctp_addr
 #define mock_record_ack		cxlmi__mock_record_ack
 #define mock_close		cxlmi__mock_close
-
-/*
- * The library's internal functions return 0, a CXL return code (> 0) or a
- * negative errno. Until every exported function does, one that still
- * returns -1 with errno turns such a result into that at its return. A
- * result past the errno range would not be one: that is a bug.
- */
-static inline int cxlmi_errno_compat(int rc)
-{
-	if (rc < 0) {
-		assert(rc >= -4095);
-		errno = -rc;
-		return -1;
-	}
-	return rc;
-}
-
-/*
- * The other way: the result of a command, which still returns -1 with
- * errno, as the internal functions return it. A -1 with no errno set is
- * not taken for success.
- */
-static inline int cxlmi_compat_to_errno(int rc)
-{
-	if (rc < 0)
-		return errno > 0 ? -errno : -EIO;
-	return rc;
-}
 
 /* for commands.c */
 struct cxlmi_tunnel_info;

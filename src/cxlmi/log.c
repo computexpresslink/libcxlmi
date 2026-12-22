@@ -80,8 +80,9 @@ cxlmi_vmsg(struct cxlmi_ctx *c, int lvl,
 }
 
 /*
- * Callers log on their error paths, after setting errno for their own
- * caller: a failing write to the log must not change it.
+ * The functions that return a pointer log on their error paths after
+ * setting errno for their own caller: a failing write to the log must not
+ * change it. (Those that return an int return their error instead.)
  */
 void __attribute__((format(printf, 4, 5)))
 cxlmi__msg(struct cxlmi_ctx *c, int lvl,

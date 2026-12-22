@@ -222,7 +222,7 @@ static int toggle_abort(struct cxlmi_endpoint *ep)
 		rc = cxlmi_cmd_memdev_sanitize(ep, NULL);
 		if (rc && rc != CXLMI_RET_BACKGROUND) {
 			printf("could not start sanitize: %s\n",
-			       rc < 0 ? strerror(errno) :
+			       rc < 0 ? strerror(-rc) :
 			       cxlmi_cmd_retcode_tostr(rc));
 			goto done;
 		} else {

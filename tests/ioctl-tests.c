@@ -134,13 +134,12 @@ static void check_sent(const char *what, uint32_t id, uint16_t opcode)
 	      what, fake.send_id, fake.top_opcode, id, opcode);
 }
 
-/* -1 and @err, after one ioctl: the kernel's error, not retried */
-static void check_refused(const char *what, int rc, int err, int hits,
-			  int expected)
+/* @expected, a negative errno, after one ioctl: the kernel's, not retried */
+static void check_refused(const char *what, int rc, int hits, int expected)
 {
-	check(rc == -1 && err == expected && fake.ioctl_hits == hits + 1,
-	      "%s: rc %d errno %d after %d ioctls; expected -1, errno %d, 1",
-	      what, rc, err, fake.ioctl_hits - hits, expected);
+	check(rc == expected && fake.ioctl_hits == hits + 1,
+	      "%s: rc %d after %d ioctls; expected %d after 1",
+	      what, rc, fake.ioctl_hits - hits, expected);
 }
 
 /*
@@ -256,7 +255,7 @@ static void test_input_size(void)
 	};
 	struct cxlmi_cmd_memdev_set_shutdown_state_req shutdown = { 0 };
 	struct cxlmi_endpoint *ep;
-	int rc, err, hits;
+	int rc, hits;
 
 	script_kernel(LINUX_7_4, false);
 	ep = open_ep("mem0");
@@ -282,11 +281,8 @@ static void test_input_size(void)
 	fake.query[14].size_in = 2;
 	ep = open_ep("mem0");
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_memdev_set_shutdown_state(ep, NULL, &shutdown);
-	err = errno;
-	check_refused("Set Shutdown State, kernel size 2", rc, err, hits,
-		      ENOMEM);
+	check_refused("Set Shutdown State, kernel size 2", rc, hits, -ENOMEM);
 	check(fake.send_id == 14 && fake.send_in_size == 1,
 	      "Set Shutdown State, kernel size 2: sent as %u, in %u",
 	      fake.send_id, fake.send_in_size);
@@ -408,7 +404,7 @@ static void test_errors(void)
 	struct cxlmi_cmd_get_timestamp_rsp ts;
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_endpoint *ep;
-	int rc, err, hits;
+	int rc, hits;
 
 	set_lsa = calloc(1, sizeof(*set_lsa) + 16);
 	if (!set_lsa)
@@ -429,44 +425,34 @@ static void test_errors(void)
 	check_sent("RAW off, Get Timestamp", 21, 0x0300);
 
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_identify(ep, NULL, &id);
-	err = errno;
-	check_refused("RAW off, Identify", rc, err, hits, EPERM);
+	check_refused("RAW off, Identify", rc, hits, -EPERM);
 	check(fake.send_id == RAW, "RAW off, Identify: sent as %u",
 	      fake.send_id);
 
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_memdev_get_health_info(ep, NULL, &health);
-	err = errno;
-	check_refused("not enabled, Get Health Info", rc, err, hits, ENOTTY);
+	check_refused("not enabled, Get Health Info", rc, hits, -ENOTTY);
 	check(fake.send_id == 7, "not enabled, Get Health Info: sent as %u",
 	      fake.send_id);
 
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_memdev_set_lsa(ep, NULL, set_lsa, 16);
-	err = errno;
-	check_refused("exclusive, Set LSA", rc, err, hits, EBUSY);
+	check_refused("exclusive, Set LSA", rc, hits, -EBUSY);
 	check(fake.send_id == 10, "exclusive, Set LSA: sent as %u",
 	      fake.send_id);
 
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_memdev_set_alert_config(ep, NULL, &alert);
-	err = errno;
-	check_refused("size_in 4, Set Alert Config", rc, err, hits, ENOMEM);
+	check_refused("size_in 4, Set Alert Config", rc, hits, -ENOMEM);
 	check(fake.send_in_size == 12,
 	      "size_in 4, Set Alert Config: in %u, expected 12 as is",
 	      fake.send_in_size);
 
 	hits = fake.ioctl_hits;
-	errno = SENTINEL;
 	rc = cxlmi_cmd_memdev_identify(ep, NULL, &mid);
-	err = errno;
-	check_refused("size_out 50h, Identify Memory Device", rc, err, hits,
-		      ENOMEM);
+	check_refused("size_out 50h, Identify Memory Device", rc, hits,
+		      -ENOMEM);
 
 	/* a return code of the device's: as over RAW */
 	fake.inner_rc = CXLMI_RET_INTERNAL;
@@ -664,11 +650,10 @@ static void test_linux_6_4(void)
 	}
 	for (i = 0; i < sizeof(raw_einval) / sizeof(raw_einval[0]); i++) {
 		fake.send_id = 0;
-		errno = SENTINEL;
 		rc = send_opcode(ep, raw_einval[i]);
-		check(rc == -1 && errno == EINVAL && fake.send_id == RAW,
-		      "6.4 %04x: rc %d errno %d, sent as %u", raw_einval[i],
-		      rc, errno, fake.send_id);
+		check(rc == -EINVAL && fake.send_id == RAW,
+		      "6.4 %04x: rc %d, sent as %u", raw_einval[i], rc,
+		      fake.send_id);
 	}
 	send_opcode(ep, 0x4303);
 	check_sent("6.4 Get Scan Media Capabilities", 18, 0x4303);

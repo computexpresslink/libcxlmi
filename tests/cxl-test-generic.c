@@ -995,9 +995,8 @@ static void test_read_cdat(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	errno = 0;
 	rc = cxlmi_cmd_read_cdat(ep, get_tunnel_info(), &req, rsp);
-	if (rc == -1 && errno == EPROTO) {
+	if (rc == -EPROTO) {
 		TEST_FAIL("read_cdat", "malformed reply");
 		goto out;
 	}

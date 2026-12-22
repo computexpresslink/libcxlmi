@@ -169,8 +169,8 @@ The library sends the commands the kernel has named commands for (Identify
 Memory Device, Get Health Info, Get Supported Logs, Get Log, Get LSA and
 Set LSA, Get Timestamp and others, see "Commands over the ioctl" in the
 README's FAQ) as those, so these run with raw commands off too; the others
-then fail with `EPERM`, which the tests report as a skip. A named command
-the device does not list in its Command Effects Log fails with `ENOTTY`,
+then fail with `-EPERM`, which the tests report as a skip. A named command
+the device does not list in its Command Effects Log fails with `-ENOTTY`,
 also a skip: QEMU's type 3 device (11.1) lists no Get Health Info, Set
 Partition Info, Get or Set Shutdown State, Get Log Capabilities, Clear Log
 or Get Supported Logs Sub-List.
@@ -281,9 +281,9 @@ CONFIG_CXL_MEM_RAW_COMMANDS=y
 ```
 
 Without `CONFIG_CXL_MEM_RAW_COMMANDS`, only the commands that have named
-commands in the kernel run, and the rest skip (`EPERM`). With
+commands in the kernel run, and the rest skip (`-EPERM`). With
 `CONFIG_CXL_PMEM`, the kernel keeps Set LSA and Set Shutdown State to
-itself while its NVDIMM bridge has the persistent device (`EBUSY`).
+itself while its NVDIMM bridge has the persistent device (`-EBUSY`).
 
 #### Automated QEMU Testing
 
@@ -1020,11 +1020,11 @@ than it looks at. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
 an MCTP reply instead, with the payload length it was queued with, and check
 it with the MCTP transport's own checks: a payload shorter than the command's
 minimum, of another length than a fixed-length command's, or longer than the
-caller has room for, then fails the command with `-1` and `errno` `EPROTO`.
+caller has room for, then fails the command with `-EPROTO`.
 
 A test can also answer requests itself, with a handler set by
 `cxlmi_mock_set_handler()`. It is asked about each request first (except one
-whose caller has no room for a response header, which fails with `EPROTO`
+whose caller has no room for a response header, which fails with `-EPROTO`
 before it is asked), sees its
 opcode, payload, tunnel and the response payload the caller accepts, and
 either passes it on to the queued responses (`CXLMI_MOCK_PASS`, what a handler
@@ -1032,19 +1032,19 @@ that sets nothing does) or answers it:
 
 - `CXLMI_MOCK_REPLY`: a reply with a return code and payload of the handler's
   choosing, always checked as an MCTP reply, as strict queued responses are;
-- `CXLMI_MOCK_LOST`: no reply, `-1` with `errno` `ETIMEDOUT` or one the handler
-  gives (at most 4095, the largest errno value: a larger one fails with
-  `EINVAL`);
+- `CXLMI_MOCK_LOST`: no reply, `-ETIMEDOUT` or the negated errno the handler
+  gives (1 to 4095: a larger one, or a negative one such as `-EIO`, is not an
+  errno and fails with `-EINVAL`);
 - `CXLMI_MOCK_BAD`: a reply spoiled as `tests/mctp-loopback-tests.c`'s
   responder spoils one, with another tag, category, opcode or payload length,
-  or truncated, which fails with `-1` and `EPROTO`.
+  or truncated, which fails with `-EPROTO`.
 
 A request the handler answers leaves the queued responses as they were.
 
 Whatever it does, the handler can also delay the command's return by
 `delay_ms`, in wall-clock time, up to the endpoint's timeout
 (`cxlmi_endpoint_set_timeout()`): a delay at or over it fails the command after
-the timeout with `-1` and `ETIMEDOUT`, as a reply that came too late. A queued
+the timeout with `-ETIMEDOUT`, as a reply that came too late. A queued
 response the request was passed on to is then used up all the same.
 
 The D-Bus discovery of MCTP endpoints, `cxlmi_scan_mctp()`, is the exception:

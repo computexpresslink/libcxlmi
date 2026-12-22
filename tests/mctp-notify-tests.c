@@ -540,7 +540,7 @@ static void test_during_command(void)
 
 	ctl(CTL_NOTIFY_ON_0100, 0x0002);
 	rc = cxlmi_cmd_get_event_records(ep, NULL, &get, (void *)evbuf);
-	CHECK(rc == 0, "Get Event Records: %d (%s)", rc, strerror(errno));
+	CHECK(rc == 0, "Get Event Records: %d (%s)", rc, strerror(-rc));
 	CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err,
 	      "0106h not sent first");
 	rc = wait_process(ep, WAIT_MS);

@@ -30,7 +30,8 @@ struct cxlmi_tunnel_info;
  * Creates a mock endpoint that doesn't require hardware. Use
  * cxlmi_mock_set_response() to configure expected responses.
  *
- * Return: New mock endpoint object, or NULL on failure.
+ * Return: New mock endpoint object, or NULL with errno set: EINVAL for
+ * no @ctx, or ENOMEM.
  *
  * See &cxlmi_mock_set_response, &cxlmi_close
  */
@@ -140,7 +141,7 @@ int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
  * buffer ends, and then checks it as the MCTP transport checks a reply. A
  * payload shorter than the command's minimum, one of another length than a
  * fixed-length command's, or one longer than the caller has room for, fails
- * the command: -1, with errno EPROTO. A response with a return code other
+ * the command with -EPROTO. A response with a return code other
  * than success is returned as such, as over MCTP.
  *
  * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
@@ -184,8 +185,8 @@ struct cxlmi_mock_req {
  * @CXLMI_MOCK_PASS: Answer it from the queued responses, as with no
  *                   handler; this is what a handler that sets nothing does
  * @CXLMI_MOCK_REPLY: Reply with &cxlmi_mock_rsp.rc and its payload
- * @CXLMI_MOCK_LOST: Do not reply: the command fails with -1 and errno
- *                   &cxlmi_mock_rsp.err, ETIMEDOUT if that is 0
+ * @CXLMI_MOCK_LOST: Do not reply: the command fails with
+ *                   -&cxlmi_mock_rsp.err, -ETIMEDOUT if that is 0
  * @CXLMI_MOCK_BAD: Reply as for @CXLMI_MOCK_REPLY, but spoiled in the way
  *                  &cxlmi_mock_rsp.bad says
  */
@@ -205,7 +206,7 @@ enum cxlmi_mock_action {
  *                         payload
  * @CXLMI_MOCK_BAD_TRUNCATED: It is one byte shorter than it says it is
  *
- * The MCTP transport fails each of these with -1 and errno EPROTO; the last
+ * The MCTP transport fails each of these with -EPROTO; the last
  * two only when the return code is success, as a reply with another one is
  * returned before its length is looked at.
  */
@@ -227,16 +228,17 @@ enum cxlmi_mock_bad {
  * @payload_size: Its size in bytes. It may be under the request's
  *                &cxlmi_mock_req.rsp_min or over its rsp_room.
  * @bad: For @CXLMI_MOCK_BAD, &enum cxlmi_mock_bad
- * @err: For @CXLMI_MOCK_LOST, the errno, at most 4095; 0 for ETIMEDOUT.
- *       A larger value is not an errno: the command fails with -1 and
- *       errno EINVAL, as for an unknown @action.
+ * @err: For @CXLMI_MOCK_LOST, the errno, at most 4095, which the command
+ *       fails with negated; 0 for ETIMEDOUT. A larger or a negative value
+ *       is not an errno: the command fails with -EINVAL, as for an
+ *       unknown @action.
  * @delay_ms: How long to wait before the command returns, for any action,
  *            @CXLMI_MOCK_PASS too. The wait is no longer than the
  *            endpoint's timeout (cxlmi_endpoint_set_timeout()), unless that
  *            is 0. A delay at or over the timeout fails the command, after
- *            the timeout, with -1 and errno ETIMEDOUT, as the reply came too
- *            late; a queued response the request was passed on to is then
- *            used up all the same, as the device did answer.
+ *            the timeout, with -ETIMEDOUT, as the reply came too late; a
+ *            queued response the request was passed on to is then used
+ *            up all the same, as the device did answer.
  *
  * The library zeroes it, and sets @size, before it calls the handler.
  * @payload is read after the handler returns, and before the command does:
@@ -273,14 +275,14 @@ typedef void (*cxlmi_mock_handler_t)(struct cxlmi_endpoint *ep,
  *
  * The handler is asked about each request sent to the endpoint, after the
  * request is recorded for cxlmi_mock_get_last_command(), except one whose
- * caller has no room for a response header: that fails with -1 and errno
- * EPROTO before the handler is asked, as it does with no handler. The
+ * caller has no room for a response header: that fails with -EPROTO
+ * before the handler is asked, as it does with no handler. The
  * handler either passes the request on to the queued responses, or
  * answers it itself, and then no queued response is used. A reply it
  * makes is sent and checked as an MCTP reply, as cxlmi_mock_set_strict()
  * does for queued responses, whether or not the endpoint is strict. An
  * action or a @CXLMI_MOCK_BAD kind that is not known fails the command
- * with -1 and errno EINVAL.
+ * with -EINVAL.
  *
  * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */

@@ -1135,20 +1135,19 @@ static void test_security_receive(struct cxlmi_endpoint *ep)
 	req.security_protocol = 0;
 	req.sp_specific = 0;
 
-	errno = 0;
 	rc = cxlmi_cmd_memdev_security_receive(ep, get_tunnel_info(), &req,
 					       rsp_buf, &size);
-	if (rc == -1 && errno == EPROTO) {
+	if (rc == -EPROTO) {
 		TEST_FAIL("security_receive",
 			  "reply longer than the buffer, or malformed");
 		return;
 	}
-	if (rc == -1 && errno == EPERM) {
+	if (rc == -EPERM) {
 		TEST_SKIP("security_receive",
 			  "refused by the kernel (raw_allow_all not set)");
 		return;
 	}
-	if (rc == -1 && errno == EINVAL) {
+	if (rc == -EINVAL) {
 		TEST_SKIP("security_receive",
 			  "buffer not under the mailbox payload size");
 		return;

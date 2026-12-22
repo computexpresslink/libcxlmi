@@ -243,7 +243,7 @@ static int test_mock_payload_size_zero_when_no_payload(void)
 
 /*
  * A payload in reply to a command with room for none fails, as MCTP's length
- * check does, and says why in errno.
+ * check does, with -EPROTO.
  */
 static int test_mock_room_for_none_errno(void)
 {
@@ -255,10 +255,8 @@ static int test_mock_room_for_none_errno(void)
 
 	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
 				junk, sizeof(junk));
-	errno = 0;
 	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
-	ASSERT_EQ(rc, -1, "a payload with room for none should fail");
-	ASSERT_EQ(errno, EPROTO, "errno");
+	ASSERT_EQ(rc, -EPROTO, "a payload with room for none should fail");
 
 	teardown();
 	return 0;
@@ -1650,38 +1648,34 @@ static int test_cmd_fmapi_get_vcs_info_bad_length(void)
 	vcs_rsp_start(2);
 	vcs_rsp_block(3, 1, 0, 1, 1);
 	vcs_rsp_block(5, 1, 1, 1, 0);
-	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 
 	/* Bytes past the last block */
 	vcs_rsp_start(2);
 	vcs_rsp_block(3, 1, 0, 1, 1);
 	vcs_rsp_block(5, 1, 1, 1, 1);
 	vcs_rsp_len += 4;
-	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "long reply refused");
+	ASSERT_TRUE(rc == -EPROTO, "long reply refused");
 
 	/* More VCSs than asked for */
 	vcs_rsp_start(3);
 	vcs_rsp_block(3, 1, 0, 0, 0);
 	vcs_rsp_block(5, 1, 1, 0, 0);
 	vcs_rsp_block(6, 1, 1, 0, 0);
-	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EOVERFLOW, "extra VCS refused");
+	ASSERT_TRUE(rc == -EOVERFLOW, "extra VCS refused");
 
 	/* Shorter than the 4-byte header */
 	vcs_rsp_start(0);
 	vcs_rsp_len = 2;
-	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "no header refused");
+	ASSERT_TRUE(rc == -EPROTO, "no header refused");
 	return 0;
 }
 
@@ -1700,20 +1694,18 @@ static int test_cmd_fmapi_get_vcs_info_zero_input(void)
 	req->vppb_list_limit = 0;
 	req->num_vcs = 1;
 	req->vcs_id_list[0] = 3;
-	errno = 0;
 	rc = vcs_send(req, (void *)retbuf);
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EINVAL && sent == 0, "limit 0");
+	ASSERT_TRUE(rc == -EINVAL && sent == 0, "limit 0");
 
 	req->vppb_list_limit = 1;
 	req->num_vcs = 0;
-	errno = 0;
 	sent = 1;
 	rc = vcs_send(req, (void *)retbuf);
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	teardown();
-	ASSERT_TRUE(rc == -1 && errno == EINVAL && sent == 0, "num_vcs 0");
+	ASSERT_TRUE(rc == -EINVAL && sent == 0, "num_vcs 0");
 	return 0;
 }
 
@@ -2007,13 +1999,11 @@ static int test_cmd_get_feature_count_too_large(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "a Count over the feature_data size must fail");
-	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "a Count over the feature_data size must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	ASSERT_EQ(ret.feature_data[0], 0x5A, "ret must be left alone");
 	return 0;
@@ -2161,13 +2151,11 @@ static int test_cmd_perform_maintenance_too_large(void)
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, &req, 0xfffff - 1);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "oversized parameters must fail");
-	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "oversized parameters must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -2422,12 +2410,10 @@ static int test_cmd_read_cdat_inconsistent(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
 				read_cdat_rsp(rsp, 0x200, 0x20, 8));
-	errno = 0;
 	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "an inconsistent reply must fail");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "an inconsistent reply must fail");
 	return 0;
 }
 
@@ -2440,18 +2426,15 @@ static int test_cmd_read_cdat_more_than_asked(void)
 	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0x40 };
 	READ_CDAT_RET(ret);
 	uint8_t rsp[0x50];
-	int rc, err;
+	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
 				read_cdat_rsp(rsp, 0x200, 0x48, 8));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
-	err = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more bytes than asked for accepted");
-	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more bytes than asked for accepted");
 	ASSERT_EQ(ret->cdat_data[0x40], 0x5a, "wrote past the data asked for");
 	return 0;
 }
@@ -2465,13 +2448,11 @@ static int test_cmd_read_cdat_too_large(void)
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, &ret);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "an oversized read must fail");
-	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "an oversized read must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -2487,12 +2468,10 @@ static int test_cmd_read_cdat_no_header(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x07, 0x02, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "a reply without its header must fail");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "a reply without its header must fail");
 	return 0;
 }
 
@@ -2528,7 +2507,7 @@ static int test_cmd_read_cdat_count_limit(void)
 	struct cxlmi_cmd_read_cdat_rsp *ret;
 	unsigned int sent, returned;
 	uint8_t rsp[0x10];
-	int rc_max, rc_over, err_over;
+	int rc_max, rc_over;
 
 	ret = malloc(sizeof(*ret) + req.num_bytes);
 	if (!ret || setup()) {
@@ -2539,16 +2518,13 @@ static int test_cmd_read_cdat_count_limit(void)
 				read_cdat_rsp(rsp, 0x200, 0, 0));
 	rc_max = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
 	req.num_bytes++;
-	errno = 0;
 	rc_over = cxlmi_cmd_read_cdat(test_ep, NULL, &req, ret);
-	err_over = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 	free(ret);
 
 	ASSERT_EQ(rc_max, CXLMI_RET_SUCCESS, "the largest count must be sent");
-	ASSERT_EQ(rc_over, -1, "one byte more must fail");
-	ASSERT_EQ(err_over, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc_over, -EINVAL, "one byte more must fail");
 	ASSERT_EQ(sent, 1, "only the largest count should be sent");
 	return 0;
 }
@@ -3083,19 +3059,16 @@ static int test_cmd_fmapi_get_multiheaded_info_too_many(void)
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 1 + 4];
 	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
 	size_t i;
-	int rc, err;
+	int rc;
 
 	memset(ret_buf, 0x5a, sizeof(ret_buf));
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req, ret);
-	err = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "5 LD Map entries for a limit of 1 accepted");
-	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "5 LD Map entries for a limit of 1 accepted");
 	ASSERT_EQ(ret->num_lds, 8, "Number of LDs not kept");
 	ASSERT_EQ(ret->num_heads, 2, "Number of Heads not kept");
 	ASSERT_EQ(ret->start_ld_id, 3, "Start LD ID not kept");
@@ -3423,6 +3396,9 @@ static int test_endpoint_getters_no_endpoint(void)
 	errno = 0;
 	ASSERT_TRUE(cxlmi_endpoint_desc(NULL) == NULL, "description");
 	ASSERT_EQ(errno, EINVAL, "description errno");
+	errno = 0;
+	ASSERT_TRUE(cxlmi_open_mock(NULL) == NULL, "mock, no context");
+	ASSERT_EQ(errno, EINVAL, "mock, no context: errno");
 	return 0;
 }
 
@@ -3605,25 +3581,23 @@ static int test_tunnel_memcmp(void)
 	return 0;
 }
 
-/* Send Identify through @ti: 0 if it was sent, else errno, nothing sent */
+/* Send Identify through @ti: 0 if it was sent, else the errno, nothing sent */
 static int send_through(struct cxlmi_tunnel_info *ti)
 {
 	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
 	unsigned int before = 0, sent = 0;
-	int rc, err;
+	int rc;
 
 	cxlmi_mock_clear_responses(test_ep);
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
 	cxlmi_mock_get_stats(test_ep, &before, NULL);
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, ti, &id);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, NULL);
 	sent -= before;
 	if (rc == 0)
 		return sent == 1 ? 0 : -100;
-	return rc == -1 && sent == 0 ? err : -101;
+	return rc < 0 && sent == 0 ? -rc : -101;
 }
 
 /*
@@ -3781,7 +3755,7 @@ static int test_mock_fmapi_disable(void)
 	struct cxlmi_cmd_fmapi_identify_sw_device_rsp rsp = {0}, sw;
 	struct cxlmi_cmd_identify_rsp id_rsp = {0}, id;
 	unsigned int sent, returned;
-	int rc, err;
+	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
@@ -3791,12 +3765,9 @@ static int test_mock_fmapi_disable(void)
 
 	ASSERT_EQ(cxlmi_endpoint_disable_fmapi(test_ep), 0, "disable failed");
 	ASSERT_TRUE(!cxlmi_endpoint_has_fmapi(test_ep), "FM-API still on");
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_identify_sw_device(test_ep, NULL, &sw);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
-	ASSERT_EQ(rc, -1, "an FM-API command without FM-API should fail");
-	ASSERT_EQ(err, EOPNOTSUPP, "errno");
+	ASSERT_EQ(rc, -EOPNOTSUPP, "an FM-API command without FM-API should fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 
 	/* the queued responses are intact */
@@ -4287,7 +4258,7 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	uint8_t ret_buf[DC_EXT_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_get_dc_region_ext_list_rsp *ret = (void *)ret_buf;
-	int rc, i, err;
+	int rc, i;
 
 	/* room for one extent, then a canary where a second would go */
 	memset(&ret->extents[1], 0x5a, sizeof(ret->extents[1]));
@@ -4303,13 +4274,10 @@ static int test_cmd_fmapi_get_dc_region_ext_list_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x03, CXLMI_RET_SUCCESS,
 				rsp, DC_EXT_LIST_SZ(4));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_get_dc_region_ext_list(test_ep, NULL, &req, ret);
-	err = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more extents than requested not rejected");
-	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more extents than requested not rejected");
 	ASSERT_EQ(ret->extents_returned, 0, "extents reported to the caller");
 	for (i = 0; i < (int)sizeof(ret->extents[1]); i++)
 		ASSERT_EQ(((uint8_t *)&ret->extents[1])[i], 0x5a,
@@ -4362,7 +4330,7 @@ static int test_cmd_fmapi_dc_list_tags_too_many(void)
 	uint8_t ret_buf[DC_TAG_LIST_SZ(2)] = {0};
 	struct cxlmi_cmd_fmapi_dc_list_tags_rsp *rsp = (void *)rsp_buf;
 	struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret = (void *)ret_buf;
-	int rc, i, err;
+	int rc, i;
 	memset(&ret->tags_list[1], 0x5a, sizeof(ret->tags_list[1]));
 
 	req.tags_count = 1;
@@ -4375,13 +4343,10 @@ static int test_cmd_fmapi_dc_list_tags_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x08, CXLMI_RET_SUCCESS,
 				rsp, DC_TAG_LIST_SZ(4));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_dc_list_tags(test_ep, NULL, &req, ret);
-	err = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more tags than requested not rejected");
-	ASSERT_EQ(err, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more tags than requested not rejected");
 	ASSERT_EQ(ret->num_tags_returned, 0, "tags reported to the caller");
 	for (i = 0; i < (int)sizeof(ret->tags_list[1]); i++)
 		ASSERT_EQ(((uint8_t *)&ret->tags_list[1])[i], 0x5a,
@@ -4667,7 +4632,6 @@ static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
 	CRAWL_OUT_RET(ret);
 	unsigned int sent, returned;
 	int rc_type, rc_size, rc_ret;
-	int errno_type, errno_size, errno_ret;
 
 	req->target = 0x0001;
 	req->command_size = 0x0c;
@@ -4675,30 +4639,21 @@ static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	req->target_type = 0x02;
-	errno = 0;
 	rc_type = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
-	errno_type = errno;
 
 	req->target_type = 0x01;
 	req->command_size = 0x0b;
-	errno = 0;
 	rc_size = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
-	errno_size = errno;
 
 	req->command_size = 0x0c;
-	errno = 0;
 	rc_ret = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
 						  0xfffff - 3);
-	errno_ret = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc_type, -1, "reserved Target Type must fail");
-	ASSERT_EQ(errno_type, EINVAL, "expected EINVAL for the Target Type");
-	ASSERT_EQ(rc_size, -1, "a command shorter than a header must fail");
-	ASSERT_EQ(errno_size, EINVAL, "expected EINVAL for the Command Size");
-	ASSERT_EQ(rc_ret, -1, "a response larger than a message must fail");
-	ASSERT_EQ(errno_ret, EINVAL, "expected EINVAL for the response size");
+	ASSERT_EQ(rc_type, -EINVAL, "reserved Target Type must fail");
+	ASSERT_EQ(rc_size, -EINVAL, "a command shorter than a header must fail");
+	ASSERT_EQ(rc_ret, -EINVAL, "a response larger than a message must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -4745,7 +4700,7 @@ static int test_cmd_fmapi_fabric_crawl_out_too_long(void)
 	CRAWL_OUT_REQ(req);
 	CRAWL_OUT_RET(ret);
 	uint8_t rsp[0x40];
-	int rc_len, rc_big, errno_len, errno_big;
+	int rc_len, rc_big;
 
 	req->target = 0x0001;
 	req->target_type = 0x01;
@@ -4756,22 +4711,16 @@ static int test_cmd_fmapi_fabric_crawl_out_too_long(void)
 	/* says 20h bytes, carries 10h */
 	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
 				crawl_out_rsp(rsp, 0x20, 0x10));
-	errno = 0;
 	rc_len = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
-	errno_len = errno;
 
 	/* 30h bytes, for a caller with room for 20h */
 	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
 				crawl_out_rsp(rsp, 0x30, 0x30));
-	errno = 0;
 	rc_big = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
-	errno_big = errno;
 	teardown();
 
-	ASSERT_EQ(rc_len, -1, "Response Length past the response accepted");
-	ASSERT_EQ(errno_len, EPROTO, "expected EPROTO");
-	ASSERT_EQ(rc_big, -1, "Response Length past the buffer accepted");
-	ASSERT_EQ(errno_big, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc_len, -EPROTO, "Response Length past the response accepted");
+	ASSERT_EQ(rc_big, -EOVERFLOW, "Response Length past the buffer accepted");
 	ASSERT_EQ(ret->response_message[0x20], 0x5a,
 		  "wrote past the caller's buffer");
 	return 0;
@@ -4793,12 +4742,10 @@ static int test_cmd_fmapi_fabric_crawl_out_no_header(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "a response shorter than its header accepted");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "a response shorter than its header accepted");
 	return 0;
 }
 
@@ -4937,12 +4884,10 @@ static int test_cmd_fmapi_get_pbr_link_partner_info_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more blocks than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more blocks than requested not rejected");
 	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
 	for (i = LINK_PARTNER_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -4970,12 +4915,10 @@ static int test_cmd_fmapi_get_pbr_link_partner_info_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x02, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_pbr_link_partner_info(test_ep, NULL, req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "blocks missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "blocks missing from the response not rejected");
 	ASSERT_EQ(ret->num_ports, 0, "blocks reported to the caller");
 	return 0;
 }
@@ -5100,12 +5043,10 @@ static int test_cmd_fmapi_get_pid_target_list_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more targets than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more targets than requested not rejected");
 	ASSERT_EQ(ret->num_targets, 0, "targets reported to the caller");
 	for (i = PID_TARGET_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5131,12 +5072,10 @@ static int test_cmd_fmapi_get_pid_target_list_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x03, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_pid_target_list(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "targets missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "targets missing from the response not rejected");
 	ASSERT_EQ(ret->num_targets, 0, "targets reported to the caller");
 	return 0;
 }
@@ -5224,21 +5163,18 @@ static int test_cmd_fmapi_configure_pid_assignment_bad_op(void)
 {
 	PID_ASSIGN_REQ(req, 1);
 	unsigned int sent, returned;
-	int rc, err;
+	int rc;
 
 	req->operation = 0x02;
 	req->num_targets = 1;
 	req->pid_assignment_list[0].pid = 0x0010;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "reserved Operation must fail");
-	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -5424,19 +5360,16 @@ static int test_cmd_fmapi_configure_pid_binding_bad_op(void)
 {
 	struct cxlmi_cmd_fmapi_configure_pid_binding_req req = {0};
 	unsigned int sent, returned;
-	int rc, err;
+	int rc;
 
 	req.operation = 0x07;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "reserved Operation must fail");
-	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -5562,12 +5495,10 @@ static int test_cmd_fmapi_get_table_descriptors_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more descriptors than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more descriptors than requested not rejected");
 	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
 	for (i = TABLE_DESC_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5592,12 +5523,10 @@ static int test_cmd_fmapi_get_table_descriptors_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "descriptors missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "descriptors missing from the response not rejected");
 	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
 	return 0;
 }
@@ -5617,12 +5546,10 @@ static int test_cmd_fmapi_get_table_descriptors_no_header(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x07, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_table_descriptors(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "response without a header not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "response without a header not rejected");
 	ASSERT_EQ(ret->num_descriptors, 0, "descriptors reported to the caller");
 	return 0;
 }
@@ -5770,12 +5697,10 @@ static int test_cmd_fmapi_get_drt_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	for (i = DRT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -5800,12 +5725,10 @@ static int test_cmd_fmapi_get_drt_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	return 0;
 }
@@ -5825,12 +5748,10 @@ static int test_cmd_fmapi_get_drt_no_header(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x08, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_drt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "response without a header not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "response without a header not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	return 0;
 }
@@ -5910,21 +5831,18 @@ static int test_cmd_fmapi_set_drt_bad_type(void)
 {
 	SET_DRT_REQ(req, 2);
 	unsigned int sent, returned;
-	int rc, err;
+	int rc;
 
 	req->num_entries = 2;
 	req->drt_entry_list[0].entry_type = 0x01;
 	req->drt_entry_list[1].entry_type = 0x03;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_set_drt(test_ep, NULL, req);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "reserved Entry Type must fail");
-	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "reserved Entry Type must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -6058,12 +5976,10 @@ static int test_cmd_fmapi_get_rgt_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	for (i = RGT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6088,12 +6004,10 @@ static int test_cmd_fmapi_get_rgt_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	return 0;
 }
@@ -6113,12 +6027,10 @@ static int test_cmd_fmapi_get_rgt_no_header(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x0a, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_rgt(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "response without a header not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "response without a header not rejected");
 	ASSERT_EQ(ret->num_entries, 0, "entries reported to the caller");
 	return 0;
 }
@@ -6454,12 +6366,10 @@ static int test_cmd_fmapi_get_ldst_segment_entries_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested not rejected");
 	ASSERT_EQ(ret->seg_count, 0, "entries reported to the caller");
 	for (i = LDST_SEG_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6484,12 +6394,10 @@ static int test_cmd_fmapi_get_ldst_segment_entries_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x0e, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_segment_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response not rejected");
 	ASSERT_EQ(ret->seg_count, 0, "entries reported to the caller");
 	return 0;
 }
@@ -6678,12 +6586,10 @@ static int test_cmd_fmapi_get_ldst_idt_dpid_entries_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested not rejected");
 	ASSERT_EQ(ret->idt_entry_count, 0, "entries reported to the caller");
 	for (i = LDST_IDT_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6708,12 +6614,10 @@ static int test_cmd_fmapi_get_ldst_idt_dpid_entries_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x10, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response not rejected");
 	ASSERT_EQ(ret->idt_entry_count, 0, "entries reported to the caller");
 	return 0;
 }
@@ -6909,12 +6813,10 @@ static int test_cmd_fmapi_get_cid_rerouter_entries_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more entries than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more entries than requested not rejected");
 	ASSERT_EQ(ret->entry_count, 0, "entries reported to the caller");
 	for (i = CID_REROUTER_RET_SZ(1); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -6939,12 +6841,10 @@ static int test_cmd_fmapi_get_cid_rerouter_entries_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x12, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_cid_rerouter_entries(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "entries missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "entries missing from the response not rejected");
 	ASSERT_EQ(ret->entry_count, 0, "entries reported to the caller");
 	return 0;
 }
@@ -7121,12 +7021,10 @@ static int test_cmd_fmapi_get_ldst_access_vector_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more bytes than requested not rejected");
 	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
 	for (i = LAV_RET_SZ(4); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -7150,12 +7048,10 @@ static int test_cmd_fmapi_get_ldst_access_vector_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x14, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_ldst_access_vector(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "bytes missing from the response not rejected");
-	ASSERT_EQ(errno, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "bytes missing from the response not rejected");
 	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
 	return 0;
 }
@@ -7277,12 +7173,10 @@ static int test_cmd_fmapi_get_vcs_ldst_access_vector_too_many(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x57, 0x15, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(test_ep, NULL, &req, ret);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "more bytes than requested not rejected");
-	ASSERT_EQ(errno, EOVERFLOW, "expected EOVERFLOW");
+	ASSERT_EQ(rc, -EOVERFLOW, "more bytes than requested not rejected");
 	ASSERT_EQ(ret->num_bytes, 0, "bytes reported to the caller");
 	for (i = LAV_RET_SZ(2); i < sizeof(ret_buf); i++)
 		ASSERT_EQ(ret_buf[i], 0x5a, "wrote past the caller's buffer");
@@ -7346,19 +7240,16 @@ static int test_cmd_fmapi_configure_vcs_ldst_access_bad_op(void)
 {
 	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req req = {0};
 	unsigned int sent, returned;
-	int rc, err;
+	int rc;
 
 	req.pid_operation = (2 << 12) | 0x0001;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL, &req);
-	err = errno;
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "reserved Operation must fail");
-	ASSERT_EQ(err, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -7376,11 +7267,11 @@ static const uint8_t secrecv_pl[] = {
 /*
  * Receive the reply @pl (@pl_len bytes, returned with @rc) into a buffer
  * of @room bytes, inside a larger one of 0xaa, with @strict as the mock's
- * MCTP checks. *@size_out, *@err and *@sent are what the call leaves.
+ * MCTP checks. *@size_out and *@sent are what the call leaves.
  */
 static int secrecv_run(uint8_t proto, const void *pl, size_t pl_len,
 		       uint16_t rc_dev, bool strict, uint8_t *buf, size_t room,
-		       size_t *size_out, int *err, unsigned int *sent)
+		       size_t *size_out, unsigned int *sent)
 {
 	struct cxlmi_cmd_memdev_security_receive_req req = {
 		.security_protocol = proto,
@@ -7393,10 +7284,8 @@ static int secrecv_run(uint8_t proto, const void *pl, size_t pl_len,
 	cxlmi_mock_set_strict(test_ep, strict);
 	cxlmi_mock_set_response(test_ep, 0x46, 0x01, rc_dev, (void *)pl,
 				pl_len);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req, buf,
 					       &size);
-	*err = errno;
 	cxlmi_mock_get_stats(test_ep, sent, NULL);
 	teardown();
 	*size_out = size;
@@ -7417,13 +7306,12 @@ static int test_cmd_memdev_security_receive(void)
 	uint8_t buf[512];
 	unsigned int sent;
 	size_t size;
-	int rc, err, strict;
+	int rc, strict;
 
 	for (strict = 0; strict <= 1; strict++) {
 		memset(buf, 0xaa, sizeof(buf));
 		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
-				 CXLMI_RET_SUCCESS, strict, buf, 264, &size,
-				 &err, &sent);
+				 CXLMI_RET_SUCCESS, strict, buf, 264, &size, &sent);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 		ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
 		ASSERT_TRUE(!memcmp(buf, secrecv_pl, sizeof(secrecv_pl)),
@@ -7443,13 +7331,13 @@ static int test_cmd_memdev_security_receive_exact(void)
 	uint8_t buf[64];
 	unsigned int sent;
 	size_t size;
-	int rc, err, strict;
+	int rc, strict;
 
 	for (strict = 0; strict <= 1; strict++) {
 		memset(buf, 0xaa, sizeof(buf));
 		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
 				 CXLMI_RET_SUCCESS, strict, buf,
-				 sizeof(secrecv_pl), &size, &err, &sent);
+				 sizeof(secrecv_pl), &size, &sent);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 		ASSERT_EQ(size, sizeof(secrecv_pl), "length returned");
 		ASSERT_TRUE(!memcmp(buf, secrecv_pl, sizeof(secrecv_pl)),
@@ -7474,7 +7362,7 @@ static int test_cmd_memdev_security_receive_too_long(void)
 	unsigned int sent;
 	uint8_t buf[512];
 	size_t size, r;
-	int rc, err, strict;
+	int rc, strict;
 
 	for (strict = 0; strict <= 1; strict++) {
 		for (r = 0; r < sizeof(rooms) / sizeof(rooms[0]); r++) {
@@ -7482,9 +7370,8 @@ static int test_cmd_memdev_security_receive_too_long(void)
 			rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
 					 CXLMI_RET_SUCCESS, strict,
 					 rooms[r] ? buf : NULL, rooms[r],
-					 &size, &err, &sent);
-			ASSERT_EQ(rc, -1, "a reply longer than the buffer fails");
-			ASSERT_EQ(err, EPROTO, "expected EPROTO");
+					 &size, &sent);
+			ASSERT_EQ(rc, -EPROTO, "a reply longer than the buffer fails");
 			ASSERT_EQ(size, rooms[r], "size not changed on failure");
 			ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0xaa),
 				    "buffer not written on failure");
@@ -7492,14 +7379,13 @@ static int test_cmd_memdev_security_receive_too_long(void)
 		/* the old fixed 264 bytes are not a limit: 300 fit in 512 */
 		memset(big, 0x5a, sizeof(big));
 		rc = secrecv_run(0x00, big, sizeof(big), CXLMI_RET_SUCCESS,
-				 strict, buf, sizeof(buf), &size, &err, &sent);
+				 strict, buf, sizeof(buf), &size, &sent);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "300 byte reply, 512 of room");
 		ASSERT_EQ(size, sizeof(big), "length returned");
 		/* but not in 264 */
 		rc = secrecv_run(0x00, big, sizeof(big), CXLMI_RET_SUCCESS,
-				 strict, buf, 264, &size, &err, &sent);
-		ASSERT_EQ(rc, -1, "300 byte reply, 264 of room");
-		ASSERT_EQ(err, EPROTO, "expected EPROTO");
+				 strict, buf, 264, &size, &sent);
+		ASSERT_EQ(rc, -EPROTO, "300 byte reply, 264 of room");
 		ASSERT_EQ(size, 264, "size not changed on failure");
 	}
 	return 0;
@@ -7525,7 +7411,6 @@ static int test_cmd_memdev_security_receive_protocols(void)
 		ASSERT_EQ(setup(), 0, "setup failed");
 		cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS,
 					(void *)secrecv_pl, sizeof(secrecv_pl));
-		errno = 0;
 		rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL, &req,
 						       buf, &size);
 		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
@@ -7547,17 +7432,17 @@ static int test_cmd_memdev_security_receive_empty(void)
 	unsigned int sent;
 	uint8_t buf[16];
 	size_t size;
-	int rc, err, strict;
+	int rc, strict;
 
 	for (strict = 0; strict <= 1; strict++) {
 		rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_SUCCESS, strict,
-				 NULL, 0, &size, &err, &sent);
+				 NULL, 0, &size, &sent);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "empty reply, no buffer");
 		ASSERT_EQ(size, 0, "length returned");
 
 		memset(buf, 0xaa, sizeof(buf));
 		rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_SUCCESS, strict,
-				 buf, sizeof(buf), &size, &err, &sent);
+				 buf, sizeof(buf), &size, &sent);
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "empty reply, a buffer");
 		ASSERT_EQ(size, 0, "length returned");
 		ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0), "buffer set to 0");
@@ -7571,11 +7456,11 @@ static int test_cmd_memdev_security_receive_retcode(void)
 	unsigned int sent;
 	uint8_t buf[32];
 	size_t size;
-	int rc, err;
+	int rc;
 
 	memset(buf, 0xaa, sizeof(buf));
 	rc = secrecv_run(0x00, NULL, 0, CXLMI_RET_UNSUPPORTED, true, buf,
-			 sizeof(buf), &size, &err, &sent);
+			 sizeof(buf), &size, &sent);
 	ASSERT_EQ(rc, CXLMI_RET_UNSUPPORTED, "return code");
 	ASSERT_EQ(size, sizeof(buf), "size not changed");
 	ASSERT_TRUE(all_bytes(buf, sizeof(buf), 0xaa), "buffer not written");
@@ -7602,24 +7487,22 @@ static int test_cmd_memdev_security_receive_einval(void)
 	unsigned int sent;
 	uint8_t buf[16];
 	size_t i, size;
-	int rc, err;
+	int rc;
 
 	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
 		size = c[i].sz;
 		ASSERT_EQ(setup(), 0, "setup failed");
 		cxlmi_mock_set_response(test_ep, 0x46, 0x01, CXLMI_RET_SUCCESS,
 					NULL, 0);
-		errno = 0;
 		rc = cxlmi_cmd_memdev_security_receive(test_ep, NULL,
 					c[i].in ? &req : NULL,
 					c[i].ret ? buf : NULL,
 					c[i].size ? &size : NULL);
-		err = errno;
 		cxlmi_mock_get_stats(test_ep, &sent, NULL);
 		teardown();
-		if (rc != -1 || err != EINVAL || sent || size != c[i].sz) {
-			fprintf(stderr, "\n    %s: rc=%d errno=%d sent=%u\n",
-				c[i].what, rc, err, sent);
+		if (rc != -EINVAL || sent || size != c[i].sz) {
+			fprintf(stderr, "\n    %s: rc=%d sent=%u\n",
+				c[i].what, rc, sent);
 			return 1;
 		}
 	}
@@ -7633,14 +7516,13 @@ static int test_cmd_memdev_security_receive_max(void)
 	unsigned int sent;
 	uint8_t *buf;
 	size_t size;
-	int rc, err, strict;
+	int rc, strict;
 
 	buf = malloc(max);
 	ASSERT_TRUE(buf != NULL, "malloc");
 	for (strict = 0; strict <= 1; strict++) {
 		rc = secrecv_run(0x00, secrecv_pl, sizeof(secrecv_pl),
-				 CXLMI_RET_SUCCESS, strict, buf, max, &size,
-				 &err, &sent);
+				 CXLMI_RET_SUCCESS, strict, buf, max, &size, &sent);
 		if (rc != CXLMI_RET_SUCCESS || size != sizeof(secrecv_pl) ||
 		    memcmp(buf, secrecv_pl, sizeof(secrecv_pl))) {
 			free(buf);
@@ -7733,13 +7615,11 @@ static int test_cmd_vendor_specific_too_short(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0xC1, 0x04, CXLMI_RET_SUCCESS,
 				reply, sizeof(reply));
-	errno = 0;
 	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC104, NULL, 0,
 				       out_data, 8, &out_size);
 	teardown();
 
-	ASSERT_EQ(rc, -1, "a reply below ret_min was accepted");
-	ASSERT_EQ(errno, EPROTO, "errno is not EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "a reply below ret_min was accepted");
 	ASSERT_EQ(out_size, sizeof(out_data), "out_size changed on failure");
 	return 0;
 }
@@ -7811,28 +7691,28 @@ static int test_cmd_vendor_specific_bad_args(void)
 
 	/* not a vendor-specific opcode */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xBFFF, NULL, 0,
-					    buf, 0, &size), -1, "opcode < C000h");
+					    buf, 0, &size), -EINVAL, "opcode < C000h");
 	/* a buffer with no size */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
-					    buf, 0, NULL), -1, "ret without ret_size");
+					    buf, 0, NULL), -EINVAL, "ret without ret_size");
 	/* a buffer of size 0 */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
-					    buf, 0, &zero), -1, "*ret_size of 0");
+					    buf, 0, &zero), -EINVAL, "*ret_size of 0");
 	/* a size with no buffer */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
-					    NULL, 0, &size), -1, "ret_size without ret");
+					    NULL, 0, &size), -EINVAL, "ret_size without ret");
 	/* a minimum with no buffer */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
-					    NULL, 4, NULL), -1, "ret_min without ret");
+					    NULL, 4, NULL), -EINVAL, "ret_min without ret");
 	/* a minimum larger than the buffer */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
-					    buf, sizeof(buf) + 1, &size), -1,
+					    buf, sizeof(buf) + 1, &size), -EINVAL,
 		  "ret_min > *ret_size");
 	/* input buffer and size that do not match */
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, buf, 0,
-					    NULL, 0, NULL), -1, "in without in_size");
+					    NULL, 0, NULL), -EINVAL, "in without in_size");
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 4,
-					    NULL, 0, NULL), -1, "in_size without in");
+					    NULL, 0, NULL), -EINVAL, "in_size without in");
 
 	ASSERT_EQ(cxlmi_mock_get_stats(test_ep, &sent, NULL), 0, "stats");
 	teardown();
@@ -8610,18 +8490,16 @@ static int test_poison_list_short_payload(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	/* the record a reply holds, it holds in full */
 	write_le16(&rsp[0x0a], 1);
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp) - 1);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret);
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "cut record refused");
+	ASSERT_TRUE(rc == -EPROTO, "cut record refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
@@ -8742,17 +8620,15 @@ static int test_scan_media_results_short_payload(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "short reply refused");
+	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	write_le16(&rsp[0x12], 1);
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp) - 1);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
-	ASSERT_TRUE(rc == -1 && errno == EPROTO, "cut record refused");
+	ASSERT_TRUE(rc == -EPROTO, "cut record refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
@@ -8892,19 +8768,16 @@ static int test_edge_fmapi_get_ld_allocations_short(void)
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_ld_allocations_rsp) +
 			2 * sizeof(struct cxlmi_cmd_fmapi_ld_allocations_list)];
 	struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *ret = (void *)ret_buf;
-	int rc, err;
+	int rc;
 
 	memset(ret_buf, 0, sizeof(ret_buf));
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x54, 0x01, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc = cxlmi_cmd_fmapi_get_ld_allocations(test_ep, NULL, &req, ret);
-	err = errno;
 	teardown();
 
-	ASSERT_EQ(rc, -1, "a short reply accepted");
-	ASSERT_EQ(err, EPROTO, "expected EPROTO");
+	ASSERT_EQ(rc, -EPROTO, "a short reply accepted");
 	ASSERT_EQ(ret->ld_allocation_list_len, 0, "blocks reported to the caller");
 	return 0;
 }
@@ -10618,14 +10491,12 @@ static int test_payload_media_operations_sanitize_too_many_ranges(void)
 		ASSERT_TRUE(0, "setup failed");
 	}
 	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 	free(req);
 
-	ASSERT_EQ(rc, -1, "too many ranges must fail");
-	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "too many ranges must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -10649,14 +10520,12 @@ static int test_payload_media_operations_sanitize_wrapping_count(void)
 		ASSERT_TRUE(0, "setup failed");
 	}
 	cxlmi_mock_set_response(test_ep, 0x44, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_media_operations_sanitize(test_ep, NULL, req);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 	free(req);
 
-	ASSERT_EQ(rc, -1, "a wrapping count must fail");
-	ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+	ASSERT_EQ(rc, -EINVAL, "a wrapping count must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
 	return 0;
 }
@@ -10754,7 +10623,7 @@ static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
 	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret = (void *)ret_buf;
 	uint8_t reply[8] = {0};
 	uint8_t *canary = ret->return_data + 4;
-	int rc_big, rc_short, err_big, err_short, i;
+	int rc_big, rc_short, i;
 
 	memset(canary, 0x5a, 16);
 	/* a read still carries Transaction Length bytes of (unused) data */
@@ -10765,23 +10634,17 @@ static int test_payload_send_ld_cxlio_mem_request_bad_return_size(void)
 	write_le16(reply, 0x0010);
 	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
 				reply, sizeof(reply));
-	errno = EXDEV;	/* stale: the failure must set its own */
 	rc_big = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
-	err_big = errno;
 
 	/* the 4 bytes asked for, in a reply that carries 2 */
 	write_le16(reply, 0x0004);
 	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
 				reply, sizeof(reply) - 2);
-	errno = EXDEV;
 	rc_short = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req, ret);
-	err_short = errno;
 	teardown();
 
-	ASSERT_EQ(rc_big, -1, "a Return Size past what was asked must fail");
-	ASSERT_EQ(err_big, EOVERFLOW, "more than asked: expected EOVERFLOW");
-	ASSERT_EQ(rc_short, -1, "a Return Size past the reply must fail");
-	ASSERT_EQ(err_short, EPROTO, "short reply: expected EPROTO");
+	ASSERT_EQ(rc_big, -EOVERFLOW, "a Return Size past what was asked must fail");
+	ASSERT_EQ(rc_short, -EPROTO, "a Return Size past the reply must fail");
 	for (i = 0; i < 16; i++)
 		ASSERT_EQ(canary[i], 0x5a, "wrote past the asked-for data");
 	return 0;
@@ -10918,13 +10781,11 @@ static int test_payload_dc_response_too_many_extents(void)
 			ASSERT_EQ(setup(), 0, "setup failed");
 			cxlmi_mock_set_response(test_ep, 0x48, 0x02 + op,
 						CXLMI_RET_SUCCESS, NULL, 0);
-			errno = 0;
 			rc = dc_rsp_send(op, req);
 			cxlmi_mock_get_stats(test_ep, &sent, &returned);
 			teardown();
 
-			ASSERT_EQ(rc, -1, "too many extents must fail");
-			ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+			ASSERT_EQ(rc, -EINVAL, "too many extents must fail");
 			ASSERT_EQ(sent, 0, "nothing should be sent");
 		}
 	}
@@ -11008,13 +10869,11 @@ static int test_payload_initiate_dc_too_many_extents(void)
 			ASSERT_EQ(setup(), 0, "setup failed");
 			cxlmi_mock_set_response(test_ep, 0x56, 0x04 + op,
 						CXLMI_RET_SUCCESS, NULL, 0);
-			errno = 0;
 			rc = dc_init_send(op, counts[c], 0);
 			cxlmi_mock_get_stats(test_ep, &sent, &returned);
 			teardown();
 
-			ASSERT_EQ(rc, -1, "too many extents must fail");
-			ASSERT_EQ(errno, EINVAL, "expected EINVAL");
+			ASSERT_EQ(rc, -EINVAL, "too many extents must fail");
 			ASSERT_EQ(sent, 0, "nothing should be sent");
 		}
 	}
@@ -13013,10 +12872,8 @@ static int test_cxl20_get_event_interrupt_policy(void)
 
 	cxlmi_mock_set_response(test_ep, 0x01, 0x02, CXLMI_RET_SUCCESS,
 				full, 3);
-	errno = 0;
 	rc = cxlmi_cmd_get_event_interrupt_policy(test_ep, NULL, &ret);
-	ASSERT_EQ(rc, -1, "3-byte reply taken");
-	ASSERT_EQ(errno, EPROTO, "3-byte reply: errno");
+	ASSERT_EQ(rc, -EPROTO, "3-byte reply taken");
 	teardown();
 
 	return 0;
@@ -13103,10 +12960,8 @@ static int test_cxl20_memdev_identify(void)
 
 	cxlmi_mock_set_response(test_ep, 0x40, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, 0x42);
-	errno = 0;
 	rc = cxlmi_cmd_memdev_identify(test_ep, NULL, &ret);
-	ASSERT_EQ(rc, -1, "42h-byte reply taken");
-	ASSERT_EQ(errno, EPROTO, "42h-byte reply: errno");
+	ASSERT_EQ(rc, -EPROTO, "42h-byte reply taken");
 	teardown();
 
 	return 0;
@@ -16531,15 +16386,11 @@ static int test_endian_fmapi_set_ld_allocations_response(void)
  * A device that says it returned more list entries than were asked for,
  * for each command that copies a list: the response and the caller's buffer
  * only have room for what was asked. Each payload is as long as a response
- * with one entry, and claims 200. The command fails with errno EOVERFLOW,
- * which tells such a reply from a malformed one (EPROTO): *err is errno
- * after the call, which LIST_STALE_ERRNO before it shows was set.
+ * with one entry, and claims 200. The command fails with -EOVERFLOW, which
+ * tells such a reply from a malformed one (-EPROTO).
  */
-#define LIST_STALE_ERRNO EXDEV
-
 static int list_too_many(uint8_t set, uint8_t cmd, const uint8_t *pl,
-			 size_t size, int (*call)(void *ret), void *ret,
-			 int *err)
+			 size_t size, int (*call)(void *ret), void *ret)
 {
 	int rc;
 
@@ -16547,9 +16398,7 @@ static int list_too_many(uint8_t set, uint8_t cmd, const uint8_t *pl,
 		return -2;
 	cxlmi_mock_set_response(test_ep, set, cmd, CXLMI_RET_SUCCESS,
 				(void *)pl, size);
-	errno = LIST_STALE_ERRNO;
 	rc = call(ret);
-	*err = errno;
 	teardown();
 
 	return rc;
@@ -16697,21 +16546,15 @@ static int test_cmd_list_too_many(void)
 
 	ASSERT_EQ(!ret, 0, "no memory");
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-		int rc, err;
+		int rc;
 
 		memset(ret, 0, ROOM);
 		memset(ret + ROOM, 0x5a, CANARY);
 		rc = list_too_many(cases[i].set, cases[i].cmd, cases[i].pl,
-				   cases[i].size, cases[i].call, ret, &err);
-		if (rc != -1) {
-			fprintf(stderr, "\n    %s: rc %d for 200 entries where 1 was asked for\n",
+				   cases[i].size, cases[i].call, ret);
+		if (rc != -EOVERFLOW) {
+			fprintf(stderr, "\n    %s: rc %d for 200 entries where 1 was asked for, expected -EOVERFLOW\n",
 				cases[i].name, rc);
-			free(ret);
-			return -1;
-		}
-		if (err != EOVERFLOW) {
-			fprintf(stderr, "\n    %s: errno %d (%s), expected EOVERFLOW\n",
-				cases[i].name, err, strerror(err));
 			bad = 1;
 		}
 		for (j = 0; j < CANARY; j++) {
@@ -16825,7 +16668,7 @@ static int test_cmd_list_too_many_more(void)
 		size_t room = cases[i].header + cases[i].room * cases[i].entry;
 		uint32_t claim = cases[i].count_size == 1 ? 200 : 1000;
 		uint8_t *pl = calloc(1, room), *ret = malloc(room + CANARY);
-		int rc, err;
+		int rc;
 
 		if (!pl || !ret) {
 			free(pl);
@@ -16840,17 +16683,11 @@ static int test_cmd_list_too_many_more(void)
 		memset(ret + room, 0x5a, CANARY);
 
 		rc = list_too_many(cases[i].set, cases[i].cmd, pl, room,
-				   cases[i].call, ret, &err);
+				   cases[i].call, ret);
 		free(pl);
-		if (rc != -1) {
-			fprintf(stderr, "\n    %s: rc %d for %u entries where %zu fit\n",
+		if (rc != -EOVERFLOW) {
+			fprintf(stderr, "\n    %s: rc %d for %u entries where %zu fit, expected -EOVERFLOW\n",
 				cases[i].name, rc, claim, cases[i].room);
-			free(ret);
-			return -1;
-		}
-		if (err != EOVERFLOW) {
-			fprintf(stderr, "\n    %s: errno %d (%s), expected EOVERFLOW\n",
-				cases[i].name, err, strerror(err));
 			bad = 1;
 		}
 		for (j = 0; j < CANARY; j++) {
@@ -16880,8 +16717,8 @@ static int test_cmd_list_too_many_more(void)
  * Mock Wire Format Tests
  * ============================================================ */
 
-/* Identify, answered with len bytes of payload; errno in *err */
-static int identify_with(bool strict, size_t len, int *err)
+/* Identify, answered with len bytes of payload */
+static int identify_with(bool strict, size_t len)
 {
 	uint8_t payload[sizeof(struct cxlmi_cmd_identify_rsp) + 8];
 	struct cxlmi_cmd_identify_rsp id;
@@ -16893,9 +16730,7 @@ static int identify_with(bool strict, size_t len, int *err)
 	cxlmi_mock_set_strict(test_ep, strict);
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
 				payload, len);
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	*err = errno;
 	teardown();
 	return rc;
 }
@@ -16907,29 +16742,26 @@ static int identify_with(bool strict, size_t len, int *err)
 static int test_mock_strict_fixed_length(void)
 {
 	size_t full = sizeof(struct cxlmi_cmd_identify_rsp);
-	int rc, err;
+	int rc;
 
-	rc = identify_with(false, 10, &err);
+	rc = identify_with(false, 10);
 	ASSERT_EQ(rc, 0, "short, not strict: zero-filled");
-	rc = identify_with(false, full + 4, &err);
+	rc = identify_with(false, full + 4);
 	ASSERT_EQ(rc, 0, "long, not strict: cut off");
 
-	rc = identify_with(true, full, &err);
+	rc = identify_with(true, full);
 	ASSERT_EQ(rc, 0, "strict, of the right length");
-	rc = identify_with(true, 10, &err);
-	ASSERT_EQ(rc, -1, "strict, short");
-	ASSERT_EQ(err, EPROTO, "strict, short: errno");
-	rc = identify_with(true, full + 4, &err);
-	ASSERT_EQ(rc, -1, "strict, long");
-	ASSERT_EQ(err, EPROTO, "strict, long: errno");
-	rc = identify_with(true, 0, &err);
-	ASSERT_EQ(rc, -1, "strict, no payload");
-	ASSERT_EQ(err, EPROTO, "strict, no payload: errno");
+	rc = identify_with(true, 10);
+	ASSERT_EQ(rc, -EPROTO, "strict, short");
+	rc = identify_with(true, full + 4);
+	ASSERT_EQ(rc, -EPROTO, "strict, long");
+	rc = identify_with(true, 0);
+	ASSERT_EQ(rc, -EPROTO, "strict, no payload");
 	return 0;
 }
 
 /* Get Supported Logs, answered with len bytes of a one-entry payload */
-static int supported_logs_with(bool strict, size_t len, int *err,
+static int supported_logs_with(bool strict, size_t len,
 			       uint16_t *count, uint32_t *log_size)
 {
 	struct cxlmi_cmd_get_supported_logs_rsp *pl, *ret;
@@ -16946,9 +16778,7 @@ static int supported_logs_with(bool strict, size_t len, int *err,
 	cxlmi_mock_set_strict(test_ep, strict);
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS, pl,
 				len);
-	errno = 0;
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret);
-	*err = errno;
 	*count = ret->num_supported_log_entries;
 	*log_size = ret->entries[0].log_size;
 	teardown();
@@ -16969,22 +16799,21 @@ static int test_mock_strict_min_length(void)
 	size_t full = hdr + sizeof(struct cxlmi_supported_log_entry);
 	uint32_t log_size;
 	uint16_t count;
-	int rc, err;
+	int rc;
 
-	rc = supported_logs_with(false, 4, &err, &count, &log_size);
+	rc = supported_logs_with(false, 4, &count, &log_size);
 	ASSERT_EQ(rc, 0, "under the minimum, not strict: zero-filled");
 
-	rc = supported_logs_with(true, 4, &err, &count, &log_size);
-	ASSERT_EQ(rc, -1, "strict, under the minimum");
-	ASSERT_EQ(err, EPROTO, "strict, under the minimum: errno");
+	rc = supported_logs_with(true, 4, &count, &log_size);
+	ASSERT_EQ(rc, -EPROTO, "strict, under the minimum");
 
-	rc = supported_logs_with(true, full, &err, &count, &log_size);
+	rc = supported_logs_with(true, full, &count, &log_size);
 	ASSERT_EQ(rc, 0, "strict, the whole payload");
 	ASSERT_EQ(count, 1, "strict: entries");
 	ASSERT_EQ(log_size, 0x40, "strict: the entry's log size");
 
 	/* the header alone is enough for the transport: the count says 1 */
-	rc = supported_logs_with(true, hdr, &err, &count, &log_size);
+	rc = supported_logs_with(true, hdr, &count, &log_size);
 	ASSERT_EQ(rc, 0, "strict, at the minimum");
 	ASSERT_EQ(count, 1, "strict, at the minimum: entries");
 	return 0;
@@ -17018,10 +16847,8 @@ static int test_mock_strict_room_for_none(void)
 				junk, sizeof(junk));
 	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
 				NULL, 0);
-	errno = 0;
 	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
-	ASSERT_EQ(rc, -1, "a payload with room for none");
-	ASSERT_EQ(errno, EPROTO, "errno");
+	ASSERT_EQ(rc, -EPROTO, "a payload with room for none");
 	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
 	ASSERT_EQ(rc, 0, "no payload");
 	teardown();
@@ -17188,17 +17015,13 @@ static int test_mock_handler_reply(void)
 
 	/* a fixed-length reply of another length */
 	hd.answer.payload_size = 10;
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "short fixed-length reply");
-	ASSERT_EQ(errno, EPROTO, "short fixed-length reply: errno");
+	ASSERT_EQ(rc, -EPROTO, "short fixed-length reply");
 
 	/* a reply under the minimum */
 	hd.answer.payload_size = 4;
-	errno = 0;
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, logs);
-	ASSERT_EQ(rc, -1, "reply under the minimum");
-	ASSERT_EQ(errno, EPROTO, "reply under the minimum: errno");
+	ASSERT_EQ(rc, -EPROTO, "reply under the minimum");
 
 	/* a return code, and Background Operation Started */
 	hd.answer.payload = NULL;
@@ -17223,7 +17046,7 @@ static int test_mock_handler_reply(void)
 	return 0;
 }
 
-/* LOST: -1 with ETIMEDOUT, or the errno the handler gives */
+/* LOST: -ETIMEDOUT, or the negated errno the handler gives */
 static int test_mock_handler_lost(void)
 {
 	struct cxlmi_cmd_identify_rsp rsp = { 0 }, id;
@@ -17233,28 +17056,24 @@ static int test_mock_handler_lost(void)
 	ASSERT_EQ(handler_setup(CXLMI_MOCK_LOST), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "lost");
-	ASSERT_EQ(errno, ETIMEDOUT, "lost: errno");
+	ASSERT_EQ(rc, -ETIMEDOUT, "lost");
 
 	hd.answer.err = EHOSTUNREACH;
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "lost, with an errno");
-	ASSERT_EQ(errno, EHOSTUNREACH, "lost: the handler's errno");
+	ASSERT_EQ(rc, -EHOSTUNREACH, "lost, with an errno");
 
 	/* the largest errno value is 4095; past it, it is not an errno */
 	hd.answer.err = 4095;
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "lost, with errno 4095");
-	ASSERT_EQ(errno, 4095, "lost: errno 4095");
+	ASSERT_EQ(rc, -4095, "lost, with errno 4095");
 	hd.answer.err = 4096;
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "lost, with 4096");
-	ASSERT_EQ(errno, EINVAL, "lost: 4096 is not an errno");
+	ASSERT_EQ(rc, -EINVAL, "lost, with 4096");
+	/* the errno, not the value the command fails with: not -EIO */
+	hd.answer.err = -EIO;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -EINVAL, "lost, with -EIO");
 
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	ASSERT_EQ(returned, 0, "the queued response is left");
@@ -17291,7 +17110,6 @@ static int test_mock_handler_bad(void)
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		hd.answer.bad = cases[i].bad;
 		hd.answer.payload = big;
-		errno = 0;
 		switch (cases[i].cmd) {
 		case 0:
 			hd.answer.payload_size = sizeof(limit);
@@ -17318,9 +17136,9 @@ static int test_mock_handler_bad(void)
 								&sw);
 			break;
 		}
-		if (rc != -1 || errno != EPROTO) {
-			fprintf(stderr, "\n    ASSERT FAILED: %s: %d, errno %d\n",
-				cases[i].what, rc, errno);
+		if (rc != -EPROTO) {
+			fprintf(stderr, "\n    ASSERT FAILED: %s: %d\n",
+				cases[i].what, rc);
 			return 1;
 		}
 	}
@@ -17330,7 +17148,7 @@ static int test_mock_handler_bad(void)
 	hd.answer.rc = CXLMI_RET_BUSY;
 	hd.answer.payload_size = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "wrong tag, busy");
+	ASSERT_EQ(rc, -EPROTO, "wrong tag, busy");
 	/* the length only after it */
 	hd.answer.bad = CXLMI_MOCK_BAD_LENGTH;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
@@ -17356,17 +17174,13 @@ static int test_mock_handler_unknown(void)
 
 	ASSERT_EQ(handler_setup((enum cxlmi_mock_action)42), 0,
 		  "setup failed");
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "unknown action");
-	ASSERT_EQ(errno, EINVAL, "unknown action: errno");
+	ASSERT_EQ(rc, -EINVAL, "unknown action");
 
 	hd.answer.action = CXLMI_MOCK_BAD;
 	hd.answer.bad = CXLMI_MOCK_BAD_TRUNCATED + 1;
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, -1, "unknown bad kind");
-	ASSERT_EQ(errno, EINVAL, "unknown bad kind: errno");
+	ASSERT_EQ(rc, -EINVAL, "unknown bad kind");
 	teardown();
 	return 0;
 }
@@ -17384,14 +17198,11 @@ static long ms_since(const struct timespec *t0)
 static int timed_identify(struct cxlmi_cmd_identify_rsp *id, long *ms)
 {
 	struct timespec t0;
-	int rc, err;
+	int rc;
 
 	clock_gettime(CLOCK_MONOTONIC, &t0);
-	errno = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, id);
-	err = errno;	/* clock_gettime() may change it, even on success */
 	*ms = ms_since(&t0);
-	errno = err;
 	return rc;
 }
 
@@ -17426,8 +17237,7 @@ static int test_mock_handler_delay(void)
 	hd.answer.action = CXLMI_MOCK_LOST;
 	hd.answer.err = ECONNRESET;
 	rc = timed_identify(&id, &ms);
-	ASSERT_EQ(rc, -1, "lost, delayed");
-	ASSERT_EQ(errno, ECONNRESET, "lost, delayed: errno");
+	ASSERT_EQ(rc, -ECONNRESET, "lost, delayed");
 	ASSERT_TRUE(ms >= 55 && ms < 900, "lost: waited for the delay");
 
 	/* no timeout: the delay is waited out whatever it is */
@@ -17458,14 +17268,12 @@ static int test_mock_handler_delay_timeout(void)
 	hd.answer.payload_size = sizeof(mine);
 	hd.answer.delay_ms = 3000;
 	rc = timed_identify(&id, &ms);
-	ASSERT_EQ(rc, -1, "too late");
-	ASSERT_EQ(errno, ETIMEDOUT, "too late: errno");
+	ASSERT_EQ(rc, -ETIMEDOUT, "too late");
 	ASSERT_TRUE(ms >= 95 && ms < 1500, "gave up at the timeout");
 
 	hd.answer.delay_ms = 100;
 	rc = timed_identify(&id, &ms);
-	ASSERT_EQ(rc, -1, "at the timeout");
-	ASSERT_EQ(errno, ETIMEDOUT, "at the timeout: errno");
+	ASSERT_EQ(rc, -ETIMEDOUT, "at the timeout");
 
 	/* a queued response passed on to is used up all the same */
 	hd.answer.action = CXLMI_MOCK_PASS;
@@ -17473,8 +17281,7 @@ static int test_mock_handler_delay_timeout(void)
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
 	rc = timed_identify(&id, &ms);
-	ASSERT_EQ(rc, -1, "passed on, too late");
-	ASSERT_EQ(errno, ETIMEDOUT, "passed on, too late: errno");
+	ASSERT_EQ(rc, -ETIMEDOUT, "passed on, too late");
 	ASSERT_TRUE(ms >= 95 && ms < 1500, "passed on: gave up at the timeout");
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	ASSERT_EQ(returned, 1, "the queued response is used up");
@@ -17737,12 +17544,6 @@ static unsigned int acks_sent(struct cxlmi_endpoint *ep)
 	cxlmi_mock_get_last_ack(ep, &count, NULL, NULL, NULL, NULL);
 	return count;
 }
-
-#define ASSERT_ERR(call, err, msg) do {					\
-	errno = 0;							\
-	ASSERT_EQ((call), -1, msg);					\
-	ASSERT_EQ(errno, (err), msg ": errno");				\
-} while (0)
 
 /* @call fails with the negative errno -@err */
 #define ASSERT_NERR(call, err, msg) ASSERT_EQ((call), -(err), msg)
@@ -18194,14 +17995,14 @@ static int test_notify_during_command(void)
 	}
 
 	cd.action_0100 = CXLMI_MOCK_LOST;
-	ASSERT_ERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
 		   ETIMEDOUT, "no reply");
 	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
 		  "delivered, the command lost");
 
 	cd.action_0100 = CXLMI_MOCK_REPLY;
 	cd.delay_0100 = NOTIFY_TIMEOUT_MS;
-	ASSERT_ERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
 		   ETIMEDOUT, "a reply too late");
 	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
 		  "delivered, the reply too late");

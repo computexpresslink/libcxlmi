@@ -392,8 +392,12 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 				      rsp.payload_size, rsp.bad);
 		return true;
 	case CXLMI_MOCK_LOST:
-		/* errno values end at 4095: a larger one is not an errno */
-		if (rsp.err > 4095)
+		/*
+		 * errno values are 1 to 4095: a larger one is not an errno,
+		 * and a negative one is what the command fails with, not
+		 * the errno
+		 */
+		if (rsp.err < 0 || rsp.err > 4095)
 			break;
 		if (rsp_msg && rsp_msg_sz)
 			memset(rsp_msg, 0, rsp_msg_sz);

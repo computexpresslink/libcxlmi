@@ -1277,12 +1277,12 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	bool fmapi_cmd = cxlmi_cmd_is_fmapi(req_msg->command_set);
 
 	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep))
-		return cxlmi_errno_compat(-EOPNOTSUPP);
+		return -EOPNOTSUPP;
 
 	/* ensure a valid tunnel path before anything else */
 	hops = tunnel_num_hops(ti);
 	if (hops < 0)
-		return cxlmi_errno_compat(hops);
+		return hops;
 
 	/*
 	 * Over MCTP every hop of a tunnel is an FM-API command (5300h or
@@ -1290,7 +1290,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	 */
 	if (hops && ep->transport_data && !cxlmi_is_mock_endpoint(ep) &&
 	    !cxlmi_endpoint_has_fmapi(ep))
-		return cxlmi_errno_compat(-EOPNOTSUPP);
+		return -EOPNOTSUPP;
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_insert_delay(ep);
@@ -1317,7 +1317,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_record_resp_time(ep);
 
-	return cxlmi_errno_compat(rc);
+	return rc;
 }
 
 CXLMI_EXPORT void cxlmi_set_probe_enabled(struct cxlmi_ctx *ctx, bool enabled)
@@ -1341,7 +1341,7 @@ static int endpoint_probe_identify(struct cxlmi_endpoint *ep,
 	struct cxlmi_cmd_identify_rsp id;
 	int rc;
 
-	rc = cxlmi_compat_to_errno(cxlmi_cmd_identify(ep, NULL, &id));
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
 	if (identified)
 		*identified = !rc;
 	if (rc)

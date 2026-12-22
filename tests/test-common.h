@@ -148,15 +148,20 @@ static const uint8_t CEL_UUID[16] = CXLMI_LOG_UUID_CEL;
 static const uint8_t VENDOR_DEBUG_UUID[16] = CXLMI_LOG_UUID_VENDOR_DEBUG;
 
 /*
- * Check if return code indicates command not supported
+ * Check if return code indicates command not supported: the device's
+ * return codes for a command it does not take, or the kernel's refusal to
+ * send it. The kernel refuses with an errno of its own, which may be
+ * EPERM, ENOTTY, EBUSY, EINVAL or ETIMEDOUT under QEMU, and is not told
+ * apart here. A reply that libcxlmi cannot read (-EPROTO) or that lists
+ * more than was asked for (-EOVERFLOW) is the device's fault, not a
+ * command it lacks: that is a failure.
  */
 static inline bool is_unsupported(int rc)
 {
 	if (rc == CXLMI_RET_UNSUPPORTED ||
-	    rc == CXLMI_RET_MBUNSUPPORTED ||
-	    rc < 0)  /* negative errno means kernel doesn't support this command */
+	    rc == CXLMI_RET_MBUNSUPPORTED)
 		return true;
-	return false;
+	return rc < 0 && rc != -EPROTO && rc != -EOVERFLOW;
 }
 
 /*
@@ -165,7 +170,7 @@ static inline bool is_unsupported(int rc)
 static inline const char *rc_str(int rc)
 {
 	if (rc < 0)
-		return "ioctl error";
+		return strerror(-rc);
 	return cxlmi_cmd_retcode_tostr(rc);
 }
 

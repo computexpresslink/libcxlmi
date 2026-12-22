@@ -479,8 +479,8 @@ if rc == cxlmi.CXLMI_RET_SUCCESS:
 Security Receive takes its output buffer's size by reference the same way,
 but has no minimum length (no `ret_min` argument): on entry the size is the
 longest Data accepted, and on success it is set to the length of the Data
-the device returned. Data longer than the buffer fails with -1 and errno
-`EPROTO`:
+the device returned. Data longer than the buffer fails with
+`-errno.EPROTO`:
 
 ```python
 import ctypes
@@ -677,7 +677,7 @@ msg = cxlmi.string_cast(ptr)
 ```
 
   `cxlmi_cmd_retcode_tostr()` never returns `NULL`: for a code that CXL r4.0 Table 8-208 does not define, or a negative
-  value, it returns "unknown return code". A command's return of `-1` is not a return code: check for it first.
+  value, it returns "unknown return code". A command's negative return is not a return code but a negative errno (`-errno.ETIMEDOUT`, ...): check for it first, and use `os.strerror(-rc)` for it.
 
 - If a C function allocates memory that the caller must free (rare and always documented in the C API), the bindings
   will generally expose a matching free function. Only call the free function if the C API specifies the caller owns

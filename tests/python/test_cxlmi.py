@@ -606,7 +606,7 @@ class TestVendorSpecific(unittest.TestCase):
         size = ctypes.c_size_t(ctypes.sizeof(out))
         rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC011, None, 0,
                                              out, 4, ctypes.byref(size))
-        self.assertEqual(rc, -1)
+        self.assertEqual(rc, -errno.EPROTO)
         self.assertEqual(size.value, 8)
 
     def test_input_and_fixed_reply(self):
@@ -668,7 +668,7 @@ class TestSecurityReceive(unittest.TestCase):
         rc = cxlmi.cxlmi_cmd_memdev_security_receive(self.ep, None,
                                                      ctypes.byref(self.req),
                                                      out, ctypes.byref(size))
-        self.assertEqual(rc, -1)
+        self.assertEqual(rc, -errno.EPROTO)
         self.assertEqual(size.value, 4)
 
     def test_empty_reply_no_buffer(self):

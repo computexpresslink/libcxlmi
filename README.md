@@ -363,37 +363,39 @@ buffer. Next are a few examples for sending commands directly.
    ```
 
 When sending a command to a device, a return of `0` indicates success.
-Otherwise `-1` is returned to indicate a problem sending the command, while
-`> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`
+Otherwise a negative errno value (such as `-ETIMEDOUT`) is returned to
+indicate a problem sending the command, while `> 0` corresponds to the CXL defined returned code `cxlmi_cmd_retcode`
 (through a tunnel, that of the tunneled command or of the Tunnel Management
 Command or Fabric Crawl Out of any hop), which can be translated to a string with
 `cxlmi_cmd_retcode_tostr()`. It never returns `NULL`: a code that CXL r4.0
 Table 8-208 does not define, such as one from a device of a later revision,
-gives "unknown return code". `-1` is not a return code, so check for it, and
-`errno`, first.
+gives "unknown return code". A negative value is not a return code, so check
+for it first; `strerror(-rc)` describes it. The library's functions that
+return an `int` do not use `errno`: do not read it after calling one. Those
+that return a pointer, such as `cxlmi_new_ctx()` and `cxlmi_open()`, return
+`NULL` with `errno` set on failure.
 Upon error, the return payload is undefined and should be considered invalid.
 Over MCTP, a command that gets no reply within the endpoint's timeout returns
-`-1` with `errno` set to `ETIMEDOUT`. A reply with another tag answers another
+`-ETIMEDOUT`. A reply with another tag answers another
 request, such as one that came after its command timed out: it is discarded,
 and the command keeps waiting for its own reply. A command whose reply fails
 the library's other checks (it is not a response, a reply it carries through
 a tunnel has another tag, it answers another command, its length does not
 match the command's or its own payload length field, or it does not hold the
-list entries or bytes it says it holds) returns `-1` with `errno` set to
-`EPROTO`. So does a command over the Linux mailbox ioctl whose return value
+list entries or bytes it says it holds) returns `-EPROTO`. So does a command over the Linux mailbox ioctl whose return value
 from the kernel is wider than a 16-bit return code, a command tunnelled over
 that ioctl whose reply fails those checks, and a tunnelled command, over either
 transport, whose reply fails the check of a hop's Response Length against
 the reply it carries. A command whose reply says it holds more list entries,
-or bytes, than were asked for or than the result has room for returns `-1`
-with `errno` set to `EOVERFLOW`, whether or not the reply carries that many:
+or bytes, than were asked for or than the result has room for returns
+`-EOVERFLOW`, whether or not the reply carries that many:
 it is not taken for a malformed one, but there is no room for what it lists,
 and the same request is answered the same way again. A command that is
 refused before anything is sent
-returns `-1` with `errno` set to `EINVAL` if its `struct cxlmi_tunnel_info`
+returns `-EINVAL` if its `struct cxlmi_tunnel_info`
 is not a path the library can send (for example a hop's ID too large for its
-type, or a hop after the end of the path that is not 0), to `E2BIG` if a message to tunnel
-is larger than a 16-bit Command Size, or to `EOPNOTSUPP` if the endpoint does
+type, or a hop after the end of the path that is not 0), `-E2BIG` if a message to tunnel
+is larger than a 16-bit Command Size, or `-EOPNOTSUPP` if the endpoint does
 not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`) and the command is
 an FM-API command or, over MCTP, is sent through a tunnel (each hop of a
 tunnel is a Tunnel Management Command or a Fabric Crawl Out, both FM-API
@@ -421,13 +423,14 @@ verify, when appropriate, against the `CXLMI_RET_BACKGROUND` value.
    }
    ```
 
-Over the Linux mailbox ioctl, a command the kernel refuses returns `-1` with
-the kernel's `errno`, as `CXL_MEM_SEND_COMMAND` gives it: `EPERM` for a raw
-command it does not take, `ENOTTY` for a named command the device does not
-list in its Command Effects Log, `EBUSY` for one the kernel keeps to itself
-or whose input it does not allow, `ENOMEM` for a size it does not take, and
-`EINVAL` for an input larger than the mailbox payload, or, raw, an output
-larger than it. The library does not send a refused command another way.
+Over the Linux mailbox ioctl, a command the kernel refuses returns the
+kernel's `errno`, negated, as `CXL_MEM_SEND_COMMAND` gives it: `-EPERM` for
+a raw command it does not take, `-ENOTTY` for a named command the device
+does not list in its Command Effects Log, `-EBUSY` for one the kernel keeps
+to itself or whose input it does not allow, `-ENOMEM` for a size it does
+not take, and `-EINVAL` for an input larger than the mailbox payload, or,
+raw, an output larger than it. The library does not send a refused command
+another way.
 
 Note that CXL does not specify background contexts, so users polling for
 bg command completions can race with hardware starting a new command.
@@ -453,8 +456,8 @@ the FM-API socket cannot be opened.
 This will impact, for example, on whether or not tunneling is available as a
 form of sending commands. Naturally, if FM-API is disabled/unsupported, any
 FM-API command, and over MCTP any tunneled command, will fail. One distinction
-is that if disabled by the user, the failure is at the library level (`-1` with
-`errno` set to `EOPNOTSUPP`), while unsupported is the expected hardware
+is that if disabled by the user, the failure is at the library level
+(`-EOPNOTSUPP`), while unsupported is the expected hardware
 return via `CXLMI_RET_UNSUPPORTED`.
 
 Event Notifications
@@ -557,7 +560,7 @@ and hence provides more safety by the CXL driver itself.
   as one of its named commands, which it checks and which need nothing
   more, or as a raw command, which it only takes when built with
   `CONFIG_CXL_MEM_RAW_COMMANDS=y` and not under kernel lockdown, and
-  refuses otherwise with `EPERM`. An `ioctl` endpoint sends the opcodes
+  refuses otherwise with `-EPERM`. An `ioctl` endpoint sends the opcodes
   the kernel has named commands for as those, and every other one raw.
   Which way an opcode goes is fixed at open, by what
   `CXL_MEM_QUERY_COMMANDS` lists: a refused command is not sent the other
@@ -583,12 +586,12 @@ and hence provides more safety by the CXL driver itself.
 
   So with raw commands off, these are what an `ioctl` endpoint can send;
   Identify (`0001h`), Background Operation Status, the event, firmware
-  transfer and every other command fail with `EPERM`.
+  transfer and every other command fail with `-EPERM`.
 
   A named command must be one the device lists in its Command Effects Log,
-  or the kernel refuses it with `ENOTTY` (sent raw, the device answered
+  or the kernel refuses it with `-ENOTTY` (sent raw, the device answered
   Unsupported). The kernel refuses Set LSA and Set Shutdown State with
-  `EBUSY` while its NVDIMM bridge (`CONFIG_CXL_PMEM`) has the device, Clear
+  `-EBUSY` while its NVDIMM bridge (`CONFIG_CXL_PMEM`) has the device, Clear
   Log for any log but the Vendor Debug Log, and Set Partition Info with
   Immediate set. Set Partition Info is sent with 10 bytes of input: the
   kernel takes no other size, though Table 8-311 has 9, so the library
@@ -606,19 +609,19 @@ and hence provides more safety by the CXL driver itself.
   made Get Poison List, Inject Poison, Clear Poison, Scan Media and Get
   Scan Media Results named commands no more (on 5.14 to 6.3 they go
   named), and refuses them raw, as it already did Scan Media and Get Scan
-  Media Results: they fail with `EPERM`, as the kernel keeps poison and
+  Media Results: they fail with `-EPERM`, as the kernel keeps poison and
   media scanning to itself, or, Get Poison List and Get Scan Media
-  Results, with `EINVAL` when the mailbox payload is smaller than the
+  Results, with `-EINVAL` when the mailbox payload is smaller than the
   output the library asks for, which the kernel checks first. Raw, it
   also refuses Activate FW and the Sanitize and security command sets
   (`44h`-`46h`), which have no named commands, unless its
   `raw_allow_all` debugfs switch is set; and Set
   Partition Info, Set LSA and Set Shutdown State, which go named, and so
-  get the named commands' checks (`EBUSY`, `ENOTTY`) even with that
+  get the named commands' checks (`-EBUSY`, `-ENOTTY`) even with that
   switch set. Get Supported Features, Get Feature and Set Feature have no
   named commands, and from Linux 7.3 the kernel refuses them raw too: it
   gives them to its CXL fwctl driver (`/dev/fwctl/`), which the library
-  does not use, so over the ioctl they fail with `EPERM`. Over MCTP none
+  does not use, so over the ioctl they fail with `-EPERM`. Over MCTP none
   of this applies.
 
 - What CXL version does this library support? Similar to how qemu and the kernel

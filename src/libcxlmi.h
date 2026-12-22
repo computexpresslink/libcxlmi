@@ -26,7 +26,7 @@ struct cxlmi_endpoint;
  * Create the top-level library handle for tracking subsequent
  * endpoint objects.
  *
- * Return: new context object, or NULL on failure.
+ * Return: new context object, or NULL with errno set to ENOMEM.
  *
  * See &cxlmi_free_ctx.
  */
@@ -525,13 +525,14 @@ enum cxlmi_cmd_retcode {
  *
  * Returned string is const, and should not be free()ed.
  *
- * A command's return of -1 is not a return code: check for it, and errno,
- * before calling this. Of a command's errno values, EPROTO is a reply that
- * is malformed (one that is not a response to the command, or that does
- * not hold what it says it holds) and EOVERFLOW a reply that lists more
- * entries, or bytes, than were asked for or than the result has room for:
- * the list count is checked before the reply's length, so such a reply is
- * EOVERFLOW whether or not it carries that many.
+ * A command's negative return is not a return code but a negative errno:
+ * check for it before calling this, and use strerror(-rc) for it. Of
+ * those, -EPROTO is a reply that is malformed (one that is not a response
+ * to the command, or that does not hold what it says it holds) and
+ * -EOVERFLOW a reply that lists more entries, or bytes, than were asked
+ * for or than the result has room for: the list count is checked before
+ * the reply's length, so such a reply is -EOVERFLOW whether or not it
+ * carries that many.
  *
  * Return: a string describing the return code. For a code CXL r4.0 Table
  * 8-208 does not define, such as one of a later revision or a negative
@@ -681,7 +682,7 @@ struct cxlmi_tunnel_hop {
  * The path ends at the first hop of type %CXLMI_TUNNEL_HOP_NONE, and the
  * hops after it must be 0. A zeroed struct, like a NULL one, sends the
  * command to the endpoint itself. A path the library can't send, e.g. an
- * @id too large for its type, fails the command with errno EINVAL before
+ * @id too large for its type, fails the command with -EINVAL before
  * anything is sent.
  *
  * Components limit how many hops they forward through (three for a
@@ -1051,7 +1052,7 @@ int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
 
 /*
  * @ret of cxlmi_cmd_get_supported_logs() has room for this many entries. A
- * device that reports more fails the command with errno EOVERFLOW: read a
+ * device that reports more fails the command with -EOVERFLOW: read a
  * longer list with cxlmi_cmd_get_supported_logs_sublist().
  */
 #define CXLMI_MAX_SUPPORTED_LOGS 7
@@ -1078,7 +1079,7 @@ int cxlmi_cmd_populate_log(struct cxlmi_endpoint *ep,
 			   struct cxlmi_cmd_populate_log_req *in);
 /*
  * @ret has room for @in->max_supported_log_entries entries. A device that
- * returns more fails the command with errno EOVERFLOW.
+ * returns more fails the command with -EOVERFLOW.
  */
 int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
@@ -1096,7 +1097,7 @@ int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
  * is less than 30h.
  *
  * @ret has room for @in->count / 30h entries. A device that reports more
- * fails the command with errno EOVERFLOW.
+ * fails the command with -EOVERFLOW.
  */
 int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1121,10 +1122,10 @@ int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
  * @params_sz: size of @in->params, 0 for an operation without parameters.
  *
  * Return: 0 on success; CXLMI_RET_BACKGROUND if the device starts the
- * operation in the background, over MCTP (through the kernel's mailbox
- * ioctl, the kernel handles a background operation itself and does not
- * report it started); another CXL return code; or -1 with errno set,
- * EINVAL if the parameters do not fit in a request.
+ * operation in the background, over MCTP or through a tunnel (sent
+ * directly through the kernel's mailbox ioctl, the kernel handles a
+ * background operation itself and does not report it started); another CXL return code; or a negative errno:
+ * -EINVAL if the parameters do not fit in a request.
  */
 int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1139,7 +1140,7 @@ int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
  *	secondary FMs. Each PID is bits 11:0 of its field, FFFh if none is
  *	assigned or registered.
  *
- * Return: 0 on success; a CXL return code; or -1 on failure.
+ * Return: 0 on success; a CXL return code; or a negative errno on failure.
  */
 int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1159,7 +1160,7 @@ int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
  *	bits 11:0 of its field, FFFh if no FM is registered.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if the device
- * refuses the operation; or -1 on failure.
+ * refuses the operation; or a negative errno on failure.
  */
 int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1180,9 +1181,9 @@ int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
  * Read a CDAT larger than one response in pieces, advancing Start Byte,
  * until Total CDAT Size bytes have been read.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if
- * @in->num_bytes does not fit in a response, EOVERFLOW if the device
- * reports more bytes than @in->num_bytes, or EPROTO if it reports more
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * @in->num_bytes does not fit in a response, -EOVERFLOW if the device
+ * reports more bytes than @in->num_bytes, or -EPROTO if it reports more
  * bytes than it returned.
  */
 int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
@@ -1230,7 +1231,7 @@ int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 
 /*
  * @ret has room for CXLMI_MAX_POISON_RECORDS Media Error Records. A device
- * that reports more fails the command with errno EOVERFLOW.
+ * that reports more fails the command with -EOVERFLOW.
  */
 #define CXLMI_MAX_POISON_RECORDS 256
 int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
@@ -1252,7 +1253,7 @@ int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 			 struct cxlmi_cmd_memdev_scan_media_req *in);
 /*
  * @ret has room for CXLMI_MAX_SCAN_MEDIA_RECORDS Media Error Records. A
- * device that reports more fails the command with errno EOVERFLOW.
+ * device that reports more fails the command with -EOVERFLOW.
  */
 #define CXLMI_MAX_SCAN_MEDIA_RECORDS 256
 int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
@@ -1265,7 +1266,7 @@ int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 /*
  * @ret has room for @in->discovery_osa.num_ops entries. A device that
- * returns more fails the command with errno EOVERFLOW.
+ * returns more fails the command with -EOVERFLOW.
  */
 int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -1306,14 +1307,14 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
  * transport. Over the Linux mailbox ioctl, that room (and that of the
  * tunnel responses carrying it) may not exceed the mailbox payload size,
  * which /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails
- * the ioctl with EINVAL. The kernel also refuses Security Passthrough
- * (46h) sent directly as a raw command, with EPERM, unless its
- * raw_allow_all debugfs option is set.
+ * the ioctl, and the command, with -EINVAL. The kernel also refuses
+ * Security Passthrough (46h) sent directly as a raw command, with -EPERM,
+ * unless its raw_allow_all debugfs option is set.
  *
  * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
- * device did not complete the command; -1 with errno set on any other
- * failure: EINVAL if the arguments do not fit together (nothing is sent),
- * EPROTO if the Data is longer than *@ret_size or the reply is malformed.
+ * device did not complete the command; a negative errno on any other
+ * failure: -EINVAL if the arguments do not fit together (nothing is sent),
+ * -EPROTO if the Data is longer than *@ret_size or the reply is malformed.
  */
 int cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
@@ -1356,7 +1357,7 @@ int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
  * At most 8 extents are asked for at a time: @in->extent_cnt above 8 asks
  * for 8, and @ret has room for that many. 0 asks for none, for the Total
  * Extent Count and Generation Number alone. A device that returns more
- * extents than were asked for fails the command with errno EOVERFLOW.
+ * extents than were asked for fails the command with -EOVERFLOW.
  */
 int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -1415,9 +1416,9 @@ int cxlmi_cmd_fmapi_get_domain_validation_sv(struct cxlmi_endpoint *ep,
  * On success the library has checked that the blocks fill the reply
  * exactly. Bytes of @ret past the reply are set to 0.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if
- * vPPB List Limit or Number of VCSs is 0, EOVERFLOW if the reply's Number
- * of VCSs is more than @in->num_vcs, or EPROTO if the reply is not Number
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
+ * vPPB List Limit or Number of VCSs is 0, -EOVERFLOW if the reply's Number
+ * of VCSs is more than @in->num_vcs, or -EPROTO if the reply is not Number
  * of VCSs blocks that fill it exactly.
  */
 int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
@@ -1470,8 +1471,8 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
  *	(Bit[23] of the field at 01h set), Return Data is not valid and is
  *	not copied.
  *
- * Return: the CXL return code, or -1 with errno set; EOVERFLOW if a
- * read's Return Size is more than was asked for, EPROTO if it is more than
+ * Return: the CXL return code, or a negative errno; -EOVERFLOW if a
+ * read's Return Size is more than was asked for, -EPROTO if it is more than
  * the reply carries.
  */
 int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
@@ -1520,7 +1521,7 @@ int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 /*
  * LD Map Length is Min(LD Map List Limit, Number of LDs - Start LD ID)
  * (CXL r4.0 Table 7-61). A device whose LD Map Length is more than
- * @in->ld_map_list_limit fails the command with errno EOVERFLOW. @ret then
+ * @in->ld_map_list_limit fails the command with -EOVERFLOW. @ret then
  * holds Number of LDs, Number of Heads and Start LD ID as the device
  * returned them, an LD Map Length of 0 and none of the LD Map.
  */
@@ -1574,7 +1575,7 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
  *	Avoidance, bit 6 Vendor-specific Routing Mode 1, bit 7 Vendor-specific
  *	Routing Mode 2.
  *
- * Return: 0 on success; a CXL return code; or -1 with errno set.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1601,11 +1602,11 @@ int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
  * set to 0.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if the target is
- * a nonexistent switch port or a PID with no valid DRT entry; or -1, with
- * errno EINVAL if Target Type is reserved, Command Size is less than a CCI
- * message header or @ret_msg_size does not fit in a response, EOVERFLOW
- * if the Response Length is more than @ret_msg_size, or EPROTO if it is
- * more than the switch returned.
+ * a nonexistent switch port or a PID with no valid DRT entry; or a
+ * negative errno: -EINVAL if Target Type is reserved, Command Size is less
+ * than a CCI message header or @ret_msg_size does not fit in a response,
+ * -EOVERFLOW if the Response Length is more than @ret_msg_size, or -EPROTO
+ * if it is more than the switch returned.
  */
 int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1625,9 +1626,9 @@ int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
  *	Device Type in bits 15:12. It must have room for @in->num_ports
  *	blocks.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more blocks than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more blocks than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1651,9 +1652,9 @@ int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
  * The list does not include the PID assigned to the switch itself with
  * Claim Ownership.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more targets than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more targets than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1675,7 +1676,7 @@ int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
  *
  * Return: 0 on success; a CXL return code, Invalid Input if a target is
  * invalid or a PID is already assigned to another target in the switch;
- * or -1, with errno EINVAL if Operation is reserved.
+ * or a negative errno: -EINVAL if Operation is reserved.
  */
 int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1695,7 +1696,7 @@ int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
  *
  * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
  * command in the background, in which case @ret is not written; another
- * CXL return code; or -1 with errno set.
+ * CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1717,8 +1718,8 @@ int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
  *	given.
  *
  * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
- * command in the background; another CXL return code; or -1, with errno
- * EINVAL if Operation is reserved.
+ * command in the background; another CXL return code; or a negative errno:
+ * -EINVAL if Operation is reserved.
  */
 int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1737,8 +1738,8 @@ int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
  *	physical port that uses the table. Reserved bits and bytes are
  *	returned as 0. It must have room for @in->num_descriptors entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more descriptors than were requested, or EPROTO if fewer
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more descriptors than were requested, or -EPROTO if fewer
  * than it reports.
  */
 int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
@@ -1759,9 +1760,9 @@ int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
  *	port or RGT entry index. Reserved bits and bytes are returned as 0.
  *	It must have room for @in->num_entries entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more entries than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1776,7 +1777,7 @@ int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
  *	Entries, Start Entry, and a DRT Entry List of that many entries, in
  *	the format of Get DRT. Reserved bits and bytes are sent as 0.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if an
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if an
  * Entry Type is reserved (3h).
  */
 int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
@@ -1799,9 +1800,9 @@ int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
  *	(bits 5:3). Reserved bits and bytes are returned as 0. It must have
  *	room for @in->num_entries entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more entries than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1817,7 +1818,7 @@ int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
  *	the format of Get RGT. Reserved bits and bytes are sent as 0; the
  *	Dynamic Routing Mode is sent as given.
  *
- * Return: 0 on success; a CXL return code; or -1 with errno set.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1835,7 +1836,7 @@ int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
  *	PID of the vPPB (bits 11:0, FFFh if unassigned), and the Fabric Base
  *	and Fabric Limit HPAs of the LDST. Reserved bits are returned as 0.
  *
- * Return: 0 on success; a CXL return code; or -1 with errno set.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1852,7 +1853,7 @@ int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
  *	aligned to the segment size; a value of 0 disables the LDST/IDT
  *	decoder. Reserved bits are sent as 0.
  *
- * Return: 0 on success; a CXL return code; or -1 with errno set.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1875,9 +1876,9 @@ int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
  *	Reserved bits and bytes are returned as 0. It must have room for
  *	@in->seg_count entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more entries than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1895,7 +1896,7 @@ int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint *ep,
  *	Granularity encodings are sent as given.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if access to a
- * DPID is not enabled in the LDST Access Vector; or -1 with errno set.
+ * DPID is not enabled in the LDST Access Vector; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_ldst_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1914,9 +1915,9 @@ int cxlmi_cmd_fmapi_set_ldst_segment_entries(struct cxlmi_endpoint *ep,
  *	Reserved bits are returned as 0. It must have room for
  *	@in->idt_entry_count entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more entries than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1932,7 +1933,7 @@ int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
  *	and that many DPIDs (bits 11:0), from 8h. Reserved bits and bytes
  *	are sent as 0.
  *
- * Return: 0 on success; a CXL return code; or -1 with errno set.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1953,9 +1954,9 @@ int cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
  *	(bits 2:0) and Device (bits 7:3) Numbers. Reserved bits are returned
  *	as 0. It must have room for @in->entry_count entries.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EOVERFLOW if the
- * switch returns more entries than were requested, or EPROTO if fewer
- * than it reports.
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
+ * the switch returns more entries than were requested, or -EPROTO if fewer than
+ * it reports.
  */
 int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1973,7 +1974,7 @@ int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint *ep,
  *	are sent as 0.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if access to a
- * DPID is not enabled in the LDST Access Vector; or -1 with errno set.
+ * DPID is not enabled in the LDST Access Vector; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1992,8 +1993,8 @@ int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint *ep,
  *	enabled. It must have room for @in->num_bytes bytes.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector; or -1, with errno EOVERFLOW if the switch returns
- * more bytes than were requested, or EPROTO if fewer than it reports.
+ * exceeds the vector; or a negative errno: -EOVERFLOW if the switch returns
+ * more bytes than were requested, or -EPROTO if fewer than it reports.
  */
 int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2011,8 +2012,8 @@ int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *ep,
  *	room for @in->num_bytes bytes.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector; or -1, with errno EOVERFLOW if the switch returns
- * more bytes than were requested, or EPROTO if fewer than it reports.
+ * exceeds the vector; or a negative errno: -EOVERFLOW if the switch returns
+ * more bytes than were requested, or -EPROTO if fewer than it reports.
  */
 int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2029,7 +2030,7 @@ int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
  *	Operation (bits 14:12: 0h enables, 1h disables access to the PID in
  *	the LAV). Reserved bits and bytes are sent as 0.
  *
- * Return: 0 on success; a CXL return code; or -1, with errno EINVAL if the
+ * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if the
  * Operation is reserved.
  */
 int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
@@ -2062,9 +2063,9 @@ int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
  * copies no more than was asked for.
  *
  * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
- * component did not complete the command; -1 with errno set on any other
- * failure, including a reply shorter than @ret_min (EPROTO) and arguments
- * that do not fit together (EINVAL).
+ * component did not complete the command; a negative errno on any other
+ * failure, including a reply shorter than @ret_min (-EPROTO) and arguments
+ * that do not fit together (-EINVAL).
  */
 int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,

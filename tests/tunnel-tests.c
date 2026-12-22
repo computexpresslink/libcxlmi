@@ -173,17 +173,12 @@ static void env_close(struct env *e)
 	fclose(e->log);
 }
 
-/* Identify (0001h), with errno preset to SENTINEL */
+/* Identify (0001h) into a zeroed @id */
 static int identify(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
-		    struct cxlmi_cmd_identify_rsp *id, int *err)
+		    struct cxlmi_cmd_identify_rsp *id)
 {
-	int rc;
-
 	memset(id, 0, sizeof(*id));
-	errno = SENTINEL;
-	rc = cxlmi_cmd_identify(ep, ti, id);
-	*err = errno;
-	return rc;
+	return cxlmi_cmd_identify(ep, ti, id);
 }
 
 /* the payload fake-transport.c fills in: bytes 1, 2, 3, ... */
@@ -198,13 +193,13 @@ static void test_direct(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_tunnel_info zero;
-	int t, rc, err, z;
+	int t, rc, z;
 
 	for (t = 0; t < T_NR; t++) {
 		for (z = 0; z < 2; z++) {
 			memset(&zero, 0, sizeof(zero));
 			fake_reset();
-			rc = identify(e->ep[t], z ? &zero : NULL, &id, &err);
+			rc = identify(e->ep[t], z ? &zero : NULL, &id);
 			check(rc == 0 && identify_parsed(&id) &&
 			      fake.top_opcode == 0x0001 &&
 			      fake.inner_depth == 0 &&
@@ -223,17 +218,17 @@ static void test_direct_error(struct env *e)
 		CXLMI_RET_INPUT, CXLMI_RET_UNSUPPORTED, CXLMI_RET_BACKGROUND,
 	};
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err;
+	int t, rc;
 	size_t c;
 
 	for (t = 0; t < T_NR; t++) {
 		for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 			fake_reset();
 			fake.inner_rc = codes[c];
-			rc = identify(e->ep[t], NULL, &id, &err);
+			rc = identify(e->ep[t], NULL, &id);
 			check(rc == codes[c] && fake.inner_depth == 0,
-			      "%s direct Identify returns %u: rc=%d errno=%d",
-			      tname[t], codes[c], rc, err);
+			      "%s direct Identify returns %u: rc=%d",
+			      tname[t], codes[c], rc);
 		}
 	}
 }
@@ -283,7 +278,7 @@ static void test_variable_length(struct env *e)
 static void test_tunnel_success(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err;
+	int t, rc;
 	size_t i;
 
 	for (t = 0; t < T_NR; t++) {
@@ -292,7 +287,7 @@ static void test_tunnel_success(struct env *e)
 			uint16_t top = crawl_out(&ti.hops[0]) ? 0x5701 : 0x5300;
 
 			fake_reset();
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			check(rc == 0 && identify_parsed(&id) &&
 			      fake.top_opcode == top && hops_sent(&ti) &&
 			      fake.inner_opcode == 0x0001 &&
@@ -310,7 +305,7 @@ static void test_tunnel_success(struct env *e)
 static void test_transport_errno(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err;
+	int t, rc;
 	size_t i;
 
 	for (t = 0; t < T_NR; t++) {
@@ -328,10 +323,10 @@ static void test_transport_errno(struct env *e)
 				name = tunnels[i].name;
 			}
 			rc = identify(e->ep[t], i < NR_TUNNELS ? &ti : NULL,
-				      &id, &err);
-			check(rc == -1 && err == EIO,
-			      "%s %s, send fails with EIO: rc=%d errno=%d",
-			      tname[t], name, rc, err);
+				      &id);
+			check(rc == -EIO,
+			      "%s %s, send fails with EIO: rc=%d",
+			      tname[t], name, rc);
 		}
 	}
 }
@@ -345,7 +340,7 @@ static void test_ioctl_retval_width(struct env *e)
 {
 	static const uint32_t vals[] = { 0x10000, 0x80000001, 0xffffffff };
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i, v;
 
 	for (v = 0; v < sizeof(vals) / sizeof(vals[0]); v++) {
@@ -360,22 +355,22 @@ static void test_ioctl_retval_width(struct env *e)
 				name = tunnels[i].name;
 			}
 			rc = identify(e->ep[T_IOCTL],
-				      i < NR_TUNNELS ? &ti : NULL, &id, &err);
-			check(rc == -1 && err == EPROTO,
-			      "ioctl %s, retval %#x: rc=%d errno=%d",
-			      name, vals[v], rc, err);
+				      i < NR_TUNNELS ? &ti : NULL, &id);
+			check(rc == -EPROTO,
+			      "ioctl %s, retval %#x: rc=%d",
+			      name, vals[v], rc);
 		}
 	}
 }
 
 /*
  * sendto() takes only part of the request: nothing was sent, as far as
- * the caller can tell, and errno must say so.
+ * the caller can tell, and the command fails with -EIO.
  */
 static void test_short_send(struct env *e)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
@@ -383,10 +378,10 @@ static void test_short_send(struct env *e)
 
 		fake_reset();
 		fake.sendto_short = 5;
-		rc = identify(e->ep[T_MCTP], &ti, &id, &err);
-		check(rc == -1 && err == EIO,
-		      "mctp %s, sendto() sends 5 bytes: rc=%d errno=%d",
-		      tunnels[i].name, rc, err);
+		rc = identify(e->ep[T_MCTP], &ti, &id);
+		check(rc == -EIO,
+		      "mctp %s, sendto() sends 5 bytes: rc=%d",
+		      tunnels[i].name, rc);
 	}
 }
 
@@ -404,7 +399,7 @@ static void test_wrong_tag(struct env *e)
 {
 	unsigned int timeout = cxlmi_endpoint_get_timeout(e->ep[T_MCTP]);
 	struct cxlmi_cmd_identify_rsp id;
-	int t, rc, err, d, want;
+	int t, rc, d, want;
 	size_t i;
 
 	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], 50);
@@ -413,13 +408,13 @@ static void test_wrong_tag(struct env *e)
 			struct cxlmi_tunnel_info ti = tunnels[i].ti;
 
 			for (d = t == T_IOCTL; d <= nhops(&ti); d++) {
-				want = t == T_MCTP && !d ? ETIMEDOUT : EPROTO;
+				want = t == T_MCTP && !d ? -ETIMEDOUT : -EPROTO;
 				fake_reset();
 				fake.tag_xor[d] = 0x40;
-				rc = identify(e->ep[t], &ti, &id, &err);
-				check(rc == -1 && err == want,
-				      "%s %s, wrong tag at depth %d: rc=%d errno=%d",
-				      tname[t], tunnels[i].name, d, rc, err);
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == want,
+				      "%s %s, wrong tag at depth %d: rc=%d",
+				      tname[t], tunnels[i].name, d, rc);
 			}
 		}
 	}
@@ -439,7 +434,7 @@ static void test_late_reply(struct env *e)
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
 	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err, n;
+	int rc, n;
 	size_t i;
 
 	check(cxlmi_endpoint_set_timeout(ep, 50) == 0, "cannot set the timeout");
@@ -456,30 +451,30 @@ static void test_late_reply(struct env *e)
 
 		fake_reset();
 		fake.hold_reply = 1;
-		rc = identify(ep, tip, &id, &err);
-		check(rc == -1 && err == ETIMEDOUT,
-		      "mctp %s, reply held back: rc=%d errno=%d", name, rc, err);
+		rc = identify(ep, tip, &id);
+		check(rc == -ETIMEDOUT,
+		      "mctp %s, reply held back: rc=%d", name, rc);
 
 		for (n = 0; n < 2; n++) {
 			fake_reset();
-			rc = identify(ep, tip, &id, &err);
+			rc = identify(ep, tip, &id);
 			check(rc == 0 && identify_parsed(&id),
-			      "mctp %s, command %d after a late reply: rc=%d errno=%d",
-			      name, n + 1, rc, err);
+			      "mctp %s, command %d after a late reply: rc=%d",
+			      name, n + 1, rc);
 		}
 
 		/* a late reply too short for a CCI header: its tag is enough */
 		fake_reset();
 		fake.hold_reply = 1;
 		fake.reply_len = 4;
-		rc = identify(ep, tip, &id, &err);
-		check(rc == -1 && err == ETIMEDOUT,
-		      "mctp %s, short reply held back: rc=%d errno=%d", name, rc, err);
+		rc = identify(ep, tip, &id);
+		check(rc == -ETIMEDOUT,
+		      "mctp %s, short reply held back: rc=%d", name, rc);
 		fake_reset();
-		rc = identify(ep, tip, &id, &err);
+		rc = identify(ep, tip, &id);
 		check(rc == 0 && identify_parsed(&id),
-		      "mctp %s, command after a short late reply: rc=%d errno=%d",
-		      name, rc, err);
+		      "mctp %s, command after a short late reply: rc=%d",
+		      name, rc);
 	}
 	cxlmi_endpoint_set_timeout(ep, timeout);
 }
@@ -495,7 +490,7 @@ static void test_stream_of_other_replies(struct env *e)
 	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
 	struct cxlmi_cmd_identify_rsp id;
 	struct timespec t0, t1;
-	int rc, err;
+	int rc;
 	long ms;
 	size_t i;
 
@@ -514,20 +509,20 @@ static void test_stream_of_other_replies(struct env *e)
 		fake_reset();
 		fake.stream_ms = 600;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
-		rc = identify(ep, tip, &id, &err);
+		rc = identify(ep, tip, &id);
 		clock_gettime(CLOCK_MONOTONIC, &t1);
 		ms = (t1.tv_sec - t0.tv_sec) * 1000 +
 			(t1.tv_nsec - t0.tv_nsec) / 1000000;
 		fake_wait();
-		check(rc == -1 && err == ETIMEDOUT && ms >= 90 && ms < 400,
-		      "mctp %s, a stream of other replies: rc=%d errno=%d after %ld ms",
-		      name, rc, err, ms);
+		check(rc == -ETIMEDOUT && ms >= 90 && ms < 400,
+		      "mctp %s, a stream of other replies: rc=%d after %ld ms",
+		      name, rc, ms);
 
 		fake_reset();
-		rc = identify(ep, tip, &id, &err);
+		rc = identify(ep, tip, &id);
 		check(rc == 0 && identify_parsed(&id),
-		      "mctp %s, command after a stream of other replies: rc=%d errno=%d",
-		      name, rc, err);
+		      "mctp %s, command after a stream of other replies: rc=%d",
+		      name, rc);
 	}
 	cxlmi_endpoint_set_timeout(ep, timeout);
 }
@@ -596,24 +591,22 @@ static void test_ld_allocations_length(struct env *e)
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		memset(buf, 0, sizeof(buf));
-		errno = SENTINEL;
 		rc = cxlmi_cmd_fmapi_get_ld_allocations(ep, tip, &req, ret);
 		check(rc == 0 && ret->ld_allocation_list_len == 2 &&
 		      ret->ld_allocation_list[1].range_2_allocation_mult ==
 		      0x201f1e1d1c1b1a19ULL,
-		      "%s, 2 LD allocations of 8 asked: rc=%d errno=%d len=%u",
-		      name, rc, errno, ret->ld_allocation_list_len);
+		      "%s, 2 LD allocations of 8 asked: rc=%d len=%u",
+		      name, rc, ret->ld_allocation_list_len);
 
 		/* a List Length the reply has no room for */
 		fake_reset();
 		pl[3] = 3;
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
-		errno = SENTINEL;
 		rc = cxlmi_cmd_fmapi_get_ld_allocations(ep, tip, &req, ret);
-		check(rc == -1 && errno == EPROTO,
-		      "%s, 3 LD allocations in a reply with 2: rc=%d errno=%d",
-		      name, rc, errno);
+		check(rc == -EPROTO,
+		      "%s, 3 LD allocations in a reply with 2: rc=%d",
+		      name, rc);
 		pl[3] = 2;
 	}
 	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
@@ -641,10 +634,9 @@ static void test_set_dc_region_config_length(struct env *e)
 		for (n = 0; n < 2; n++) {
 			fake_reset();
 			fake.inner_pl_len = lens[n];
-			errno = SENTINEL;
 			rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, tip, &req);
-			check(rc == 0, "%s, Set DC Region Configuration, %zu byte reply: rc=%d errno=%d",
-			      name, lens[n], rc, errno);
+			check(rc == 0, "%s, Set DC Region Configuration, %zu byte reply: rc=%d",
+			      name, lens[n], rc);
 		}
 	}
 	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
@@ -659,17 +651,13 @@ static void test_set_dc_region_config_length(struct env *e)
  */
 static int security_receive(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti, uint8_t proto,
-			    uint8_t *buf, size_t *size, int *err)
+			    uint8_t *buf, size_t *size)
 {
 	struct cxlmi_cmd_memdev_security_receive_req req = {
 		.security_protocol = proto,
 	};
-	int rc;
 
-	errno = SENTINEL;
-	rc = cxlmi_cmd_memdev_security_receive(ep, ti, &req, buf, size);
-	*err = errno;
-	return rc;
+	return cxlmi_cmd_memdev_security_receive(ep, ti, &req, buf, size);
 }
 
 static bool all_bytes(const uint8_t *p, size_t n, uint8_t v)
@@ -690,7 +678,7 @@ static void test_security_receive_length(struct env *e)
 	uint8_t ret[300];
 	char name[64];
 	size_t p, i, r, size;
-	int rc, err;
+	int rc;
 
 	for (p = 0; p < NR_PATHS; p++) {
 		ep = path(e, p, &ti, &tip, name, sizeof(name));
@@ -704,7 +692,7 @@ static void test_security_receive_length(struct env *e)
 				memset(ret, 0xaa, sizeof(ret));
 				size = rooms[r];
 				rc = security_receive(ep, tip, protos[i], ret,
-						      &size, &err);
+						      &size);
 				check(rc == 0 && size == sizeof(pl) &&
 				      !memcmp(ret, pl, sizeof(pl)) &&
 				      all_bytes(ret + sizeof(pl),
@@ -712,9 +700,9 @@ static void test_security_receive_length(struct env *e)
 				      all_bytes(ret + rooms[r],
 						sizeof(ret) - rooms[r], 0xaa) &&
 				      fake.inner_opcode == 0x4601,
-				      "%s, Security Receive protocol %02xh, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
+				      "%s, Security Receive protocol %02xh, %zu byte reply in %zu: rc=%d size=%zu",
 				      name, protos[i], sizeof(pl), rooms[r],
-				      rc, err, size);
+				      rc, size);
 			}
 		}
 
@@ -725,33 +713,33 @@ static void test_security_receive_length(struct env *e)
 			fake.inner_pl_len = sizeof(pl);
 			memset(ret, 0xaa, sizeof(ret));
 			size = sizeof(pl) - r;
-			rc = security_receive(ep, tip, 0, ret, &size, &err);
-			check(rc == -1 && err == EPROTO &&
+			rc = security_receive(ep, tip, 0, ret, &size);
+			check(rc == -EPROTO &&
 			      size == sizeof(pl) - r &&
 			      all_bytes(ret, sizeof(ret), 0xaa),
-			      "%s, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
-			      name, sizeof(pl), sizeof(pl) - r, rc, err, size);
+			      "%s, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
+			      name, sizeof(pl), sizeof(pl) - r, rc, size);
 		}
 
 		/* an empty reply, with no buffer */
 		fake_reset();
 		fake.inner_pl_len = 0;
 		size = 0;
-		rc = security_receive(ep, tip, 0, NULL, &size, &err);
+		rc = security_receive(ep, tip, 0, NULL, &size);
 		check(rc == 0 && size == 0,
-		      "%s, Security Receive, empty reply, no buffer: rc=%d errno=%d size=%zu",
-		      name, rc, err, size);
+		      "%s, Security Receive, empty reply, no buffer: rc=%d size=%zu",
+		      name, rc, size);
 
 		/* a return code: the buffer and its size as they were */
 		fake_reset();
 		fake.inner_rc = CXLMI_RET_UNSUPPORTED;
 		memset(ret, 0xaa, sizeof(ret));
 		size = sizeof(ret);
-		rc = security_receive(ep, tip, 0, ret, &size, &err);
+		rc = security_receive(ep, tip, 0, ret, &size);
 		check(rc == CXLMI_RET_UNSUPPORTED && size == sizeof(ret) &&
 		      all_bytes(ret, sizeof(ret), 0xaa),
-		      "%s, Security Receive, Unsupported: rc=%d errno=%d size=%zu",
-		      name, rc, err, size);
+		      "%s, Security Receive, Unsupported: rc=%d size=%zu",
+		      name, rc, size);
 	}
 
 	/*
@@ -766,23 +754,23 @@ static void test_security_receive_length(struct env *e)
 	fake.inner_pl_len = sizeof(pl);
 	memset(ret, 0xaa, sizeof(ret));
 	size = sizeof(pl);
-	rc = security_receive(ep, NULL, 0xea, ret, &size, &err);
+	rc = security_receive(ep, NULL, 0xea, ret, &size);
 	check(rc == 0 && size == sizeof(pl) && !memcmp(ret, pl, sizeof(pl)) &&
 	      all_bytes(ret + sizeof(pl), sizeof(ret) - sizeof(pl), 0xaa) &&
 	      fake.top_opcode == 0x4601,
-	      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
-	      sizeof(pl), sizeof(pl), rc, err, size);
+	      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
+	      sizeof(pl), sizeof(pl), rc, size);
 	for (r = 1; r <= 9; r += 8) {
 		fake_reset();
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		memset(ret, 0xaa, sizeof(ret));
 		size = sizeof(pl) - r;
-		rc = security_receive(ep, NULL, 0, ret, &size, &err);
-		check(rc == -1 && err == EPROTO && size == sizeof(pl) - r &&
+		rc = security_receive(ep, NULL, 0, ret, &size);
+		check(rc == -EPROTO && size == sizeof(pl) - r &&
 		      all_bytes(ret, sizeof(ret), 0xaa),
-		      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d errno=%d size=%zu",
-		      sizeof(pl), sizeof(pl) - r, rc, err, size);
+		      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
+		      sizeof(pl), sizeof(pl) - r, rc, size);
 	}
 	/* a buffer the size of the mailbox payload leaves no room for more */
 	{
@@ -792,10 +780,10 @@ static void test_security_receive_length(struct env *e)
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		size = sizeof(mbox);
-		rc = security_receive(ep, NULL, 0, mbox, &size, &err);
-		check(rc == -1 && err == EINVAL && size == sizeof(mbox),
-		      "ioctl direct, Security Receive, buffer of the mailbox payload size: rc=%d errno=%d size=%zu",
-		      rc, err, size);
+		rc = security_receive(ep, NULL, 0, mbox, &size);
+		check(rc == -EINVAL && size == sizeof(mbox),
+		      "ioctl direct, Security Receive, buffer of the mailbox payload size: rc=%d size=%zu",
+		      rc, size);
 	}
 }
 
@@ -835,11 +823,10 @@ static void test_cxlio_mem_request_length(struct env *e)
 		fake.inner_pl = pl;
 		fake.inner_pl_len = 4;
 		memset(retbuf, 0, sizeof(retbuf));
-		errno = SENTINEL;
 		rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(ep, tip, req, ret);
 		check(rc == 0 && ret->return_size == 64,
-		      "%s, CXL.io write of 64 bytes: rc=%d errno=%d size=%u",
-		      name, rc, errno, ret->return_size);
+		      "%s, CXL.io write of 64 bytes: rc=%d size=%u",
+		      name, rc, ret->return_size);
 
 		/* a read of 64 bytes of which 32 were transferred */
 		CXLMI_CXLIO_FIELDS_SET(req->transaction_fields, 0);
@@ -849,12 +836,11 @@ static void test_cxlio_mem_request_length(struct env *e)
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		memset(retbuf, 0, sizeof(retbuf));
-		errno = SENTINEL;
 		rc = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(ep, tip, req, ret);
 		check(rc == 0 && ret->return_size == 32 &&
 		      !memcmp(ret->return_data, pl + 4, 32),
-		      "%s, CXL.io read of 32 of 64 bytes: rc=%d errno=%d size=%u",
-		      name, rc, errno, ret->return_size);
+		      "%s, CXL.io read of 32 of 64 bytes: rc=%d size=%u",
+		      name, rc, ret->return_size);
 	}
 	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);
 }
@@ -905,7 +891,7 @@ static void test_timeout_limits(struct env *e)
 static void test_response_length(struct env *e, int t)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err, d, skew;
+	int rc, d, skew;
 	size_t i;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
@@ -915,11 +901,11 @@ static void test_response_length(struct env *e, int t)
 			for (skew = -1; skew <= 1; skew += 2) {
 				fake_reset();
 				fake.len_skew[d] = skew;
-				rc = identify(e->ep[t], &ti, &id, &err);
-				check(rc == -1 && err == EPROTO,
-				      "%s %s, Response Length %+d at depth %d: rc=%d errno=%d",
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == -EPROTO,
+				      "%s %s, Response Length %+d at depth %d: rc=%d",
 				      tname[t], tunnels[i].name, skew, d,
-				      rc, err);
+				      rc);
 			}
 		}
 	}
@@ -929,7 +915,7 @@ static void test_response_length(struct env *e, int t)
 static void test_truncated(struct env *e, int t)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i;
 	long cut;
 
@@ -939,10 +925,10 @@ static void test_truncated(struct env *e, int t)
 		for (cut = 2; cut <= 15; cut += 13) {
 			fake_reset();
 			fake.reply_len = cut;
-			rc = identify(e->ep[t], &ti, &id, &err);
-			check(rc == -1 && err == EPROTO,
-			      "%s %s, reply cut to %ld bytes: rc=%d errno=%d",
-			      tname[t], tunnels[i].name, cut, rc, err);
+			rc = identify(e->ep[t], &ti, &id);
+			check(rc == -EPROTO,
+			      "%s %s, reply cut to %ld bytes: rc=%d",
+			      tname[t], tunnels[i].name, cut, rc);
 		}
 	}
 }
@@ -951,7 +937,7 @@ static void test_truncated(struct env *e, int t)
 static void test_short_payload(struct env *e, int t)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
@@ -959,10 +945,10 @@ static void test_short_payload(struct env *e, int t)
 
 		fake_reset();
 		fake.inner_pl_len = 10;
-		rc = identify(e->ep[t], &ti, &id, &err);
-		check(rc == -1 && err == EPROTO,
-		      "%s %s, short Identify payload: rc=%d errno=%d",
-		      tname[t], tunnels[i].name, rc, err);
+		rc = identify(e->ep[t], &ti, &id);
+		check(rc == -EPROTO,
+		      "%s %s, short Identify payload: rc=%d",
+		      tname[t], tunnels[i].name, rc);
 	}
 }
 
@@ -974,7 +960,7 @@ static void test_short_payload(struct env *e, int t)
 static void test_inner_error(struct env *e, int t)
 {
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i, pl;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
@@ -984,11 +970,11 @@ static void test_inner_error(struct env *e, int t)
 			fake_reset();
 			fake.inner_rc = CXLMI_RET_UNSUPPORTED;
 			fake.inner_err_pl_len = pl;
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			check(rc == CXLMI_RET_UNSUPPORTED &&
 			      fake.inner_depth == nhops(&ti),
-			      "%s %s, tunnelled command Unsupported, %zu byte payload: rc=%d errno=%d",
-			      tname[t], tunnels[i].name, pl, rc, err);
+			      "%s %s, tunnelled command Unsupported, %zu byte payload: rc=%d",
+			      tname[t], tunnels[i].name, pl, rc);
 		}
 	}
 }
@@ -1007,7 +993,7 @@ static void test_tunnel_error(struct env *e, int t, int d)
 		CXLMI_RET_INPUT, CXLMI_RET_UNSUPPORTED, CXLMI_RET_BACKGROUND,
 	};
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err;
+	int rc;
 	size_t i, c;
 
 	for (i = 0; i < NR_TUNNELS; i++) {
@@ -1018,10 +1004,10 @@ static void test_tunnel_error(struct env *e, int t, int d)
 		for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
 			fake_reset();
 			fake.rc_at_depth[d] = codes[c];
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			check(rc == codes[c] && fake.inner_depth == -1,
-			      "%s %s, hop at depth %d returns %u: rc=%d errno=%d",
-			      tname[t], tunnels[i].name, d, codes[c], rc, err);
+			      "%s %s, hop at depth %d returns %u: rc=%d",
+			      tname[t], tunnels[i].name, d, codes[c], rc);
 		}
 	}
 }
@@ -1045,7 +1031,7 @@ static void test_refused(struct env *e)
 	struct cxlmi_cmd_identify_rsp id;
 	uint8_t out[16];
 	size_t out_sz, i;
-	int t, rc, err, hits;
+	int t, rc, hits;
 
 	for (t = 0; t < T_NR; t++) {
 		for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
@@ -1053,11 +1039,11 @@ static void test_refused(struct env *e)
 
 			fake_reset();
 			hits = fake.ioctl_hits + fake.sendto_hits;
-			rc = identify(e->ep[t], &ti, &id, &err);
-			check(rc == -1 && err == EINVAL &&
+			rc = identify(e->ep[t], &ti, &id);
+			check(rc == -EINVAL &&
 			      fake.ioctl_hits + fake.sendto_hits == hits,
-			      "%s tunnel path %s: rc=%d errno=%d, %d sent",
-			      tname[t], bad[i].name, rc, err,
+			      "%s tunnel path %s: rc=%d, %d sent",
+			      tname[t], bad[i].name, rc,
 			      fake.ioctl_hits + fake.sendto_hits - hits);
 		}
 
@@ -1067,15 +1053,13 @@ static void test_refused(struct env *e)
 			fake_reset();
 			hits = fake.ioctl_hits + fake.sendto_hits;
 			out_sz = sizeof(out);
-			errno = SENTINEL;
 			rc = cxlmi_cmd_vendor_specific(e->ep[t], &ti, 0xc000,
 						       big, big_sz, out, 0,
 						       &out_sz);
-			err = errno;
-			check(rc == -1 && err == E2BIG &&
+			check(rc == -E2BIG &&
 			      fake.ioctl_hits + fake.sendto_hits == hits,
-			      "%s %s, %zu byte command, larger than a Command Size: rc=%d errno=%d, %d sent",
-			      tname[t], tunnels[i].name, big_sz, rc, err,
+			      "%s %s, %zu byte command, larger than a Command Size: rc=%d, %d sent",
+			      tname[t], tunnels[i].name, big_sz, rc,
 			      fake.ioctl_hits + fake.sendto_hits - hits);
 		}
 
@@ -1091,15 +1075,13 @@ static void test_refused(struct env *e)
 			fake_reset();
 			hits = fake.ioctl_hits + fake.sendto_hits;
 			out_sz = sizeof(out);
-			errno = SENTINEL;
 			rc = cxlmi_cmd_vendor_specific(e->ep[t], &ti, 0xc000,
 						       big, 0xffff - 12, out, 0,
 						       &out_sz);
-			err = errno;
-			check(rc == -1 && err == E2BIG &&
+			check(rc == -E2BIG &&
 			      fake.ioctl_hits + fake.sendto_hits == hits,
-			      "%s %s, a 0xFFFF byte command, too large for the hop before the last: rc=%d errno=%d, %d sent",
-			      tname[t], tunnels[i].name, rc, err,
+			      "%s %s, a 0xFFFF byte command, too large for the hop before the last: rc=%d, %d sent",
+			      tname[t], tunnels[i].name, rc,
 			      fake.ioctl_hits + fake.sendto_hits - hits);
 		}
 
@@ -1107,13 +1089,11 @@ static void test_refused(struct env *e)
 		cxlmi_endpoint_disable_fmapi(e->ep[t]);
 		fake_reset();
 		hits = fake.ioctl_hits + fake.sendto_hits;
-		errno = SENTINEL;
 		rc = cxlmi_cmd_fmapi_identify_sw_device(e->ep[t], NULL, &sw);
-		err = errno;
-		check(rc == -1 && err == EOPNOTSUPP &&
+		check(rc == -EOPNOTSUPP &&
 		      fake.ioctl_hits + fake.sendto_hits == hits,
-		      "%s FM-API command, endpoint without FM-API: rc=%d errno=%d",
-		      tname[t], rc, err);
+		      "%s FM-API command, endpoint without FM-API: rc=%d",
+		      tname[t], rc);
 		if (t == T_MCTP)
 			cxlmi_endpoint_enable_fmapi(e->ep[t]);
 	}
@@ -1130,7 +1110,7 @@ static void test_refused_mctp_tunnel(struct env *e)
 {
 	struct cxlmi_endpoint *eps[2];
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err, hits, n;
+	int rc, hits, n;
 	size_t i;
 
 	eps[0] = cxlmi_open_mctp(e->ctx, 1, 10);
@@ -1147,12 +1127,12 @@ static void test_refused_mctp_tunnel(struct env *e)
 
 			fake_reset();
 			hits = fake.sendto_hits;
-			rc = identify(eps[n], &ti, &id, &err);
-			check(rc == -1 && err == EOPNOTSUPP &&
+			rc = identify(eps[n], &ti, &id);
+			check(rc == -EOPNOTSUPP &&
 			      fake.sendto_hits == hits,
-			      "mctp %s, endpoint %s FM-API: rc=%d errno=%d, %d sent",
+			      "mctp %s, endpoint %s FM-API: rc=%d, %d sent",
 			      tunnels[i].name,
-			      n ? "with disabled" : "never with", rc, err,
+			      n ? "with disabled" : "never with", rc,
 			      fake.sendto_hits - hits);
 		}
 	}
@@ -1188,7 +1168,7 @@ static void test_logging_malformed(struct env *e, int t, size_t i,
 {
 	struct cxlmi_tunnel_info ti = tunnels[i].ti;
 	struct cxlmi_cmd_identify_rsp id;
-	int rc, err, d, lines;
+	int rc, d, lines;
 	long mark;
 
 	/*
@@ -1200,12 +1180,12 @@ static void test_logging_malformed(struct env *e, int t, size_t i,
 		fake_reset();
 		fake.tag_xor[d] = 0x40;
 		mark = ftell(e->log);
-		rc = identify(e->ep[t], &ti, &id, &err);
+		rc = identify(e->ep[t], &ti, &id);
 		lines = log_lines(e, mark, buf, sz);
-		check(rc == -1 && err == EPROTO && strstr(buf, "wrong tag") &&
+		check(rc == -EPROTO && strstr(buf, "wrong tag") &&
 		      lines == 1,
-		      "%s %s, wrong tag at depth %d: rc=%d errno=%d, logged %d lines \"%s\"",
-		      tname[t], tunnels[i].name, d, rc, err, lines, buf);
+		      "%s %s, wrong tag at depth %d: rc=%d, logged %d lines \"%s\"",
+		      tname[t], tunnels[i].name, d, rc, lines, buf);
 	}
 }
 
@@ -1219,7 +1199,7 @@ static void test_logging(struct env *e)
 	uint8_t fw[sizeof(struct cxlmi_cmd_transfer_fw_req) + 128];
 	struct cxlmi_cmd_identify_rsp id;
 	char buf[1024];
-	int t, rc, err, lines, d;
+	int t, rc, lines, d;
 	size_t i;
 	long mark;
 
@@ -1244,7 +1224,7 @@ static void test_logging(struct env *e)
 			fake_reset();
 			fake.inner_rc = CXLMI_RET_INPUT;
 			mark = ftell(e->log);
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			lines = log_lines(e, mark, buf, sizeof(buf));
 			check(rc == CXLMI_RET_INPUT && lines == 1,
 			      "%s %s, tunnelled command Invalid Input: rc=%d, logged %d lines \"%s\"",
@@ -1254,7 +1234,7 @@ static void test_logging(struct env *e)
 			fake_reset();
 			fake.rc_at_depth[0] = CXLMI_RET_BACKGROUND;
 			mark = ftell(e->log);
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			lines = log_lines(e, mark, buf, sizeof(buf));
 			check(rc == CXLMI_RET_BACKGROUND && lines == 0,
 			      "%s %s, hop 0 Background Command Started: rc=%d, logged \"%s\"",
@@ -1263,7 +1243,7 @@ static void test_logging(struct env *e)
 			fake_reset();
 			fake.rc_at_depth[0] = CXLMI_RET_INPUT;
 			mark = ftell(e->log);
-			rc = identify(e->ep[t], &ti, &id, &err);
+			rc = identify(e->ep[t], &ti, &id);
 			lines = log_lines(e, mark, buf, sizeof(buf));
 			check(rc == CXLMI_RET_INPUT && lines == 1,
 			      "%s %s, hop 0 Invalid Input: rc=%d, logged %d lines \"%s\"",
@@ -1275,7 +1255,7 @@ static void test_logging(struct env *e)
 				fake_reset();
 				fake.rc_at_depth[d] = CXLMI_RET_INPUT;
 				mark = ftell(e->log);
-				rc = identify(e->ep[t], &ti, &id, &err);
+				rc = identify(e->ep[t], &ti, &id);
 				lines = log_lines(e, mark, buf, sizeof(buf));
 				check(rc == CXLMI_RET_INPUT && lines == 1,
 				      "%s %s, hop %d Invalid Input: rc=%d, logged %d lines \"%s\"",
@@ -1310,7 +1290,7 @@ static void test_cxl_test_options(struct env *e)
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_tunnel_info *ti;
 	char args[64], *argv[16] = { NULL }, *tok;
-	int argc, a, n, t, rc, err;
+	int argc, a, n, t, rc;
 	size_t i;
 
 	(void)print_tunnel_config;
@@ -1338,7 +1318,7 @@ static void test_cxl_test_options(struct env *e)
 			continue;
 		for (t = 0; t < T_NR; t++) {
 			fake_reset();
-			rc = identify(e->ep[t], ti, &id, &err);
+			rc = identify(e->ep[t], ti, &id);
 			check(rc == 0 && hops_sent(ti) && identify_parsed(&id) &&
 			      !fake.bad_request,
 			      "%s %s: rc=%d", tname[t], cases[i].args, rc);
@@ -1349,8 +1329,8 @@ static void test_cxl_test_options(struct env *e)
 }
 
 /*
- * A log FILE whose every write fails (ENOSPC): an errno the library sets
- * must survive its own logging.
+ * A log FILE whose every write fails (ENOSPC): an error the library
+ * returns, or the errno it sets, must survive its own logging.
  */
 static FILE *full_log(void)
 {
@@ -1718,7 +1698,7 @@ static void test_probe_open_failed(void)
 	struct cxlmi_tunnel_info ti = tunnels[0].ti;
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_endpoint *ep;
-	int rc, err, hits, lines;
+	int rc, hits, lines;
 	char buf[4096] = "", *p;
 	long mark;
 	size_t i, n;
@@ -1752,9 +1732,9 @@ static void test_probe_open_failed(void)
 
 	/* FM-API is off: a tunnelled command is refused, nothing is sent */
 	fake_reset();
-	rc = identify(ep, &ti, &id, &err);
-	check(rc == -1 && err == EOPNOTSUPP && fake.inner_opcode == -1,
-	      "tunnel after a failed probe: rc=%d errno=%d", rc, err);
+	rc = identify(ep, &ti, &id);
+	check(rc == -EOPNOTSUPP && fake.inner_opcode == -1,
+	      "tunnel after a failed probe: rc=%d", rc);
 
 	for (i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
 		fake_reset();
@@ -1777,9 +1757,9 @@ static void test_probe_open_failed(void)
 	      rc, onoff(ep), fake.socket_hits - hits);
 
 	fake_reset();
-	rc = identify(ep, &ti, &id, &err);
+	rc = identify(ep, &ti, &id);
 	check(rc == 0 && identify_parsed(&id) && hops_sent(&ti),
-	      "tunnel after a probe: rc=%d errno=%d", rc, err);
+	      "tunnel after a probe: rc=%d", rc);
 
 	/* probing again opens no second FM-API socket */
 	fake_reset();

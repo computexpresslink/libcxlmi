@@ -6,6 +6,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 
 #include <libcxlmi.h>
 
@@ -88,9 +89,9 @@ static int verify_ep_fmapi(struct cxlmi_endpoint *ep)
 
 		rc = cxlmi_cmd_identify(ep, &ti, &id);
 
-		if (rc != -1) { /* fails at a lib level, no socket */
+		if (rc != -EOPNOTSUPP) { /* fails at a lib level, no socket */
 			fprintf(stderr,
-				"[FAIL] unexpected return code (0x%x)\n", rc);
+				"[FAIL] unexpected return code (%d)\n", rc);
 			nerr++;
 		}
 		if (cxlmi_endpoint_has_fmapi(ep)) {
@@ -102,7 +103,7 @@ static int verify_ep_fmapi(struct cxlmi_endpoint *ep)
 			/*
 			 * Test may trigger false positives simple because of
 			 * spurious qemu/mctp failures (ie: unexpected fixed
-			 * length of response), so don't check for -1 here.
+			 * length of response), so don't check for an error here.
 			 */
 			rc = cxlmi_cmd_identify(ep, &ti, &id);
 			if (rc > 0) {
