@@ -978,19 +978,48 @@ static void test_add_dc_response(struct cxlmi_endpoint *ep)
 	free(req);
 }
 
+/*
+ * Release the first extent the device lists: the Updated Extent List Size
+ * "Shall be > 0" (CXL r4.0 Table 8-352), and an extent the device did not
+ * add is refused.
+ */
 static void test_release_dc(struct cxlmi_endpoint *ep)
 {
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req list_req = {0};
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *list;
 	struct cxlmi_cmd_memdev_release_dc_req *req;
 	int rc;
 
-	req = calloc(1, sizeof(*req));
-	if (!req) {
+	list = calloc(1, sizeof(*list) + sizeof(list->extents[0]));
+	req = calloc(1, sizeof(*req) + sizeof(req->extents[0]));
+	if (!list || !req) {
 		TEST_FAIL("release_dc", "allocation failed");
+		free(list);
+		free(req);
 		return;
 	}
 
-	req->updated_extent_list_size = 0;
+	list_req.extent_count = 1;
+	rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, get_tunnel_info(),
+						 &list_req, list);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("release_dc", "get_dc_extent_list not supported");
+		free(list);
+		free(req);
+		return;
+	}
+	if (rc || list->num_extents_returned == 0) {
+		TEST_SKIP("release_dc", rc ? rc_str(rc) : "no extent to release");
+		free(list);
+		free(req);
+		return;
+	}
+
+	req->updated_extent_list_size = 1;
 	req->flags = 0;
+	req->extents[0].start_dpa = list->extents[0].start_dpa;
+	req->extents[0].len = list->extents[0].len;
+	free(list);
 
 	rc = cxlmi_cmd_memdev_release_dc(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {

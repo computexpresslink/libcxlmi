@@ -2826,17 +2826,23 @@ static int test_cmd_memdev_add_dc_response(void)
 	return 0;
 }
 
+/* One extent: the Updated Extent List Size "Shall be > 0" (Table 8-352) */
 static int test_cmd_memdev_release_dc(void)
 {
-	struct cxlmi_cmd_memdev_release_dc_req req = {0};
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_release_dc_req) +
+			0x18];
+	struct cxlmi_cmd_memdev_release_dc_req *req = (void *)req_buf;
 	int rc;
 
-	req.updated_extent_list_size = 0;
-	req.flags = 0;
+	memset(req_buf, 0, sizeof(req_buf));
+	req->updated_extent_list_size = 1;
+	req->flags = 0;
+	req->extents[0].start_dpa = 0x10000000;
+	req->extents[0].len = 0x10000000;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x48, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
-	rc = cxlmi_cmd_memdev_release_dc(test_ep, NULL, &req);
+	rc = cxlmi_cmd_memdev_release_dc(test_ep, NULL, req);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
