@@ -6000,6 +6000,17 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 			  len, pl_len);
 		return -EPROTO;
 	}
+	/*
+	 * "Response message formatted in the CCI Message Format" (CXL r4.0
+	 * Table 7-116): at least its header (Table 7-16), which holds the
+	 * tunneled command's return code
+	 */
+	if (len < sizeof(struct cxlmi_cci_msg)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "Fabric Crawl Out: a %u byte response message, shorter than a CCI message header\n",
+			  len);
+		return -EPROTO;
+	}
 
 	ret->response_length = len;
 	memset(ret->rsvd, 0, sizeof(ret->rsvd));

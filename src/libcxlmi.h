@@ -2375,7 +2375,8 @@ int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
  * negative errno: -EINVAL if Target Type is reserved, Command Size is less
  * than a CCI message header or @ret_msg_size does not fit in a response,
  * -EOVERFLOW if the Response Length is more than @ret_msg_size, or -EPROTO
- * if it is more than the switch returned.
+ * if it is more than the switch returned or less than a CCI message header
+ * (0Ch bytes).
  */
 int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
