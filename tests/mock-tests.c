@@ -17008,6 +17008,12 @@ static int room_4300(void *ret, size_t room)
 						room);
 }
 
+static int room_4305(void *ret, size_t room)
+{
+	return cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						       room);
+}
+
 /*
  * Lists the request cannot limit: the device returns what fits in its
  * output payload, and the caller says how many entries @ret has room for.
@@ -17033,6 +17039,8 @@ static int test_cmd_list_capacity(void)
 		  CXLMI_MAX_SUPPORTED_LOGS, room_0400 },
 		{ "4300h", 0x43, 0x00, 0x20, 0x10, 0x0a,
 		  CXLMI_MAX_POISON_RECORDS, room_4300 },
+		{ "4305h", 0x43, 0x05, 0x20, 0x10, 0x12,
+		  CXLMI_MAX_SCAN_MEDIA_RECORDS, room_4305 },
 	};
 	size_t i, j, t;
 	int bad = 0;
