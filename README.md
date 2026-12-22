@@ -299,7 +299,7 @@ A command function returns:
 | `0` | Success. |
 | `> 0` | The command's CXL return code, `cxlmi_cmd_retcode` (through a tunnel, that of the tunneled command or of the Tunnel Management Command, Fabric Crawl Out, Proxy GFD Management Command or Get Proxy Thread Status of any hop). `CXLMI_RET_BACKGROUND` means a background operation has started, which is a success: see [Background operations](#background-operations). |
 | `-ETIMEDOUT` | Over MCTP, no reply came within the endpoint's timeout; or, through a GAE on any transport, the proxy thread was still in progress at the timeout. |
-| `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs (sent directly over the ioctl, only a command that checks its own length fails it, such as a vendor command, with its `ret_min`), or its length does not match its own payload length field; or it does not hold the list entries or bytes it says it holds. Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
+| `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs (sent directly over the ioctl, only a command that checks its own length fails it, such as a vendor command, with its `ret_min`), or its length does not match its own payload length field; or, for a command that checks it, it does not hold the list entries or bytes it says it holds. Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
 | `-EOVERFLOW` | The reply says it holds more list entries, or bytes, than were asked for or than the result has room for, whether or not it carries that many. It is not taken for a malformed reply, but there is no room for what it lists, and the same request is answered the same way again. GFD Dynamic Capacity List Tags (`490Bh`), which has no count, returns it for a reply of more tags than Max Tags. Also Security Receive (`4601h`), or a vendor command (`C000h`-`FFFFh`; see [Vendor-Specific-Commands.md](docs/Vendor-Specific-Commands.md)), whose well-formed reply is longer than the caller's buffer; but that reply is lost to the caller, and whether asking again returns it depends on the command: for `4601h`, on the Security Protocol. |
 | `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer; or a vendor command's `*ret_size` is more than 1FFFFFh, the longest payload a CCI message carries. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
 | `-E2BIG` | Refused before anything is sent: a message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request is larger than `CXLMI_GAE_PROXY_MAX_MSG` (1024 bytes), or the command's shortest response does not fit the proxy buffer. |
@@ -309,6 +309,10 @@ A command function returns:
 Over MCTP, a reply with another tag answers another request, such as one
 that came after its command timed out: it is discarded, and the command
 keeps waiting for its own reply.
+
+A reply longer than the command knows, with fields a later revision
+appends, is not an error: see
+[What does the library do with a reply longer than the command knows?](#what-does-the-library-do-with-a-reply-longer-than-the-command-knows)
 
 A negative value is not a return code, so check for it first;
 `strerror(-rc)` describes it. `cxlmi_cmd_retcode_tostr()` names a return
@@ -483,6 +487,55 @@ Identify Memory Device replies, for example, have no `dcd_settings` and
 `dc_event_log_size`. As a component treats what is not sent as 0, Set Event
 Interrupt Policy leaves `dcd_settings` out when it is 0, so that a CXL 2.0
 device takes it.
+
+### What does the library do with a reply longer than the command knows?
+
+"Commands may evolve by defining new fields in the payload definitions
+that were originally defined as Reserved or by appending new fields, but
+only in a way where software written using the earlier definition will
+continue to work correctly" (CXL r4.0 Section 8.2.10). So a reply longer
+than the payload a command knows is not an error:
+
+- a fixed layout, such as Identify (`0001h`), is taken if it is at least
+  as long as the command needs, and the bytes after it are ignored; a
+  shorter one fails with `-EPROTO` over MCTP, through a tunnel or through
+  a GAE (sent directly over the ioctl, a reply is not held to the
+  command's minimum);
+- a list, whose count field says how many entries follow, is taken with
+  the entries it counts, and the bytes after them are ignored; a count of
+  more entries than were asked for, or than the result has room for,
+  still fails with `-EOVERFLOW`. Not every list command checks that the
+  reply holds all the entries it counts: one that does fails a reply that
+  does not with `-EPROTO`, and one that does not leaves the entries the
+  reply lacks zeroed;
+- GFD Dynamic Capacity List Tags (`490Bh`), whose tags are as many as
+  the reply's length holds, as it does not count them, cannot tell an
+  appended field from a tag: a reply of more tags than Max Tags fails
+  with `-EOVERFLOW`, and one that is not of whole tags with `-EPROTO`;
+- data whose length the request gives, such as Get Log (`0401h`), Get LSA
+  (`4102h`) and Get Feature (`0501h`), or the reply's own Number of Bytes,
+  such as Read CDAT (`0702h`), is taken up to that length, and the bytes
+  after it are not written to the caller's buffer;
+- Security Receive (`4601h`), whose whole payload is Data, and the vendor
+  commands (`C000h`-`FFFFh`), whose layout the library does not know,
+  cannot tell an appended field from the rest: a reply longer than the
+  caller's buffer fails with `-EOVERFLOW`, on every transport, as it is
+  well formed, but there is no room for it; a malformed one, or one a
+  transport cut short before it could be checked, with `-EPROTO`.
+
+Over MCTP, each reply is received whole, however long (`MSG_PEEK` and
+`MSG_TRUNC`, which `AF_MCTP` has from Linux 5.15), and its Message
+Payload Length checked against its real length; a reply to another
+request is still discarded by its tag. Sent directly over the ioctl, the
+kernel copies no more than the command asks for, and a raw command asks
+for no more than the mailbox payload size (see
+[Which commands can an ioctl endpoint send?](#which-commands-can-an-ioctl-endpoint-send)).
+Through a tunnel, bytes after the message a hop's Response Length counts
+are ignored; a tunnel over the ioctl asks for as much as the mailbox
+holds, and a command through a GAE gives it all of the proxy buffer's
+response room: see [Tunneling.md](docs/Tunneling.md). An Event
+Notification (`0106h`) with appended fields is taken whole, up to the
+65535 bytes one `AF_MCTP` message delivers.
 
 ### Which commands can an ioctl endpoint send?
 

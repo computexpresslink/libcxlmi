@@ -1065,7 +1065,7 @@ assert(payload[3] == 0x12);  /* High byte */
 
 ### Regression Testing
 
-With 451 tests covering various commands, return codes, and edge cases, the
+With 689 tests covering various commands, return codes, and edge cases, the
 test suite catches regressions when modifying the library.
 
 ## Limitations
@@ -1268,13 +1268,15 @@ calls reach a fake component: `/dev/cxl/<name>` and its ioctls
 behave as the kernel's mailbox ioctl does, and an `AF_MCTP` socket is one end
 of a local socket pair. It also defines `opendir()` and `stat()`, so that
 `/dev/cxl` can be a directory the test fills, for `cxlmi_scan()` and a
-rescan. The component answers 5300h and 5701h by answering
+rescan, and gives `/sys/bus/cxl/devices/<name>/payload_max` the text a
+test sets, or an open that fails. The component answers 5300h and 5701h by answering
 the message inside it, checks the Command Size and reserved fields of each
 hop, and records the command, Target Type and target it was sent, and the
 MCTP message type of each request sent over MCTP. A test sets
 how it replies: the return code of the tunnelled command or of any hop, a
-wrong tag or Response
-Length, a short reply, a reply held back until the next command, replies to
+wrong tag, Response Length or Message Payload Length at any depth, bytes
+after a hop's Response Message, a short
+reply, a reply longer than the command expects (CXL r4.0 Section 8.2.10), a reply held back until the next command, replies to
 other requests that keep coming, the payload of the reply, or a failing ioctl
 or send. In GAE mode it also answers the proxy commands (5809h-580Bh) as a
 GAE: it reads the request of a `CXLMI_TUNNEL_HOP_GAE_PROXY` command from the
@@ -1441,7 +1443,7 @@ Mock Infrastructure:
   ...
 
 ==========================================================
-Results: 451 passed, 0 failed, 451 total
+Results: 689 passed, 0 failed, 689 total
 ==========================================================
 ```
 
