@@ -4840,6 +4840,49 @@ static int test_cmd_fmapi_fabric_crawl_out_no_header(void)
 	return 0;
 }
 
+/*
+ * A Response Message is a CCI message (CXL r4.0 Table 7-116, "formatted
+ * in the CCI Message Format as defined in Figure 7-19"), whose header is
+ * 0Ch bytes (Table 7-16): a Response Length of less, which leaves no
+ * header to hold the tunneled command's return code, is refused, and
+ * nothing is returned. One of 0Ch is taken.
+ */
+static int test_cmd_fmapi_fabric_crawl_out_short_message(void)
+{
+	static const uint16_t lens[] = { 0, 1, 0x0b };
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t rsp[0x40];
+	int rc[3], rc_hdr;
+	size_t i;
+
+	req->target = 0x0001;
+	req->target_type = 0x01;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	for (i = 0; i < 3; i++) {
+		cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS,
+					rsp, crawl_out_rsp(rsp, lens[i],
+							   lens[i]));
+		rc[i] = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req,
+							 ret, 0x20);
+	}
+	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
+				crawl_out_rsp(rsp, 0x0c, 0x0c));
+	rc_hdr = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
+						  0x20);
+	teardown();
+
+	for (i = 0; i < 3; i++)
+		ASSERT_EQ(rc[i], -EPROTO,
+			  "a Response Message shorter than a CCI header accepted");
+	ASSERT_EQ(rc_hdr, CXLMI_RET_SUCCESS, "a 0Ch-byte Response Message refused");
+	ASSERT_EQ(ret->response_length, 0x0c, "Response Length mismatch");
+	return 0;
+}
+
 #define LINK_PARTNER_BLOCK_SZ 0x36
 
 /* A Get PBR Link Partner Info result with room for @n blocks */
@@ -25231,6 +25274,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_max);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_too_long);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_no_header);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_short_message);
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info);
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_error);
 	RUN_TEST(test_cmd_fmapi_get_pbr_link_partner_info_too_many);
