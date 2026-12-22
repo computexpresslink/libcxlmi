@@ -811,6 +811,7 @@ Return payload:
 
    ```C
 struct cxlmi_cmd_get_feature_rsp {
+	uint16_t num_bytes;
 	uint8_t feature_data[CXLMI_MAX_FEATURE_DATA_SIZE];
 };
    ```

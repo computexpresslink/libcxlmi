@@ -568,9 +568,14 @@ struct cxlmi_cmd_get_feature_req {
 /*
  * The most feature data one Get Feature returns: a limit of the library,
  * not of the spec. Read larger features in parts, with Offset.
+ *
+ * The output payload is the Feature Data alone (CXL r4.0 Table 8-279), so
+ * this is not it byte for byte: num_bytes is the number of bytes of
+ * Feature Data returned, which the CCI message's payload length gives.
  */
 #define CXLMI_MAX_FEATURE_DATA_SIZE (1 << 11)
 struct cxlmi_cmd_get_feature_rsp {
+	uint16_t num_bytes;
 	uint8_t feature_data[CXLMI_MAX_FEATURE_DATA_SIZE];
 } __attribute__((packed));
 

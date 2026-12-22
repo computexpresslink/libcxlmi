@@ -1342,6 +1342,8 @@ CXLMI_EXPORT int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
+	/* the bytes returned, up to the Count asked for */
+	ret->num_bytes = min_t(size_t, cci_msg_pl_length(rsp), in->count);
 	memcpy(ret->feature_data, rsp->payload, in->count);
 	return rc;
 }
