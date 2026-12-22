@@ -327,18 +327,24 @@ buffer. Next are a few examples for sending commands directly.
 
    ```C
    struct cxlmi_cmd_get_log_req in = {
+	   .uuid = CXLMI_LOG_UUID_CEL,
 	   .offset = 0,
 	   .length = cel_size,
    };
    struct cxlmi_cmd_get_log_cel_rsp *ret = calloc(1, cel_size);
 
-   memcpy(in.uuid, cel_uuid, sizeof(in.uuid));
    err = cxlmi_cmd_get_log_cel(ep, NULL, &in, ret);
    if (err == 0) {
 	   /* do something with ret[i].opcode */
    }
    free(ret);
    ```
+
+   The Log Identifiers, Event Record Identifiers and Feature Identifiers
+   the specification defines are constants, such as `CXLMI_LOG_UUID_CEL`,
+   and `cxlmi_log_uuid_tostr()`, `cxlmi_event_record_uuid_to_type()` and
+   `cxlmi_feature_uuid_tostr()` tell them apart: see the
+   [Generic Component Commands](docs/Generic-Component-Commands.md).
 
 4. No input, no output payload
 
