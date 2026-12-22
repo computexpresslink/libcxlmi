@@ -609,6 +609,20 @@ class TestVendorSpecific(unittest.TestCase):
         self.assertEqual(rc, -errno.EPROTO)
         self.assertEqual(size.value, 8)
 
+    def test_reply_above_buffer(self):
+        """A reply longer than the buffer fails with EOVERFLOW, leaving it
+        alone: the library cannot tell an appended field of a vendor payload
+        from data
+        """
+        self.reply(0xC013, [1, 2, 3, 4, 5])
+        out = (ctypes.c_uint8 * 4)()
+        size = ctypes.c_size_t(ctypes.sizeof(out))
+        rc = cxlmi.cxlmi_cmd_vendor_specific(self.ep, None, 0xC013, None, 0,
+                                             out, 0, ctypes.byref(size))
+        self.assertEqual(rc, -errno.EOVERFLOW)
+        self.assertEqual(size.value, 4)
+        self.assertEqual(list(out), [0, 0, 0, 0])
+
     def test_input_and_fixed_reply(self):
         """An input payload, and a reply of fixed size"""
         self.reply(0xC012, [9, 8, 7, 6])

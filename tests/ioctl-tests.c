@@ -234,6 +234,45 @@ static void test_mainline(void)
 				       sizeof(vs), &vs_size);
 	check(rc == 0, "vendor specific: rc %d", rc);
 	check_sent("vendor specific", RAW, 0xc000);
+	check(fake.send_out_size == sizeof(vs) + 1,
+	      "vendor specific: out.size %u, one byte past the buffer",
+	      fake.send_out_size);
+
+	/* longer than the buffer: the byte past it shows it */
+	fake.inner_pl_len = sizeof(vs) + 1;
+	vs_size = sizeof(vs);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, vs,
+				       sizeof(vs), &vs_size);
+	check(rc == -EOVERFLOW && vs_size == sizeof(vs),
+	      "vendor specific, a reply longer than the buffer: rc %d", rc);
+	fake.inner_pl_len = 0;
+
+	/*
+	 * a buffer the size of the mailbox payload: the byte past it is not
+	 * asked for, as the kernel copies no more than the payload size, and
+	 * a reply that fills the mailbox is taken
+	 */
+	{
+		static uint8_t mbox[FAKE_PAYLOAD_SIZE];
+
+		fake.inner_pl_len = sizeof(mbox);
+		vs_size = sizeof(mbox);
+		rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, mbox,
+					       0, &vs_size);
+		check(rc == 0 && vs_size == sizeof(mbox) &&
+		      fake.send_out_size == FAKE_PAYLOAD_SIZE,
+		      "vendor specific, buffer of the mailbox payload size: rc %d out %u",
+		      rc, fake.send_out_size);
+
+		/* one byte less: the reply does not fit */
+		vs_size = sizeof(mbox) - 1;
+		rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, mbox,
+					       0, &vs_size);
+		check(rc == -EOVERFLOW && vs_size == sizeof(mbox) - 1,
+		      "vendor specific, mailbox-size reply, one byte less room: rc %d",
+		      rc);
+		fake.inner_pl_len = 0;
+	}
 
 	cxlmi_close(ep);
 }
@@ -705,6 +744,17 @@ static void test_raw_payload_max(void)
 	      "raw, payload_max unreadable: rc %d after %d ioctls", rc,
 	      fake.ioctl_hits - hits);
 	fake.payload_max_errno = 0;
+
+	/* larger than any output payload: -EINVAL, and nothing sent */
+	hits = fake.ioctl_hits;
+	fake.inner_pl_len = 16;
+	size = SIZE_MAX - 4;
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, big, 0,
+				       &size);
+	check(rc == -EINVAL && fake.ioctl_hits == hits &&
+	      size == SIZE_MAX - 4,
+	      "raw, *ret_size near SIZE_MAX: rc %d after %d ioctls", rc,
+	      fake.ioctl_hits - hits);
 
 	/* a reply that fills the mailbox, into room for more */
 	fake.payload_max_hits = 0;

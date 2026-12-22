@@ -8029,8 +8029,15 @@ CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 
 	if (!in != !in_size)
 		goto einval;
+	/*
+	 * No output payload is longer than Message Payload Length can give,
+	 * 1FFFFFh bytes (Table 7-16), as for Security Receive: a larger
+	 * *ret_size would only size the room for the reply past what any
+	 * reply needs, or wrap it.
+	 */
 	if (ret) {
-		if (!ret_size || !*ret_size || ret_min > *ret_size)
+		if (!ret_size || !*ret_size || ret_min > *ret_size ||
+		    *ret_size > CXLMI_CCI_PL_LENGTH_MAX)
 			goto einval;
 		ret_max = *ret_size;
 	} else if (ret_size || ret_min) {
@@ -8045,7 +8052,17 @@ CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 	if (in)
 		memcpy(req->payload, in, in_size);
 
-	rsp_sz += ret_max;
+	/*
+	 * The library knows nothing of a vendor command's output payload,
+	 * so it cannot tell a field appended to it (CXL r4.0 Section 8.2.10)
+	 * from data: the caller's range is all there is to check against. One
+	 * byte more than ret_max, as no Data is longer than Message Payload
+	 * Length can give (Table 7-16): a receive path cuts a longer reply
+	 * to the buffer, and the ioctl copies no more than it is asked for,
+	 * so a reply that does not fit would otherwise pass for one that
+	 * fills it.
+	 */
+	rsp_sz += ret_max + (ret_max < CXLMI_CCI_PL_LENGTH_MAX);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
@@ -8055,20 +8072,29 @@ CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
-	if (!ret)
-		return 0;
-
 	/*
 	 * Not every transport fails a reply shorter than the minimum: a
 	 * command sent directly over the ioctl only warns of it.
 	 */
 	rsp_len = cci_msg_pl_length(rsp);
-	if (rsp_len < ret_min || rsp_len > ret_max) {
+	if (rsp_len < ret_min) {
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "vendor command %04x: %zu byte reply, expected %zu to %zu\n",
 			  opcode, rsp_len, ret_min, ret_max);
 		return -EPROTO;
 	}
+	/*
+	 * A well-formed reply, checked by the transport, that does not fit:
+	 * not malformed, but there is no room for it.
+	 */
+	if (rsp_len > ret_max) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "vendor command %04x: reply longer than the %zu bytes of room\n",
+			  opcode, ret_max);
+		return -EOVERFLOW;
+	}
+	if (!ret)
+		return 0;
 
 	memcpy(ret, rsp->payload, rsp_len);
 	memset((uint8_t *)ret + rsp_len, 0, ret_max - rsp_len);

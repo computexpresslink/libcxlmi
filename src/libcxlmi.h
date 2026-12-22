@@ -3129,23 +3129,38 @@ int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
  * @ret_min: The shortest output payload, in bytes, that is not an error;
  *	     0 if @ret is NULL.
  * @ret_size: NULL if @ret is NULL. Otherwise, on entry the size of @ret
- *	      in bytes, which is the longest output payload accepted, and at
- *	      least @ret_min; on success, set to the size of the output
- *	      payload the component returned. Not changed on failure.
+ *	      in bytes, which is the longest output payload accepted, at
+ *	      least @ret_min and at most 1FFFFFh (a CCI message's Message
+ *	      Payload Length is 21 bits, CXL r4.0 Table 7-16); on success,
+ *	      set to the size of the output payload the component returned.
+ *	      Not changed on failure.
  *
  * The CCI message carries the length of its payload, so the output payload
  * may be anywhere from @ret_min to *@ret_size bytes. For an output payload
  * of fixed size, pass that size as both @ret_min and *@ret_size. On success,
  * the bytes of @ret past the output payload are set to 0.
  *
- * Sent directly over the Linux mailbox ioctl, a reply longer than
- * *@ret_size cannot be told apart from one of *@ret_size bytes: the kernel
- * copies no more than was asked for.
+ * The library does not know the layout of a vendor command's output
+ * payload, so it cannot tell a field appended to it (CXL r4.0 Section
+ * 8.2.10) from the rest: a reply longer than *@ret_size, or any payload
+ * when @ret is NULL, fails the command with -EOVERFLOW: it is well formed,
+ * but there is no room for it. A malformed reply, such as one whose Message
+ * Payload Length is not its length, or one a transport cut short before
+ * the library could check it, fails with -EPROTO. The reply is received
+ * into room for one byte more than *@ret_size, to tell one that fills @ret
+ * from one that does not fit, on every transport. Sent directly over the Linux
+ * mailbox ioctl, no more is asked for than the mailbox payload size, the
+ * most the kernel copies out: a reply that fills it is taken in a buffer
+ * of that size. Through a tunnel over the ioctl, the room of the tunnel
+ * responses carrying it may not exceed the mailbox payload size, which
+ * /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails the
+ * ioctl, and the command, with -EINVAL.
  *
  * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
  * component did not complete the command; a negative errno on any other
- * failure, including a reply shorter than @ret_min (-EPROTO) and arguments
- * that do not fit together (-EINVAL).
+ * failure, including a reply shorter than @ret_min or malformed (-EPROTO),
+ * a reply longer than *@ret_size (-EOVERFLOW) and arguments that do not
+ * fit together (-EINVAL).
  */
 int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,

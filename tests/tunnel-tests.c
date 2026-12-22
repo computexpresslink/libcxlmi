@@ -1216,6 +1216,42 @@ static void test_security_receive_length(struct env *e)
 }
 
 /*
+ * A vendor command (C000h-FFFFh) whose reply is longer than the buffer:
+ * the library cannot tell a field appended to it (CXL r4.0 Section
+ * 8.2.10) from the rest. A well-formed one fails with -EOVERFLOW, and the
+ * buffer and its size are left alone. One more than a byte longer is cut
+ * by MCTP, or by the ioctl's room for a tunnel response, before the
+ * library sees it: malformed, -EPROTO.
+ */
+static void test_vendor_long_reply(struct env *e)
+{
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	uint8_t out[32];
+	char name[64];
+	size_t p, sz, out_sz;
+	int rc;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+
+		/* by one byte, and by many */
+		for (sz = 11; sz <= 20; sz += 9) {
+			fake_reset();
+			fake.inner_pl_len = sz;
+			memset(out, 0xaa, sizeof(out));
+			out_sz = 10;
+			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
+						       out, 0, &out_sz);
+			check(rc == (sz == 11 ? -EOVERFLOW : -EPROTO) &&
+			      out_sz == 10 && out[0] == 0xaa,
+			      "%s, vendor command, %zu byte reply in 10: rc=%d size=%zu",
+			      name, sz, rc, out_sz);
+		}
+	}
+}
+
+/*
  * Send LD CXL.io Memory Request (5302h), Table 7-44: Return Data is "Read
  * data. Valid only for read transactions", and Return Size the "Number of
  * successfully transferred bytes": a write's reply has none, a read's may
@@ -2860,7 +2896,8 @@ static void test_gae_proxy_sizes(struct env *e)
 
 	/*
 	 * the GAE may write the room rounded up, 20h bytes, one more than the
-	 * 1Fh the command has room for: not past it
+	 * 1Fh the command has room for: not past it; that reply is whole, and
+	 * one byte longer than the buffer: -EOVERFLOW
 	 */
 	fake_reset();
 	fake.gae = 1;
@@ -2869,7 +2906,7 @@ static void test_gae_proxy_sizes(struct env *e)
 	memset(out, 0x5a, 0x14);
 	rc = cxlmi_cmd_vendor_specific(ep, &proxy, 0xc000, in, 3, out, 0x13,
 				       &out_size);
-	check(rc == -EPROTO && fake.gae_wrote == 0x20 && out[0x13] == 0x5a,
+	check(rc == -EOVERFLOW && fake.gae_wrote == 0x20 && out[0x13] == 0x5a,
 	      "proxy, a response of the room rounded up: rc=%d, %ld written, %zu bytes back",
 	      rc, fake.gae_wrote, out_size);
 
@@ -2979,6 +3016,7 @@ int main(void)
 	test_ld_allocations_length(&e);
 	test_set_dc_region_config_length(&e);
 	test_security_receive_length(&e);
+	test_vendor_long_reply(&e);
 	test_cxlio_mem_request_length(&e);
 	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);

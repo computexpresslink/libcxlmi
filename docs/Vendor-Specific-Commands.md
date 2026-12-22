@@ -41,10 +41,22 @@ the longest:
 
 A command with no output payload passes `ret` and `ret_size` as NULL and
 `ret_min` as 0. An input buffer and its size must be given together, as must
-an output buffer and its size, and `ret_min` may not exceed `*ret_size`, nor
-be nonzero without an output buffer; otherwise, and for an opcode below
-C000h, the command is not sent and returns `-EINVAL`.
+an output buffer and its size, `ret_min` may not exceed `*ret_size`, nor be
+nonzero without an output buffer, and `*ret_size` may not exceed 1FFFFFh, the
+longest payload a CCI message can carry (CXL r4.0 Table 7-16); otherwise, and
+for an opcode below C000h, the command is not sent and returns `-EINVAL`.
 
-Sent directly over the Linux mailbox ioctl, a reply longer than `*ret_size`
-cannot be told apart from one of `*ret_size` bytes, as the kernel copies no
-more than was asked for. Over MCTP, and through a tunnel, such a reply fails.
+The library does not know the layout of a vendor command's output payload,
+so it cannot tell a field appended to it (CXL r4.0 Section 8.2.10) from the
+rest: a reply longer than `*ret_size`, or any payload when `ret` is NULL,
+fails with `-EOVERFLOW`, on every transport: it is well formed, but there is
+no room for it. A malformed reply, such as one whose Message Payload Length
+is not its length, or one a transport cut short before the library could
+check it, still fails with `-EPROTO`. The reply is received into room for
+one byte more than `*ret_size`, to tell one that fills `ret` from one that
+does not fit. Sent directly over the Linux mailbox ioctl, no more is asked for
+than the mailbox payload size, the most the kernel copies out, so a reply that
+fills the mailbox is taken in a buffer of that size. Through a tunnel over the
+ioctl, the room of the tunnel responses carrying the reply may not exceed the
+mailbox payload size, which `/sys/bus/cxl/devices/memX/payload_max` gives, or
+the kernel fails the ioctl, and the command, with `-EINVAL`.

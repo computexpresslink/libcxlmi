@@ -486,9 +486,11 @@ cxlmi.cxlmi_cmd_request_bg_op_abort(ep, None)
 ```
 
 Vendor-specific commands take the output buffer's size by reference: on
-entry it is the longest reply accepted, and on success it is set to the
-length of the reply. The argument before it is the shortest reply that is
-not an error (see [Vendor-Specific-Commands.md](Vendor-Specific-Commands.md)):
+entry it is the longest reply accepted, at most 1FFFFFh bytes, and on
+success it is set to the length of the reply; a longer reply fails with
+`-errno.EOVERFLOW`. The
+argument before it is the shortest reply that is not an error (see
+[Vendor-Specific-Commands.md](Vendor-Specific-Commands.md)):
 
 ```python
 import ctypes

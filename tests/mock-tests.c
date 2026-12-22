@@ -7731,6 +7731,52 @@ static int test_cmd_vendor_specific_fixed(void)
 	return 0;
 }
 
+/*
+ * A well-formed reply longer than the buffer fails with -EOVERFLOW,
+ * strict (as MCTP sees its length) or not (as the ioctl copies one byte
+ * more than the buffer holds): the buffer and out_size are left alone.
+ * So does a payload where none is expected. Strict, a reply more than a
+ * byte longer is cut, as MCTP cuts the datagram off: malformed, -EPROTO.
+ */
+static int test_cmd_vendor_specific_too_long(void)
+{
+	uint8_t reply[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+	static const size_t rooms[] = { 11, 4 };
+	uint8_t out_data[16];
+	size_t out_size, r;
+	int rc, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		for (r = 0; r < sizeof(rooms) / sizeof(rooms[0]); r++) {
+			memset(out_data, 0xEE, sizeof(out_data));
+			out_size = rooms[r];
+			ASSERT_EQ(setup(), 0, "setup failed");
+			cxlmi_mock_set_strict(test_ep, strict);
+			cxlmi_mock_set_response(test_ep, 0xC1, 0x08,
+						CXLMI_RET_SUCCESS, reply,
+						sizeof(reply));
+			rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC108,
+						       NULL, 0, out_data, 0,
+						       &out_size);
+			teardown();
+			ASSERT_EQ(rc, strict && r ? -EPROTO : -EOVERFLOW,
+				  "a reply longer than the buffer");
+			ASSERT_EQ(out_size, rooms[r], "out_size changed");
+			ASSERT_EQ(out_data[0], 0xEE, "buffer written");
+		}
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_strict(test_ep, strict);
+		cxlmi_mock_set_response(test_ep, 0xC1, 0x08, CXLMI_RET_SUCCESS,
+					reply, 1);
+		rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC108, NULL, 0,
+					       NULL, 0, NULL);
+		teardown();
+		ASSERT_EQ(rc, -EOVERFLOW, "a payload where none is expected");
+	}
+	return 0;
+}
+
 /* A command with no output: no buffer, no size. */
 static int test_cmd_vendor_specific_no_output(void)
 {
@@ -7767,10 +7813,35 @@ static int test_cmd_vendor_specific_device_error(void)
 }
 
 /* Arguments that do not fit together are refused before anything is sent. */
+/* A buffer of the largest output payload, 1FFFFFh bytes, is taken. */
+static int test_cmd_vendor_specific_largest_buffer(void)
+{
+	static uint8_t out_data[0x1fffff];
+	uint8_t reply[4] = {0x11, 0x22, 0x33, 0x44};
+	size_t out_size = sizeof(out_data);
+	int rc;
+
+	memset(out_data, 0xEE, sizeof(out_data));
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0xC1, 0x09, CXLMI_RET_SUCCESS,
+				reply, sizeof(reply));
+	rc = cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC109, NULL, 0,
+				       out_data, 0, &out_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(out_size, sizeof(reply), "out_size is not the reply's length");
+	ASSERT_EQ(memcmp(out_data, reply, sizeof(reply)), 0, "reply mismatch");
+	ASSERT_EQ(out_data[sizeof(out_data) - 1], 0,
+		  "bytes past the reply not zeroed");
+	return 0;
+}
+
 static int test_cmd_vendor_specific_bad_args(void)
 {
 	uint8_t buf[8];
 	size_t size = sizeof(buf), zero = 0;
+	size_t huge = SIZE_MAX - 4, past = 0x200000;
 	unsigned int sent;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -7799,11 +7870,26 @@ static int test_cmd_vendor_specific_bad_args(void)
 					    NULL, 0, NULL), -EINVAL, "in without in_size");
 	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 4,
 					    NULL, 0, NULL), -EINVAL, "in_size without in");
+	/*
+	 * a buffer larger than any output payload, 1FFFFFh bytes (Table
+	 * 7-16): the room for the reply is not sized from it
+	 */
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, 0, &huge), -EINVAL,
+		  "*ret_size near SIZE_MAX");
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, 0, &past), -EINVAL,
+		  "*ret_size of 200000h");
+	ASSERT_EQ(cxlmi_cmd_vendor_specific(test_ep, NULL, 0xC000, NULL, 0,
+					    buf, huge, &huge), -EINVAL,
+		  "ret_min near SIZE_MAX");
 
 	ASSERT_EQ(cxlmi_mock_get_stats(test_ep, &sent, NULL), 0, "stats");
 	teardown();
 
 	ASSERT_EQ(size, sizeof(buf), "*ret_size changed");
+	ASSERT_EQ(huge, SIZE_MAX - 4, "*ret_size near SIZE_MAX changed");
+	ASSERT_EQ(past, 0x200000, "*ret_size of 200000h changed");
 	ASSERT_EQ(sent, 0, "a command was sent");
 	return 0;
 }
@@ -24306,9 +24392,11 @@ int main(void)
 	RUN_TEST(test_cmd_vendor_specific_variable);
 	RUN_TEST(test_cmd_vendor_specific_empty_reply);
 	RUN_TEST(test_cmd_vendor_specific_too_short);
+	RUN_TEST(test_cmd_vendor_specific_too_long);
 	RUN_TEST(test_cmd_vendor_specific_fixed);
 	RUN_TEST(test_cmd_vendor_specific_no_output);
 	RUN_TEST(test_cmd_vendor_specific_device_error);
+	RUN_TEST(test_cmd_vendor_specific_largest_buffer);
 	RUN_TEST(test_cmd_vendor_specific_bad_args);
 
 	TEST_SUITE("FM-API PBR Switch Commands");
