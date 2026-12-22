@@ -1337,9 +1337,17 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 	 */
 	cci_msg_set_pl_length(rsp_msg, cmd.out.size);
 
-	/* To make it compatible with CXL2.0, do not impose size check */
+	/*
+	 * A reply shorter than the command's minimum fails, as over MCTP.
+	 * A command that an earlier revision defined shorter has that
+	 * earlier length for its minimum (e.g. Identify Memory Device,
+	 * Get Event Interrupt Policy), so a CXL 2.0 device's reply passes.
+	 */
 	if (cmd.out.size < rsp_msg_sz_min - sizeof(*rsp_msg)) {
-		cxlmi_msg(ctx, LOG_WARNING, "ioctl returned too little data\n");
+		cxlmi_msg(ctx, LOG_ERR,
+			  "Response payload of %u bytes, shorter than %zu\n",
+			  cmd.out.size, rsp_msg_sz_min - sizeof(*rsp_msg));
+		return -EPROTO;
 	}
 
 	return 0;

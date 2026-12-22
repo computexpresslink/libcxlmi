@@ -8217,8 +8217,8 @@ CXLMI_EXPORT int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 		return rc;
 
 	/*
-	 * Not every transport fails a reply shorter than the minimum: a
-	 * command sent directly over the ioctl only warns of it.
+	 * Not every transport fails a reply shorter than the minimum: the
+	 * default mock does not impose it.
 	 */
 	rsp_len = cci_msg_pl_length(rsp);
 	if (rsp_len < ret_min) {
