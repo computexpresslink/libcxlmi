@@ -5335,12 +5335,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 		ret->ld_map_len = 0;
 		return -EOVERFLOW;
 	}
-	/* only an empty LD Map may be absent: the minimum allows for it */
-	if (ret->ld_map_len &&
-	    cci_msg_pl_length(rsp) < sizeof(*rsp_pl) + sizeof(*rsp_pl->ld_map)) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "%u LD map entries in a %u byte reply\n",
-			  ret->ld_map_len, cci_msg_pl_length(rsp));
+	/* 8, then LD Map Length entries of a byte (Table 7-61) */
+	if (!cci_list_held(ep, "LD map entries", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->ld_map), ret->ld_map_len, 0)) {
 		ret->ld_map_len = 0;
 		return -EPROTO;
 	}
@@ -5394,6 +5391,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 			   in->num_heads)) {
 		ret->num_heads = 0;
 		return -EOVERFLOW;
+	}
+	/* 4, then blocks of 9 bytes (Tables 7-63, 7-64) */
+	if (!cci_list_held(ep, "heads", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->head_info_list), ret->num_heads, 0)) {
+		ret->num_heads = 0;
+		return -EPROTO;
 	}
 	memcpy(ret->head_info_list, rsp_pl->head_info_list,
 	       ret->num_heads * sizeof(*rsp_pl->head_info_list));

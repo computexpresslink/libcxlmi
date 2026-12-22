@@ -24731,6 +24731,51 @@ static int test_counts_fmapi_switch_mld(void)
 	return check_count_cases(cases, ARRAY_SIZE(cases));
 }
 
+static int count_call_multiheaded_info(struct cxlmi_endpoint *ep,
+				       uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {
+		.ld_map_list_limit = n,
+	};
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_multiheaded_info(ep, NULL, &req, ret);
+	*got = ret->ld_map_len;
+	return rc;
+}
+
+static int count_call_head_info(struct cxlmi_endpoint *ep, uint32_t n,
+				uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_head_info_req req = { .num_heads = n };
+	struct cxlmi_cmd_fmapi_get_head_info_rsp *ret = (void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_head_info(ep, NULL, &req, ret);
+	*got = ret->num_heads;
+	return rc;
+}
+
+/*
+ * The MHD command set's lists: Get Multi-Headed Info's LD Map Length,
+ * "Number of LD Map entries returned", of a byte (CXL r4.0 Table 7-61);
+ * Get Head Info's Number of Heads, "Number of head information blocks
+ * returned", of 9 bytes (Tables 7-63, 7-64).
+ */
+static int test_counts_mhd(void)
+{
+	static const struct count_case cases[] = {
+		{ "5500h", 0x55, 0x00, 0x08, 0x01, 0, 0x05, 1, 3,
+		  count_call_multiheaded_info },
+		{ "5501h", 0x55, 0x01, 0x04, 0x09, 0, 0x00, 1, 2,
+		  count_call_head_info },
+	};
+
+	return check_count_cases(cases, ARRAY_SIZE(cases));
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -25504,6 +25549,7 @@ int main(void)
 	RUN_TEST(test_counts_generic);
 	RUN_TEST(test_counts_memdev);
 	RUN_TEST(test_counts_fmapi_switch_mld);
+	RUN_TEST(test_counts_mhd);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",
