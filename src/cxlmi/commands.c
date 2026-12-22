@@ -2879,6 +2879,14 @@ static bool dc_extents_too_many(struct cxlmi_endpoint *ep, const char *cmd,
 	return true;
 }
 
+/* CXL r4.0 Tables 8-350 and 8-352 4h: More is bit 0, bits 7:1 are reserved */
+#define DC_RESPONSE_FLAGS_DEFINED	0x01
+/*
+ * The Starting DPA of an extent, Tables 8-230 and 8-351: bits 63:6, with
+ * bits 5:0 reserved
+ */
+#define DC_EXTENT_DPA_MASK		(~0x3fULL)
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_memdev_add_dc_response_req *in)
@@ -2907,10 +2915,11 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
        arm_cci_request(ep, req, req_pl_sz, DCD_CONFIG, ADD_DYN_CAP_RSP);
        req_pl = (struct cxlmi_cmd_memdev_add_dc_response_req *)req->payload;
        req_pl->updated_extent_list_size = cpu_to_le32(in->updated_extent_list_size);
-       req_pl->flags = in->flags;
+       req_pl->flags = in->flags & DC_RESPONSE_FLAGS_DEFINED;
 
        for (i = 0; i < in->updated_extent_list_size; i++) {
-	       req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
+	       req_pl->extents[i].start_dpa =
+		       cpu_to_le64(in->extents[i].start_dpa & DC_EXTENT_DPA_MASK);
 	       req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
        }
 
@@ -2946,10 +2955,11 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, req_pl_sz, DCD_CONFIG, RELEASE_DYN_CAP);
 	req_pl = (struct cxlmi_cmd_memdev_release_dc_req *)req->payload;
 	req_pl->updated_extent_list_size = cpu_to_le32(in->updated_extent_list_size);
-	req_pl->flags = in->flags;
+	req_pl->flags = in->flags & DC_RESPONSE_FLAGS_DEFINED;
 
 	for (i = 0; i < in->updated_extent_list_size; i++) {
-		req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
+		req_pl->extents[i].start_dpa =
+			cpu_to_le64(in->extents[i].start_dpa & DC_EXTENT_DPA_MASK);
 		req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
 	}
 

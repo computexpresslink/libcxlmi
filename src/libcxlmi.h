@@ -1930,6 +1930,11 @@ int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_get_dc_extent_list_req *in,
 			struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret);
+/*
+ * Add Dynamic Capacity Response (4802h) and Release Dynamic Capacity
+ * (4803h) send Flags bits 7:1 and bits 5:0 of each Updated Extent's
+ * Starting DPA, which are reserved, as 0 (CXL r4.0 Tables 8-350 to 8-352).
+ */
 int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_memdev_add_dc_response_req *in);

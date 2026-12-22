@@ -10689,7 +10689,7 @@ static int test_payload_memdev_release_dc(void)
 
 	memset(req_buf, 0, sizeof(req_buf));
 	req->updated_extent_list_size = 1;
-	req->flags = 0x02;
+	req->flags = 0x01;
 	req->extents[0].start_dpa = 0x0000300000000000ULL;
 	req->extents[0].len = 0x0000000030000000ULL;
 
@@ -10706,7 +10706,7 @@ static int test_payload_memdev_release_dc(void)
 
 	extent_count = read_le32(&payload[0]);
 	ASSERT_EQ(extent_count, 1, "extent count mismatch");
-	ASSERT_EQ(payload[4], 0x02, "flags mismatch");
+	ASSERT_EQ(payload[4], 0x01, "flags mismatch");
 
 	dpa = read_le64(&payload[8]);
 	len = read_le64(&payload[16]);
