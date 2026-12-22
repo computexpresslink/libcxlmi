@@ -1580,17 +1580,42 @@ CXLMI_EXPORT int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * The Identify Memory Device output payload, Table 8-309: struct
+ * cxlmi_cmd_memdev_identify_rsp returns its 3-byte field at 3Ch as a
+ * uint32_t.
+ */
+struct memdev_identify_pl {
+	char fw_revision[0x10];
+	uint64_t total_capacity;
+	uint64_t volatile_capacity;
+	uint64_t persistent_capacity;
+	uint64_t partition_align;
+	uint16_t info_event_log_size;
+	uint16_t warning_event_log_size;
+	uint16_t failure_event_log_size;
+	uint16_t fatal_event_log_size;
+	uint32_t lsa_size;
+	uint8_t poison_list_max_mer[3];
+	uint16_t inject_poison_limit;
+	uint8_t poison_caps;
+	uint8_t qos_telemetry_caps;
+	uint16_t dc_event_log_size;
+} __attribute__((packed));
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_identify_rsp *ret)
 {
-	struct cxlmi_cmd_memdev_identify_rsp *rsp_pl;
+	struct memdev_identify_pl *rsp_pl;
 	struct cxlmi_cci_msg req;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	int rc;
 	ssize_t rsp_sz;
 
-	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x45);
+	CXLMI_BUILD_BUG_ON(sizeof(*rsp_pl) != 0x45);
+	CXLMI_BUILD_BUG_ON(offsetof(struct memdev_identify_pl,
+				    poison_list_max_mer) != 0x3c);
 
 	arm_cci_request(ep, &req, 0, IDENTIFY, MEMORY_DEVICE);
 
@@ -1609,7 +1634,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
-	rsp_pl = (struct cxlmi_cmd_memdev_identify_rsp *)rsp->payload;
+	rsp_pl = (struct memdev_identify_pl *)rsp->payload;
 	memset(ret, 0, sizeof(*ret));
 
 	memcpy(ret->fw_revision, rsp_pl->fw_revision,
@@ -1623,9 +1648,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 	ret->failure_event_log_size = le16_to_cpu(rsp_pl->failure_event_log_size);
 	ret->fatal_event_log_size = le16_to_cpu(rsp_pl->fatal_event_log_size);
 	ret->lsa_size = le32_to_cpu(rsp_pl->lsa_size);
-	/* TODO unaligned ie: get_unaligned_le24(rsp_pl->poison_list_max_mer); */
-	memcpy(ret->poison_list_max_mer, rsp_pl->poison_list_max_mer,
-	       sizeof(rsp_pl->poison_list_max_mer));
+	ret->poison_list_max_mer = get_le24(rsp_pl->poison_list_max_mer);
 	ret->inject_poison_limit = le16_to_cpu(rsp_pl->inject_poison_limit);
 	ret->poison_caps = rsp_pl->poison_caps;
 	ret->qos_telemetry_caps = rsp_pl->qos_telemetry_caps;

@@ -589,6 +589,12 @@ cxlmi__msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, .
 /* the longest payload that Message Payload Length[20:0] can give */
 #define CXLMI_CCI_PL_LENGTH_MAX		0x1fffff
 
+/* a 3-byte little-endian field, such as a count, in CPU order */
+static inline uint32_t get_le24(const uint8_t *p)
+{
+	return p[0] | (p[1] << 8) | ((uint32_t)p[2] << 16);
+}
+
 static inline uint32_t cci_msg_pl_length(const struct cxlmi_cci_msg *msg)
 {
 	return msg->pl_length[0] | (msg->pl_length[1] << 8) |

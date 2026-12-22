@@ -629,7 +629,12 @@ struct cxlmi_cmd_read_cdat_rsp {
 	uint8_t cdat_data[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.1.1: Identify Memory Device (Opcode 4000h) */
+/*
+ * CXL r4.0 Section 8.2.10.9.1.1: Identify Memory Device (Opcode 4000h),
+ * Table 8-309, in CPU order. poison_list_max_mer is the 3-byte Poison
+ * List Maximum Media Error Records at 3Ch, so this is not the output
+ * payload byte for byte.
+ */
 struct cxlmi_cmd_memdev_identify_rsp {
 	char fw_revision[0x10];
 	uint64_t total_capacity;
@@ -641,7 +646,7 @@ struct cxlmi_cmd_memdev_identify_rsp {
 	uint16_t failure_event_log_size;
 	uint16_t fatal_event_log_size;
 	uint32_t lsa_size;
-	uint8_t poison_list_max_mer[3];
+	uint32_t poison_list_max_mer;
 	uint16_t inject_poison_limit;
 	uint8_t poison_caps;
 	uint8_t qos_telemetry_caps;
