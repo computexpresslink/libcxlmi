@@ -943,6 +943,202 @@ out:
 	return rc;
 }
 
+/*
+ * The opcode that the kernel sends for each of its named commands, by
+ * command ID: those of cxl_mem_commands[] in drivers/cxl/core/mbox.c
+ * (CXL_CMD() and CXL_MBOX_OP_*), with the release that added each. 0 is
+ * none: INVALID, and RAW, which sends the opcode it is given.
+ */
+static const uint16_t ioctl_named_opcode[CXLMI_IOCTL_ID_NR] = {
+	/* Linux 5.12; IDENTIFY is Identify Memory Device */
+	[CXLMI_IOCTL_ID_IDENTIFY]		= 0x4000,
+	[CXLMI_IOCTL_ID_GET_SUPPORTED_LOGS]	= 0x0400,
+	[CXLMI_IOCTL_ID_GET_FW_INFO]		= 0x0200,
+	[CXLMI_IOCTL_ID_GET_PARTITION_INFO]	= 0x4100,
+	[CXLMI_IOCTL_ID_GET_LSA]		= 0x4102,
+	[CXLMI_IOCTL_ID_GET_HEALTH_INFO]	= 0x4200,
+	[CXLMI_IOCTL_ID_GET_LOG]		= 0x0401,
+	/*
+	 * Linux 5.14. Linux 6.4 deprecated GET_POISON, INJECT_POISON,
+	 * CLEAR_POISON, SCAN_MEDIA and GET_SCAN_MEDIA: it lists them no more,
+	 * and refuses their opcodes as raw commands too.
+	 */
+	[CXLMI_IOCTL_ID_SET_PARTITION_INFO]	= 0x4101,
+	[CXLMI_IOCTL_ID_SET_LSA]		= 0x4103,
+	[CXLMI_IOCTL_ID_GET_ALERT_CONFIG]	= 0x4201,
+	[CXLMI_IOCTL_ID_SET_ALERT_CONFIG]	= 0x4202,
+	[CXLMI_IOCTL_ID_GET_SHUTDOWN_STATE]	= 0x4203,
+	[CXLMI_IOCTL_ID_SET_SHUTDOWN_STATE]	= 0x4204,
+	[CXLMI_IOCTL_ID_GET_POISON]		= 0x4300,
+	[CXLMI_IOCTL_ID_INJECT_POISON]		= 0x4301,
+	[CXLMI_IOCTL_ID_CLEAR_POISON]		= 0x4302,
+	[CXLMI_IOCTL_ID_GET_SCAN_MEDIA_CAPS]	= 0x4303,
+	[CXLMI_IOCTL_ID_SCAN_MEDIA]		= 0x4304,
+	[CXLMI_IOCTL_ID_GET_SCAN_MEDIA]		= 0x4305,
+	/* Linux 6.8 */
+	[CXLMI_IOCTL_ID_GET_TIMESTAMP]		= 0x0300,
+	/* Linux 6.10 */
+	[CXLMI_IOCTL_ID_GET_LOG_CAPS]		= 0x0402,
+	[CXLMI_IOCTL_ID_CLEAR_LOG]		= 0x0403,
+	[CXLMI_IOCTL_ID_GET_SUP_LOG_SUBLIST]	= 0x0405,
+};
+
+/*
+ * Learn which named commands the kernel has for the device, with
+ * CXL_MEM_QUERY_COMMANDS: the number of entries first, then the entries.
+ *
+ * The kernel lists every slot of its table, whether the device supports
+ * the command or not (CXL_MEM_COMMAND_FLAG_ENABLED, from Linux 6.3, says
+ * which), so the list holds entries of ID 0 for the IDs it has no command
+ * for: RAW without CONFIG_CXL_MEM_RAW_COMMANDS, and from Linux 6.4 the
+ * deprecated poison and scan media ones. Those, RAW and IDs past the last
+ * this library knows are left out. A device whose ioctl has no
+ * CXL_MEM_QUERY_COMMANDS (ENOTTY) has no named commands. Returns 0, or -1
+ * with errno set.
+ */
+static int ioctl_query_named(struct cxlmi_endpoint *ep)
+{
+	struct cxl_mem_query_commands count = { .n_commands = 0 };
+	struct cxl_mem_query_commands *q;
+	struct cxlmi_ctx *ctx = ep->ctx;
+	uint32_t i, n;
+	int errno_save;
+
+	/* as the header the library is built with has them */
+	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_IDENTIFY !=
+			   CXLMI_IOCTL_ID_IDENTIFY);
+	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_RAW != CXLMI_IOCTL_ID_RAW);
+	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_GET_LOG !=
+			   CXLMI_IOCTL_ID_GET_LOG);
+	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_SET_SHUTDOWN_STATE !=
+			   CXLMI_IOCTL_ID_SET_SHUTDOWN_STATE);
+	CXLMI_BUILD_BUG_ON((int)CXL_MEM_COMMAND_ID_GET_SCAN_MEDIA_CAPS !=
+			   CXLMI_IOCTL_ID_GET_SCAN_MEDIA_CAPS);
+
+	if (ioctl(ep->fd, CXL_MEM_QUERY_COMMANDS, &count) < 0) {
+		if (errno == ENOTTY) {
+			cxlmi_msg(ctx, LOG_DEBUG,
+				  "%s: no command query, all commands raw\n",
+				  ep->devname);
+			return 0;
+		}
+		errno_save = errno;
+		cxlmi_msg(ctx, LOG_ERR, "%s: command query failed: %s\n",
+			  ep->devname, strerror(errno_save));
+		errno = errno_save;
+		return -1;
+	}
+
+	n = count.n_commands;
+	if (!n)
+		return 0;
+
+	/* SIZE_MAX, which calloc() fails, if it overflows */
+	q = calloc(1, struct_size(q, commands, n));
+	if (!q)
+		return -1;
+	q->n_commands = n;
+
+	if (ioctl(ep->fd, CXL_MEM_QUERY_COMMANDS, q) < 0) {
+		errno_save = errno;
+		cxlmi_msg(ctx, LOG_ERR, "%s: command query failed: %s\n",
+			  ep->devname, strerror(errno_save));
+		free(q);
+		errno = errno_save;
+		return -1;
+	}
+
+	/* the kernel fills in n entries, and leaves n_commands as it was */
+	for (i = 0; i < n; i++) {
+		const struct cxl_command_info *info = &q->commands[i];
+
+		if (info->id >= CXLMI_IOCTL_ID_NR ||
+		    !ioctl_named_opcode[info->id])
+			continue;
+
+		ep->ioctl_named[info->id] = (struct cxlmi_ioctl_named) {
+			.listed = true,
+			.size_in = info->size_in,
+		};
+		cxlmi_msg(ctx, LOG_DEBUG,
+			  "%s: opcode %04x is command %u, flags 0x%x\n",
+			  ep->devname, ioctl_named_opcode[info->id],
+			  info->id, info->flags);
+	}
+
+	free(q);
+	return 0;
+}
+
+/*
+ * Fill in @cmd to send @opcode with the @in_sz bytes at @in, and room for
+ * @out_sz at @out. An opcode the kernel listed a named command for goes by
+ * that command's ID, any other as a raw command: the choice is the
+ * kernel's, and whichever way it refuses the command, that is the
+ * caller's error. A zero-padded input it needs is in @pad, for the caller
+ * to free.
+ *
+ * The kernel takes no other input size of a named command than its own,
+ * if fixed, and refuses any other (ENOMEM). Set Partition Info is 9 bytes
+ * (CXL r4.0 Table 8-311), and 0Ah in the kernel's table, which is what
+ * ndctl sends: it alone goes zero-padded to the kernel's size.
+ *
+ * A named command's output is no longer than out.size from Linux 5.19,
+ * as a raw command's: before 6dd0e5cc87b3, the kernel copied out as much
+ * of a variable one as the device gave, up to the payload size, past
+ * out.size. So the ioctl transport needs Linux 5.19 or later.
+ */
+static int ioctl_cmd_init(struct cxlmi_endpoint *ep,
+			  struct cxl_send_command *cmd, uint16_t opcode,
+			  void *in, size_t in_sz, void *out, size_t out_sz,
+			  void **pad)
+{
+	const struct cxlmi_ioctl_named *named = NULL;
+	uint32_t id;
+
+	*pad = NULL;
+	for (id = 0; id < CXLMI_IOCTL_ID_NR; id++) {
+		if (ioctl_named_opcode[id] == opcode &&
+		    ep->ioctl_named[id].listed) {
+			named = &ep->ioctl_named[id];
+			break;
+		}
+	}
+
+	*cmd = (struct cxl_send_command) {
+		.in.size = in_sz,
+		.in.payload = (__u64)(uintptr_t)in,
+		.out.size = out_sz,
+		.out.payload = (__u64)(uintptr_t)out,
+	};
+
+	if (!named) {
+		cmd->id = CXL_MEM_COMMAND_ID_RAW;
+		cmd->raw.opcode = opcode;
+		cxlmi_msg(ep->ctx, LOG_DEBUG, "%s: opcode %04x as a raw command\n",
+			  ep->devname, opcode);
+		return 0;
+	}
+
+	/* raw.opcode must stay 0: it is reserved for a named command */
+	cmd->id = id;
+	cxlmi_msg(ep->ctx, LOG_DEBUG, "%s: opcode %04x as command %u\n",
+		  ep->devname, opcode, id);
+
+	if (opcode == 0x4101 && named->size_in != UINT32_MAX &&
+	    in_sz < named->size_in) {
+		*pad = calloc(1, named->size_in);
+		if (!*pad)
+			return -1;
+		if (in_sz)
+			memcpy(*pad, in, in_sz);
+		cmd->in.size = named->size_in;
+		cmd->in.payload = (__u64)(uintptr_t)*pad;
+	}
+
+	return 0;
+}
+
 static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 		      struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 		      struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
@@ -950,22 +1146,26 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 {
 	int rc, errno_save;
 	struct cxlmi_ctx *ctx = ep->ctx;
-	struct cxl_send_command cmd = {
-		.id = CXL_MEM_COMMAND_ID_RAW,
-		.raw.opcode = req_msg->command | (req_msg->command_set << 8),
-		/* The payload is the same, but take off the CCI message header */
-		.in.size = req_msg_sz - sizeof(*req_msg),
-		.in.payload = (__u64)(uintptr_t)req_msg->payload,
-		.out.size = rsp_msg_sz - sizeof(*rsp_msg),
-		.out.payload = (__u64)(uintptr_t)rsp_msg->payload,
-	};
+	uint16_t opcode = req_msg->command | (req_msg->command_set << 8);
+	struct cxl_send_command cmd;
+	void *pad;
+
+	/* The payload is the same, but take off the CCI message header */
+	if (ioctl_cmd_init(ep, &cmd, opcode, req_msg->payload,
+			   req_msg_sz - sizeof(*req_msg), rsp_msg->payload,
+			   rsp_msg_sz - sizeof(*rsp_msg), &pad)) {
+		errno_save = errno;
+		goto err;
+	}
 
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
 	if (rc < 0) {
 		errno_save = errno;
-		cxlmi_msg(ctx, LOG_ERR, "ioctl failed %d\n", rc);
+		cxlmi_msg(ctx, LOG_ERR, "ioctl failed for opcode %04x: %s\n",
+			  opcode, strerror(errno_save));
 		goto err;
 	}
+	free(pad);
 
 	if (cmd.retval != 0) {
 		if (cmd.retval != CXLMI_RET_BACKGROUND)
@@ -988,6 +1188,7 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 
 	return 0;
 err:
+	free(pad);
 	errno = errno_save;
 	return -1;
 }
@@ -1005,8 +1206,10 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 {
 	struct cxl_send_command cmd;
 	struct tunnel_msgs t;
+	void *pad = NULL;
 	uint8_t *t_rsp = NULL;
 	size_t t_rsp_sz;
+	uint16_t opcode;
 	int rc;
 
 	cxlmi_msg(ep->ctx, LOG_DEBUG,
@@ -1024,19 +1227,21 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 		goto out;
 	}
 
-	cmd = (struct cxl_send_command) {
-		.id = CXL_MEM_COMMAND_ID_RAW,
-		.raw.opcode = t.msg[0]->command | t.msg[0]->command_set << 8,
-		.in.payload = (__u64)(uintptr_t)t.msg[0]->payload,
-		.in.size = t.size[0] - sizeof(*t.msg[0]),
-		.out.payload = (__u64)(uintptr_t)t_rsp,
-		.out.size = t_rsp_sz,
-	};
+	/* 5300h and 5701h: no named command has them, so far */
+	opcode = t.msg[0]->command | t.msg[0]->command_set << 8;
+	rc = ioctl_cmd_init(ep, &cmd, opcode, t.msg[0]->payload,
+			    t.size[0] - sizeof(*t.msg[0]), t_rsp, t_rsp_sz,
+			    &pad);
+	if (rc)
+		goto out;
+
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
 	if (rc < 0) {
 		int errno_save = errno;
 
-		cxlmi_msg(ep->ctx, LOG_ERR, "ioctl failed %d\n", rc);
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "ioctl failed for opcode %04x: %s\n", opcode,
+			  strerror(errno_save));
 		errno = errno_save;
 		goto out;
 	}
@@ -1052,6 +1257,7 @@ static int send_ioctl_tunnel(struct cxlmi_endpoint *ep,
 	rc = tunnel_unwrap(ep, &t, t_rsp, cmd.out.size, rsp_msg, rsp_msg_sz,
 			   rsp_msg_sz_min);
 out:
+	free(pad);
 	free(t_rsp);
 	tunnel_msgs_free(&t);
 	return rc;
@@ -1741,6 +1947,11 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx,
 
 	ep->devname = strdup(devname);
 	if (!ep->devname) {
+		errno_save = errno;
+		goto err_close_ep;
+	}
+
+	if (ioctl_query_named(ep)) {
 		errno_save = errno;
 		goto err_close_ep;
 	}

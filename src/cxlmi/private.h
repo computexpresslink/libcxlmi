@@ -406,6 +406,48 @@ struct cxlmi_ctx {
 
 struct cxlmi_notify;
 
+/*
+ * The command IDs of the Linux mailbox ioctl's named commands, those of
+ * the enum in include/uapi/linux/cxl_mem.h, which only grows at its end.
+ * They are spelled out here: the header the library is built with can be
+ * older than the kernel it runs on, and the poison and scan media ones
+ * were renamed CXL_MEM_DEPRECATED_ID_* in Linux 6.4.
+ */
+enum {
+	CXLMI_IOCTL_ID_INVALID = 0,
+	CXLMI_IOCTL_ID_IDENTIFY = 1,
+	CXLMI_IOCTL_ID_RAW = 2,
+	CXLMI_IOCTL_ID_GET_SUPPORTED_LOGS = 3,
+	CXLMI_IOCTL_ID_GET_FW_INFO = 4,
+	CXLMI_IOCTL_ID_GET_PARTITION_INFO = 5,
+	CXLMI_IOCTL_ID_GET_LSA = 6,
+	CXLMI_IOCTL_ID_GET_HEALTH_INFO = 7,
+	CXLMI_IOCTL_ID_GET_LOG = 8,
+	CXLMI_IOCTL_ID_SET_PARTITION_INFO = 9,
+	CXLMI_IOCTL_ID_SET_LSA = 10,
+	CXLMI_IOCTL_ID_GET_ALERT_CONFIG = 11,
+	CXLMI_IOCTL_ID_SET_ALERT_CONFIG = 12,
+	CXLMI_IOCTL_ID_GET_SHUTDOWN_STATE = 13,
+	CXLMI_IOCTL_ID_SET_SHUTDOWN_STATE = 14,
+	CXLMI_IOCTL_ID_GET_POISON = 15,
+	CXLMI_IOCTL_ID_INJECT_POISON = 16,
+	CXLMI_IOCTL_ID_CLEAR_POISON = 17,
+	CXLMI_IOCTL_ID_GET_SCAN_MEDIA_CAPS = 18,
+	CXLMI_IOCTL_ID_SCAN_MEDIA = 19,
+	CXLMI_IOCTL_ID_GET_SCAN_MEDIA = 20,
+	CXLMI_IOCTL_ID_GET_TIMESTAMP = 21,
+	CXLMI_IOCTL_ID_GET_LOG_CAPS = 22,
+	CXLMI_IOCTL_ID_CLEAR_LOG = 23,
+	CXLMI_IOCTL_ID_GET_SUP_LOG_SUBLIST = 24,
+	CXLMI_IOCTL_ID_NR	/* one past the last the library knows */
+};
+
+/* a named command the kernel listed for an ioctl endpoint */
+struct cxlmi_ioctl_named {
+	bool listed;
+	uint32_t size_in;	/* the input size it takes, ~0: any */
+};
+
 struct cxlmi_endpoint {
 	struct cxlmi_ctx *ctx;
 	enum cxlmi_transport transport;
@@ -416,6 +458,12 @@ struct cxlmi_endpoint {
 	/* ioctl (primary mbox) */
 	int fd;
 	char *devname;
+	/*
+	 * by command ID, those of the kernel's named commands that
+	 * CXL_MEM_QUERY_COMMANDS listed at open: their opcodes are sent by
+	 * that ID, any other as a raw command
+	 */
+	struct cxlmi_ioctl_named ioctl_named[CXLMI_IOCTL_ID_NR];
 
 	bool has_fmapi;
 
