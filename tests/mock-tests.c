@@ -12329,6 +12329,52 @@ static int test_payload_media_dpa_reserved(void)
 	return 0;
 }
 
+/*
+ * Add Dynamic Capacity Response (4802h) and Release Dynamic Capacity
+ * (4803h) send Flags bits 7:1 (CXL r4.0 Tables 8-350 and 8-352) and bits
+ * 5:0 of each Updated Extent's Starting DPA (Table 8-351), reserved, as
+ * 0; Length goes as given.
+ */
+static int test_payload_dc_response_reserved(void)
+{
+	uint8_t add_buf[sizeof(struct cxlmi_cmd_memdev_add_dc_response_req) +
+			0x18];
+	uint8_t rel_buf[sizeof(struct cxlmi_cmd_memdev_release_dc_req) +
+			0x18];
+	struct cxlmi_cmd_memdev_add_dc_response_req *add = (void *)add_buf;
+	struct cxlmi_cmd_memdev_release_dc_req *rel = (void *)rel_buf;
+	uint8_t pl[2][64];
+	size_t sz[2] = { sizeof(pl[0]), sizeof(pl[1]) };
+	int rc[2], i;
+
+	memset(add_buf, 0xff, sizeof(add_buf));
+	add->updated_extent_list_size = 1;
+	memset(rel_buf, 0xff, sizeof(rel_buf));
+	rel->updated_extent_list_size = 1;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[0] = cxlmi_cmd_memdev_add_dc_response(test_ep, NULL, add);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[0], &sz[0]);
+	cxlmi_mock_set_response(test_ep, 0x48, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[1] = cxlmi_cmd_memdev_release_dc(test_ep, NULL, rel);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[1], &sz[1]);
+	teardown();
+
+	for (i = 0; i < 2; i++) {
+		ASSERT_EQ(rc[i], CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(sz[i], 0x20, "8 bytes and an 18h-byte extent");
+		ASSERT_EQ(read_le32(&pl[i][0]), 1, "Updated Extent List Size");
+		ASSERT_EQ(pl[i][4], 0x01, "Flags bits 7:1 sent");
+		ASSERT_EQ(pl[i][5] | pl[i][6] | pl[i][7], 0, "bytes 5h-7h");
+		ASSERT_TRUE(read_le64(&pl[i][8]) == ~0x3fULL,
+			    "Starting DPA bits 5:0 sent");
+		ASSERT_TRUE(read_le64(&pl[i][0x10]) == ~0ULL, "Length");
+		ASSERT_TRUE(read_le64(&pl[i][0x18]) == 0, "bytes 10h-17h");
+	}
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26405,6 +26451,7 @@ int main(void)
 	RUN_TEST(test_payload_event_requests_reserved);
 	RUN_TEST(test_payload_memdev_flags_reserved);
 	RUN_TEST(test_payload_media_dpa_reserved);
+	RUN_TEST(test_payload_dc_response_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
