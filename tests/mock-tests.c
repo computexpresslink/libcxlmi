@@ -10161,7 +10161,7 @@ static int test_payload_set_alert_config(void)
 	uint16_t temp;
 	int rc;
 
-	req.valid_alert_actions = 0xFF;
+	req.valid_alert_actions = 0x1F;
 	req.enable_alert_actions = 0x0F;
 	req.life_used_programmable_warning_threshold = 80;
 	req.device_over_temperature_programmable_warning_threshold = 85; /* 85 C */
@@ -10175,7 +10175,7 @@ static int test_payload_set_alert_config(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(payload[0], 0xFF, "valid_alert_actions mismatch");
+	ASSERT_EQ(payload[0], 0x1F, "valid_alert_actions mismatch");
 	ASSERT_EQ(payload[1], 0x0F, "enable_alert_actions mismatch");
 	ASSERT_EQ(payload[2], 80, "life_used threshold mismatch");
 
@@ -15136,8 +15136,8 @@ static int test_endian_set_feature_request(void)
 	size_t payload_size = sizeof(payload);
 	int rc;
 
-	/* set_feature_flags: 0xAABBCCDD (32-bit) */
-	req.set_feature_flags = 0xAABBCCDD;
+	/* set_feature_flags: bits 3:0 defined, 31:4 reserved (32-bit) */
+	req.set_feature_flags = 0x0000000B;
 	/* offset: 0x1234 (16-bit) */
 	req.offset = 0x1234;
 
@@ -15157,10 +15157,10 @@ static int test_endian_set_feature_request(void)
 	ASSERT_TRUE(payload_size >= 22, "payload too small");
 
 	/* set_feature_flags at offset 16, LE format */
-	ASSERT_EQ(payload[16], 0xDD, "flags byte 0 wrong");
-	ASSERT_EQ(payload[17], 0xCC, "flags byte 1 wrong");
-	ASSERT_EQ(payload[18], 0xBB, "flags byte 2 wrong");
-	ASSERT_EQ(payload[19], 0xAA, "flags byte 3 wrong");
+	ASSERT_EQ(payload[16], 0x0B, "flags byte 0 wrong");
+	ASSERT_EQ(payload[17], 0x00, "flags byte 1 wrong");
+	ASSERT_EQ(payload[18], 0x00, "flags byte 2 wrong");
+	ASSERT_EQ(payload[19], 0x00, "flags byte 3 wrong");
 
 	/* offset at offset 20, LE format */
 	ASSERT_EQ(payload[20], 0x34, "offset byte 0 wrong");
@@ -15346,7 +15346,7 @@ static int test_endian_set_alert_config_request(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	req.valid_alert_actions = 0xFF;
+	req.valid_alert_actions = 0x1F;
 	req.enable_alert_actions = 0x0F;
 	req.life_used_programmable_warning_threshold = 0x40;
 	req.device_over_temperature_programmable_warning_threshold = -0x4111; /* BEEFh */
@@ -15375,7 +15375,7 @@ static int test_endian_set_alert_config_request(void)
 	 *   corrected_volatile_mem_error_programmable_warning_threshold: 2 bytes LE (offset 8)
 	 *   corrected_persistent_mem_error_programmable_warning_threshold: 2 bytes LE (offset 10)
 	 */
-	ASSERT_EQ(cmd_payload[0], 0xFF, "valid_alert_actions wrong");
+	ASSERT_EQ(cmd_payload[0], 0x1F, "valid_alert_actions wrong");
 	ASSERT_EQ(cmd_payload[1], 0x0F, "enable_alert_actions wrong");
 	ASSERT_EQ(cmd_payload[2], 0x40, "life_used threshold wrong");
 

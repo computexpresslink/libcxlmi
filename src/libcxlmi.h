@@ -1536,7 +1536,8 @@ int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: the Feature, its flags, Offset and Version, followed by
- *	@feature_data_sz bytes of Feature Data, sent as given.
+ *	@feature_data_sz bytes of Feature Data, sent as given. Set Feature
+ *	Flags bits 31:4 are reserved, and sent as 0.
  * @feature_data_sz: size of @in->feature_data.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
@@ -1637,6 +1638,15 @@ int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_partition_info(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_get_partition_info_rsp *ret);
+/**
+ * cxlmi_cmd_memdev_set_partition_info() - Set Partition Info (4101h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Volatile Capacity, and Flags: bit 0 Immediate; bits 7:1 are
+ *	reserved, and sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_memdev_set_partition_info(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_set_partition_info_req *in);
@@ -1666,12 +1676,30 @@ int cxlmi_cmd_memdev_get_health_info(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_alert_config(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_get_alert_config_rsp *ret);
+/**
+ * cxlmi_cmd_memdev_set_alert_config() - Set Alert Configuration (4202h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Valid and Enable Alert Actions, a bit for each of the five
+ *	thresholds in bits 4:0, and the thresholds. Bits 7:5 of both are
+ *	reserved, and sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_memdev_set_alert_config(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_set_alert_config_req *in);
 int cxlmi_cmd_memdev_get_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_get_shutdown_state_rsp *ret);
+/**
+ * cxlmi_cmd_memdev_set_shutdown_state() - Set Shutdown State (4204h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: State: bit 0 Dirty; bits 7:1 are reserved, and sent as 0.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_set_shutdown_state_req *in);
@@ -1853,6 +1881,17 @@ int cxlmi_cmd_memdev_passphrase_secure_erase(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_memdev_get_sld_qos_control_rsp *ret);
+/**
+ * cxlmi_cmd_memdev_set_sld_qos_control() - Set SLD QoS Control (4701h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: QoS Telemetry Control (bit 0 Egress Port Congestion Enable, bit 1
+ *	Temporary Throughput Reduction Enable; bits 7:2 are reserved, and
+ *	sent as 0), Egress Moderate and Severe Percentage, and Backpressure
+ *	Sample Interval.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_memdev_set_sld_qos_control(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_memdev_set_sld_qos_control_req *in);

@@ -1375,6 +1375,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* CXL r4.0 Table 8-280 10h: Action is bits 2:0, Saved across Reset bit 3 */
+#define SET_FEATURE_FLAGS_DEFINED	0x0000000fU
+
 CXLMI_EXPORT int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_set_feature_req *in,
@@ -1398,7 +1401,8 @@ CXLMI_EXPORT int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	req_pl = (struct cxlmi_cmd_set_feature_req *)req->payload;
 	memcpy(req_pl->feature_id, in->feature_id, 0x10);
 
-	req_pl->set_feature_flags = cpu_to_le32(in->set_feature_flags);
+	req_pl->set_feature_flags = cpu_to_le32(in->set_feature_flags &
+						SET_FEATURE_FLAGS_DEFINED);
 	req_pl->offset = cpu_to_le16(in->offset);
 	req_pl->version = in->version;
 	memcpy(req_pl->feature_data, in->feature_data, feature_data_sz);
@@ -1718,6 +1722,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_partition_info(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* CXL r4.0 Table 8-311 08h: Immediate is bit 0, bits 7:1 are reserved */
+#define SET_PARTITION_FLAGS_DEFINED	0x01
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_set_partition_info(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_memdev_set_partition_info_req *in)
@@ -1738,7 +1745,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_partition_info(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_memdev_set_partition_info_req *)req->payload;
 	req_pl->volatile_capacity = cpu_to_le64(in->volatile_capacity);
-	req_pl->flags = in->flags;
+	req_pl->flags = in->flags & SET_PARTITION_FLAGS_DEFINED;
 
 	return send_cmd_cci(ep, ti, req, req_sz,
 			    &rsp, sizeof(rsp), sizeof(rsp));
@@ -1903,6 +1910,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_alert_config(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * CXL r4.0 Table 8-317 00h and 01h: bits 4:0 of Valid and Enable Alert
+ * Actions are the five thresholds, bits 7:5 are reserved
+ */
+#define ALERT_ACTIONS_DEFINED	0x1f
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_set_alert_config(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_set_alert_config_req *in)
@@ -1923,8 +1936,10 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_alert_config(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_memdev_set_alert_config_req *)req->payload;
 
-	req_pl->valid_alert_actions = in->valid_alert_actions;
-	req_pl->enable_alert_actions = in->enable_alert_actions;
+	req_pl->valid_alert_actions = in->valid_alert_actions &
+				     ALERT_ACTIONS_DEFINED;
+	req_pl->enable_alert_actions = in->enable_alert_actions &
+				      ALERT_ACTIONS_DEFINED;
 	req_pl->life_used_programmable_warning_threshold =
 		in->life_used_programmable_warning_threshold;
 	req_pl->device_over_temperature_programmable_warning_threshold =
@@ -1971,6 +1986,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_shutdown_state(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/* CXL r4.0 Table 8-319: Dirty is bit 0, bits 7:1 are reserved */
+#define SHUTDOWN_STATE_DEFINED	0x01
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_set_shutdown_state_req *in)
@@ -1991,7 +2009,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_memdev_set_shutdown_state_req *)req->payload;
 
-	req_pl->state = in->state;
+	req_pl->state = in->state & SHUTDOWN_STATE_DEFINED;
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
@@ -2691,6 +2709,13 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
+/*
+ * QoS Telemetry Control, CXL r4.0 Tables 8-343 and 7-52: Egress Port
+ * Congestion Enable is bit 0, Temporary Throughput Reduction Enable bit 1,
+ * bits 7:2 are reserved
+ */
+#define QOS_TELEMETRY_CONTROL_DEFINED	0x03
+
 CXLMI_EXPORT int cxlmi_cmd_memdev_set_sld_qos_control(struct cxlmi_endpoint *ep,
 				      struct cxlmi_tunnel_info *ti,
 				      struct cxlmi_cmd_memdev_set_sld_qos_control_req *in)
@@ -2711,7 +2736,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_sld_qos_control(struct cxlmi_endpoint *ep,
 			SLD_QOS_TELEMETRY, SET_SLD_QOS_CONTROL);
 	req_pl = (struct cxlmi_cmd_memdev_set_sld_qos_control_req *)req->payload;
 
-	req_pl->qos_telemetry_control = in->qos_telemetry_control;
+	req_pl->qos_telemetry_control = in->qos_telemetry_control &
+				      QOS_TELEMETRY_CONTROL_DEFINED;
 	req_pl->egress_moderate_percentage = in->egress_moderate_percentage;
 	req_pl->egress_severe_percentage = in->egress_severe_percentage;
 	req_pl->backpressure_sample_interval = in->backpressure_sample_interval;
