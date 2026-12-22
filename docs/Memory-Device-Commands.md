@@ -670,9 +670,6 @@ int cxlmi_cmd_memdev_passphrase_secure_erase(struct cxlmi_endpoint *ep,
 
 # Security Passthrough (46h)
 
-The library currently supports only discovery Security Protocol per SFSC, and allows
-a maximum of 256 maximum protocols to be retrieved for each receive.
-
 ## Security Send (4600h)
 
 Input payload:
