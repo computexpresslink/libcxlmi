@@ -189,7 +189,8 @@ static void test_get_event_records(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_get_event_records_rsp *rsp;
 	int rc;
 
-	rsp = calloc(1, sizeof(*rsp) + 16 * sizeof(rsp->records[0]));
+	rsp = calloc(1, sizeof(*rsp) + CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+		     sizeof(rsp->records[0]));
 	if (!rsp) {
 		TEST_FAIL("get_event_records", "allocation failed");
 		return;
