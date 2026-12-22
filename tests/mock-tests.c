@@ -12088,6 +12088,77 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 	return 0;
 }
 
+/*
+ * The reserved bits of the Events requests go out as 0 (CXL r4.0 Section
+ * 1.2, "Reserved": message reserved bits "should be cleared to 0 by the
+ * sender"): Clear Event Flags bits 7:1 (Table 8-233), bits 3:2 of the
+ * four Event Log settings and bits 7:2 of the Dynamic Capacity one (Table
+ * 8-235), and Event Interrupt Settings bits 14:5 (Table 8-236). A Dynamic
+ * Capacity byte of reserved bits only is 0, and left out.
+ */
+static int test_payload_event_requests_reserved(void)
+{
+	uint8_t clr_buf[sizeof(struct cxlmi_cmd_clear_event_records_req) +
+			sizeof(uint16_t)];
+	struct cxlmi_cmd_clear_event_records_req *clr = (void *)clr_buf;
+	struct cxlmi_cmd_set_event_interrupt_policy_req pol;
+	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req mctp = {0};
+	uint8_t clr_pl[16], pol_pl[16], pol4_pl[16], mctp_pl[16];
+	size_t clr_sz = sizeof(clr_pl), pol_sz = sizeof(pol_pl);
+	size_t pol4_sz = sizeof(pol4_pl), mctp_sz = sizeof(mctp_pl);
+	int rc_clr, rc_pol, rc_pol4, rc_mctp;
+
+	memset(clr_buf, 0, sizeof(clr_buf));
+	clr->event_log = 0x02;
+	clr->clear_flags = 0xfe;
+	clr->nr_recs = 1;
+	clr->handles[0] = 0x0102;
+	memset(&pol, 0xff, sizeof(pol));
+	mctp.event_interrupt_settings = 0xffff;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x01, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
+	rc_clr = cxlmi_cmd_clear_event_records(test_ep, NULL, clr);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, clr_pl, &clr_sz);
+
+	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc_pol = cxlmi_cmd_set_event_interrupt_policy(test_ep, NULL, &pol);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pol_pl, &pol_sz);
+
+	pol.dcd_settings = 0xfc;
+	cxlmi_mock_set_response(test_ep, 0x01, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc_pol4 = cxlmi_cmd_set_event_interrupt_policy(test_ep, NULL, &pol);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pol4_pl, &pol4_sz);
+
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
+	rc_mctp = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL,
+							    &mctp, NULL);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, mctp_pl, &mctp_sz);
+	teardown();
+
+	ASSERT_EQ(rc_clr, CXLMI_RET_SUCCESS, "0101h failed");
+	ASSERT_EQ(clr_sz, 8, "0101h is 6 bytes and a handle");
+	ASSERT_EQ(clr_pl[1], 0x00, "Clear Event Flags bits 7:1 sent");
+	ASSERT_EQ(read_le16(&clr_pl[6]), 0x0102, "the handle");
+
+	ASSERT_EQ(rc_pol, CXLMI_RET_SUCCESS, "0103h failed");
+	ASSERT_EQ(pol_sz, 5, "0103h with its Dynamic Capacity byte");
+	ASSERT_EQ(pol_pl[0], 0xf3, "Informational bits 3:2 sent");
+	ASSERT_EQ(pol_pl[1], 0xf3, "Warning bits 3:2 sent");
+	ASSERT_EQ(pol_pl[2], 0xf3, "Failure bits 3:2 sent");
+	ASSERT_EQ(pol_pl[3], 0xf3, "Fatal bits 3:2 sent");
+	ASSERT_EQ(pol_pl[4], 0x03, "Dynamic Capacity bits 7:2 sent");
+
+	ASSERT_EQ(rc_pol4, CXLMI_RET_SUCCESS, "0103h of reserved DC bits failed");
+	ASSERT_EQ(pol4_sz, 4, "a Dynamic Capacity byte of reserved bits sent");
+
+	ASSERT_EQ(rc_mctp, CXLMI_RET_SUCCESS, "0105h failed");
+	ASSERT_EQ(mctp_sz, 2, "0105h is 2 bytes");
+	ASSERT_EQ(read_le16(&mctp_pl[0]), 0x801f, "bits 14:5 sent");
+
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26161,6 +26232,7 @@ int main(void)
 	RUN_TEST(test_payload_event_notification);
 	RUN_TEST(test_payload_event_notification_reserved);
 	RUN_TEST(test_payload_set_mctp_event_interrupt_policy);
+	RUN_TEST(test_payload_event_requests_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
