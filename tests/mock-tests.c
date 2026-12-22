@@ -1465,25 +1465,86 @@ static int test_cmd_memdev_get_sld_qos_status(void)
  * DCD Config Commands (0x48)
  * ============================================================ */
 
+/*
+ * A list of DC region configurations as a device sends it, after a header
+ * of @hdr bytes at @r that the caller fills in: @n regions of 28h bytes
+ * (CXL r4.0 Tables 8-347 and 7-68), region i the 1 GB at i GB, of 2 MB
+ * blocks, then the four counts (Tables 8-346 and 7-67). Returns its
+ * length.
+ */
+#define DC_REGION_SZ 0x28
+#define DC_REGIONS_RSP_SZ(hdr, n) ((hdr) + (n) * DC_REGION_SZ + 0x10)
+
+static size_t dc_regions_rsp(uint8_t *r, size_t hdr, unsigned int n)
+{
+	uint8_t *p = r + hdr;
+	unsigned int i;
+
+	memset(p, 0, n * DC_REGION_SZ + 0x10);
+	for (i = 0; i < n; i++, p += DC_REGION_SZ) {
+		write_le64(&p[0x00], (uint64_t)i << 30);  /* Region Base */
+		write_le64(&p[0x08], 4);	/* Decode Length, 256 MB units */
+		write_le64(&p[0x10], 1ULL << 30);	/* Region Length */
+		write_le64(&p[0x18], 2ULL << 20);	/* Region Block Size */
+	}
+	write_le32(&p[0x0], 0x100);	/* Total Number of Supported Extents */
+	write_le32(&p[0x4], 0xf0);	/* Number of Available Extents */
+	write_le32(&p[0x8], 0x10);	/* Total Number of Supported Tags */
+	write_le32(&p[0xc], 0x0c);	/* Number of Available Tags */
+	return DC_REGIONS_RSP_SZ(hdr, n);
+}
+
+/* the region and the counts dc_regions_rsp() sends, as returned */
+static int dc_regions_check(uint64_t base, uint64_t decode_len,
+			    uint64_t region_len, uint64_t block_size,
+			    uint32_t extents, uint32_t extents_avail,
+			    uint32_t tags, uint32_t tags_avail, unsigned int i)
+{
+	ASSERT_TRUE(base == (uint64_t)i << 30, "Region Base");
+	ASSERT_TRUE(decode_len == 1ULL << 30, "Region Decode Length, bytes");
+	ASSERT_TRUE(region_len == 1ULL << 30, "Region Length");
+	ASSERT_TRUE(block_size == 2ULL << 20, "Region Block Size");
+	ASSERT_EQ(extents, 0x100, "Total Number of Supported Extents");
+	ASSERT_EQ(extents_avail, 0xf0, "Number of Available Extents");
+	ASSERT_EQ(tags, 0x10, "Total Number of Supported Tags");
+	ASSERT_EQ(tags_avail, 0x0c, "Number of Available Tags");
+	return 0;
+}
+
+/*
+ * Two regions returned, of two: the counts follow the second region, at
+ * 8h + 2 * 28h (CXL r4.0 Table 8-346)
+ */
 static int test_cmd_memdev_get_dc_config(void)
 {
 	struct cxlmi_cmd_memdev_get_dc_config_req req = {0};
-	struct cxlmi_cmd_memdev_get_dc_config_rsp rsp = {0}, ret;
+	struct cxlmi_cmd_memdev_get_dc_config_rsp ret;
+	uint8_t rsp[DC_REGIONS_RSP_SZ(8, 2)] = { 0 };
 	int rc;
 
 	req.region_cnt = 8;
 	req.start_region_id = 0;
-	rsp.num_regions = 2;
-	rsp.regions_returned = 2;
+	rsp[0] = 2;	/* Number of Available Regions */
+	rsp[1] = 2;	/* Number of Regions Returned */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS, rsp,
+				dc_regions_rsp(rsp, 8, 2));
 	rc = cxlmi_cmd_memdev_get_dc_config(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.num_regions, 2, "num_regions mismatch");
-	return 0;
+	ASSERT_EQ(ret.regions_returned, 2, "regions_returned mismatch");
+	return dc_regions_check(ret.region_configs[1].base,
+				ret.region_configs[1].decode_len,
+				ret.region_configs[1].region_len,
+				ret.region_configs[1].block_size,
+				ret.num_extents_supported,
+				ret.num_extents_available,
+				ret.num_tags_supported,
+				ret.num_tags_available, 1);
 }
 
 /* ============================================================
@@ -3275,26 +3336,36 @@ static int test_cmd_fmapi_get_head_info(void)
 static int test_cmd_fmapi_get_host_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
-	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp rsp = {0}, ret;
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret;
+	uint8_t rsp[DC_REGIONS_RSP_SZ(4, 2)] = { 0 };
 	int rc;
 
 	req.host_id = 0;
 	req.region_cnt = 4;
 	req.start_region_id = 0;
 
-	rsp.num_regions = 2;
-	rsp.regions_returned = 2;
-	rsp.num_extents_available = 10;
+	/* Host ID 0; two regions returned, of two (Table 7-67) */
+	rsp[2] = 2;
+	rsp[3] = 2;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS, rsp,
+				dc_regions_rsp(rsp, 4, 2));
 	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.num_regions, 2, "num_regions mismatch");
-	return 0;
+	ASSERT_EQ(ret.regions_returned, 2, "regions_returned mismatch");
+	return dc_regions_check(ret.region_configs[1].base,
+				ret.region_configs[1].decode_len,
+				ret.region_configs[1].region_len,
+				ret.region_configs[1].block_size,
+				ret.num_extents_supported,
+				ret.num_extents_available,
+				ret.num_tags_supported,
+				ret.num_tags_available, 1);
 }
 
 static int test_cmd_fmapi_set_dc_region_config(void)
@@ -10346,6 +10417,7 @@ static int test_payload_get_dc_config(void)
 {
 	struct cxlmi_cmd_memdev_get_dc_config_req req = {0};
 	struct cxlmi_cmd_memdev_get_dc_config_rsp ret = {0};
+	uint8_t rsp[DC_REGIONS_RSP_SZ(8, 1)] = { 3, 1 };
 	uint8_t payload[64];
 	size_t payload_size = sizeof(payload);
 	int rc;
@@ -10354,7 +10426,9 @@ static int test_payload_get_dc_config(void)
 	req.start_region_id = 2;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS, &ret, sizeof(ret));
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS, rsp,
+				dc_regions_rsp(rsp, 8, 1));
 	rc = cxlmi_cmd_memdev_get_dc_config(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
@@ -11401,18 +11475,20 @@ static int test_payload_send_ld_cxlio_mem_request_past_4k(void)
 static int test_payload_memdev_get_dc_config_flags(void)
 {
 	struct cxlmi_cmd_memdev_get_dc_config_req req = {0};
-	struct cxlmi_cmd_memdev_get_dc_config_rsp rsp = {0}, ret;
+	struct cxlmi_cmd_memdev_get_dc_config_rsp ret;
+	uint8_t rsp[DC_REGIONS_RSP_SZ(8, 2)] = { 2, 2 };
+	size_t len;
 	int rc;
 
 	req.region_cnt = 2;
-	rsp.num_regions = 2;
-	rsp.regions_returned = 2;
-	rsp.region_configs[0].flags = 0x01;
-	rsp.region_configs[1].flags = 0x00;
+	len = dc_regions_rsp(rsp, 8, 2);
+	rsp[8 + 0x24] = 0x01;			/* region 0 Flags */
+	rsp[8 + DC_REGION_SZ + 0x24] = 0x00;	/* region 1 Flags */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
 	cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+				rsp, len);
 	memset(&ret, 0xff, sizeof(ret));
 	rc = cxlmi_cmd_memdev_get_dc_config(test_ep, NULL, &req, &ret);
 	teardown();
@@ -13006,7 +13082,8 @@ static int test_payload_fmapi_get_host_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
-	uint8_t rsp_buf[100] = {0};
+	/* Host ID 0102h, one region returned, of four */
+	uint8_t rsp_buf[DC_REGIONS_RSP_SZ(4, 1)] = { 0x02, 0x01, 4, 1 };
 	uint8_t payload[16];
 	size_t payload_size = sizeof(payload);
 	uint16_t host_id;
@@ -13017,7 +13094,9 @@ static int test_payload_fmapi_get_host_dc_region_config(void)
 	req.start_region_id = 1;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS, rsp_buf, sizeof(rsp_buf));
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS, rsp_buf,
+				dc_regions_rsp(rsp_buf, 4, 1));
 	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
