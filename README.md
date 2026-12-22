@@ -439,7 +439,6 @@ The library's internal logging is set up when the context is created, to
   keep the pieces.
 - Commands started on MCTP-based CCIs are not tracked across component
   state changes, such as Conventional Resets.
-- Multiple hosts are currently not supported.
 - CXL r4.0 says that the message type field of an MCTP message indicates
   the command set, and that "Generic CXL Device commands can be sent to
   devices and to switches as long as the devices and switches advertise
