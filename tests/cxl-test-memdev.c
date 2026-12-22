@@ -2,7 +2,7 @@
 /*
  * CXL Memory Device Command Set unit tests for libcxlmi
  *
- * Tests memdev commands (CXL r3.1 Section 8.2.9.9) against a CXL device.
+ * Tests memdev commands (CXL r4.0 Section 8.2.10.9) against a CXL device.
  * Supports tunneling through a CXL switch with -p <port> option.
  */
 

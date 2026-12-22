@@ -32,7 +32,7 @@ How does libcxlmi fit into this?
 
 > libcxlmi will act as the FM, sending command 0x5604 to the device.
 
-A detailed description of this workflow can be found in CXL r3.2 Section 7.6.7.6.5.
+A detailed description of this workflow can be found in CXL r4.0 Section 7.6.7.6.5.
 
 ### Command Component Interface (CCI)
 Now that we've established the role of the FM, device, and host in the process of
@@ -48,7 +48,7 @@ ways for a device to send and receive commands.
 - MCTP is a special management protocol (way to send/receive messages) that
 may or may not be supported depending on the hardware/firmware.
 
-A device can implement multiple CCIs, meaning a device can receive some commands through the mailbox and a different set of commands through MCTP. The spec defines which commands can be received through which way in r3.2 Section 8.2.10 Component Command Interface.
+A device can implement multiple CCIs, meaning a device can receive some commands through the mailbox and a different set of commands through MCTP. The spec defines which commands can be received through which way in r4.0 Section 8.2.10 Component Command Interface.
 
 #### Example 1: Command 0x5604
 Looking at the table for command 0x5604, we see Mailbox is marked DCO, which means a DCD with a mailbox could include 0x5604 in its command set. MCTP is marked DCS, so a DCD that supports MCTP *must* be able to receive 0x5604 via MCTP.

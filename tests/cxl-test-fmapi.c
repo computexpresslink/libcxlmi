@@ -2,7 +2,7 @@
 /*
  * CXL FM-API Command Set unit tests for libcxlmi
  *
- * Tests FM-API commands (CXL r3.1 Section 8.2.9.9) against a CXL FM device.
+ * Tests FM-API commands (CXL r4.0 Section 7.6.7) against a CXL FM device.
  * Supports tunneling through a CXL switch with -p <port> option.
  */
 

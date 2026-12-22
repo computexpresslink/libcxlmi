@@ -276,8 +276,8 @@ class TestGenericComponentCommands(unittest.TestCase):
         event.timestamp = 0x123456789ABCDEF0
         event.maint_op_class = 0x01
         event.maint_op_subclass = 0x02
-        event.ld_id = 0x0005  # CXL 3.2: Logical Device ID
-        event.head_id = 0x03   # CXL 3.2: Head ID for MHD
+        event.ld_id = 0x0005  # CXL r4.0 Table 8-221: Logical Device ID
+        event.head_id = 0x03   # CXL r4.0 Table 8-221: Head ID for MHD
 
         self.assertEqual(event.length, 0x80)
         self.assertEqual(event.handle, 0x1234)

@@ -2,7 +2,7 @@
 /*
  * CXL Generic Command Set unit tests for libcxlmi
  *
- * Tests generic commands (CXL r3.1 Section 8.2.9.1) against a CXL device.
+ * Tests generic commands (CXL r4.0 Section 8.2.10) against a CXL device.
  * Supports tunneling through a CXL switch with -p <port> option.
  */
 

@@ -478,9 +478,8 @@ ioctl interfaces, and hence provides more safety by the CXL driver itself.
 
 CXL r4.0. The payload structures follow it, and the library has every one
 of the 165 CCI commands it defines (see
-[Supported Commands](docs/Supported-Commands.md)). libcxlmi was first
-written against r3.1, and some comments in its headers still cite r3.1
-sections.
+[Supported Commands](docs/Supported-Commands.md)), and its headers cite
+r4.0 sections and tables.
 
 As QEMU and the Linux driver do, it works with components of every
 revision, from CXL 2.0 on, with the same structures. A component built to
