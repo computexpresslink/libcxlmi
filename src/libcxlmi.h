@@ -1981,11 +1981,17 @@ int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
  *	units, as the other Dynamic Capacity commands are. CXL r4.0 is
  *	ambiguous here: "in multiples of 256 MB" may also mean a byte count,
  *	the reading Tables 8-347 08h and 8-363 10h give the related Decode
- *	Length. CXL r4.0 Table 8-353 has no row for 7Ch-8Bh: it is reserved.
- *	Reserved bits and bytes are returned as 0.
+ *	Length. Reserved bits and bytes are returned as 0.
+ *
+ * CXL r4.0 Table 8-353 has no row for 7Ch-8Bh, between Volatile Only
+ * Capacity (74h, 8 bytes) and Persistent Only Capacity (8Ch), likely an
+ * erratum. The library follows the table as printed: 7Ch-8Bh are taken
+ * as reserved, and the reply is 94h bytes. A GFD that puts Persistent
+ * Only Capacity at 7Ch instead, in an 84h-byte reply, fails the command
+ * with -EPROTO.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the reply is not 94h bytes long.
+ * the reply is shorter than 94h bytes.
  */
 int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2005,7 +2011,7 @@ int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
  *	bits are returned as 0.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the reply is not 0Bh bytes long.
+ * the reply is shorter than 0Bh bytes.
  */
 int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2483,13 +2489,14 @@ int cxlmi_cmd_fmapi_get_domain_validation_sv(struct cxlmi_endpoint *ep,
  * Each VCS information block in @ret holds
  * CXLMI_VCS_INFO_NUM_ENTRIES(block, @in->vppb_list_limit) vPPB entries,
  * so the blocks differ in size; cxlmi_fmapi_vcs_info_block() finds them.
- * On success the library has checked that the blocks fill the reply
- * exactly. Bytes of @ret past the reply are set to 0.
+ * On success the library has checked that the reply holds the blocks.
+ * Bytes after them, fields appended by a later revision (CXL r4.0 Section
+ * 8.2.10), are not returned: bytes of @ret past the blocks are set to 0.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
  * vPPB List Limit or Number of VCSs is 0, -EOVERFLOW if the reply's Number
- * of VCSs is more than @in->num_vcs, or -EPROTO if the reply is not Number
- * of VCSs blocks that fill it exactly.
+ * of VCSs is more than @in->num_vcs, or -EPROTO if the reply does not hold
+ * Number of VCSs blocks.
  */
 int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,

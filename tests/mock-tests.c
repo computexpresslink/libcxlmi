@@ -20150,7 +20150,8 @@ static int test_cmd_memdev_identify_gfd_error(void)
 }
 
 /*
- * A response shorter than 94h is refused; a longer one is taken, the
+ * A response shorter than 94h is refused, the 84h of a GFD that would
+ * close Table 8-353's 7Ch-8Bh hole among them; a longer one is taken, the
  * bytes after 94h fields appended by a later revision (CXL r4.0 Section
  * 8.2.10)
  */
@@ -20158,7 +20159,7 @@ static int test_cmd_memdev_identify_gfd_length(void)
 {
 	struct cxlmi_cmd_memdev_identify_gfd_rsp ret, full;
 	uint8_t rsp[IDENTIFY_GFD_SZ + 4];
-	size_t len[] = { IDENTIFY_GFD_SZ - 1, 0 };
+	size_t len[] = { IDENTIFY_GFD_SZ - 1, 0x84, 0 };
 	size_t i;
 	int rc;
 
