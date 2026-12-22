@@ -266,6 +266,8 @@ static int seeds_tunnel(fz_seed_fn fn, void *priv)
 		static const uint8_t ctl[] = { 4, 5, 6 };
 		const struct fz_cmd *c = find(0x0001);
 
+		if (!c)
+			continue;
 		for (i = 0; i < sizeof(ctl); i++) {
 			s.n = 0;
 			put_path(&s, p);
