@@ -1438,13 +1438,21 @@ int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
  * Section 8.2.10.3.2, Table 8-245): the library checks neither, and the
  * device answers a part that is not.
  *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
- * if the request is longer than Message Payload Length can give, 1FFFFFh
- * bytes (Table 7-16).
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
+ * transfer as a background operation; another CXL return code; or a
+ * negative errno: -EINVAL if the request is longer than Message Payload
+ * Length can give, 1FFFFFh bytes (Table 7-16).
  */
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_transfer_fw_req *in, size_t data_sz);
+/*
+ * Activate FW (0202h)
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
+ * activation as a background operation; another CXL return code; or a
+ * negative errno.
+ */
 int cxlmi_cmd_activate_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_activate_fw_req *in);
@@ -1501,6 +1509,13 @@ int cxlmi_cmd_get_log_capabilities(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_clear_log(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_clear_log_req *in);
+/*
+ * Populate Log (0404h), which a device may run as a background operation
+ * (CXL r4.0 Section 8.2.10.5.5)
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs it as a
+ * background operation; another CXL return code; or a negative errno.
+ */
 int cxlmi_cmd_populate_log(struct cxlmi_endpoint *ep,
 			   struct cxlmi_tunnel_info *ti,
 			   struct cxlmi_cmd_populate_log_req *in);
@@ -1779,6 +1794,13 @@ int cxlmi_cmd_memdev_get_scan_media_capabilities(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_memdev_get_scan_media_capabilities_req *in,
 				  struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp *ret);
+/*
+ * Scan Media (4304h)
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the scan
+ * as a background operation; another CXL return code; or a negative
+ * errno.
+ */
 int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_memdev_scan_media_req *in);
@@ -1814,6 +1836,13 @@ int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
 				     size_t max_records);
 
+/*
+ * Sanitize (4400h)
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
+ * sanitize as a background operation; another CXL return code; or a
+ * negative errno.
+ */
 int cxlmi_cmd_memdev_sanitize(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti);
 int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep,
@@ -1837,6 +1866,9 @@ int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 /*
  * The Starting DPA of each DPA Range of @in goes out with bits 5:0, which
  * are reserved, as 0.
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs it as a
+ * background operation; another CXL return code; or a negative errno.
  */
 int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti,
@@ -2546,12 +2578,23 @@ int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 struct cxlmi_cmd_fmapi_vcs_info_block *
 cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
 			   uint8_t vppb_list_limit, unsigned int index);
+/*
+ * Bind vPPB (5201h)
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the bind
+ * as a background operation; another CXL return code; or a negative
+ * errno.
+ */
 int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_bind_vppb_req *in);
 /*
  * Unbind vPPB (5202h) sends bits 7:4 of the Unbind Option byte, which are
  * reserved, as 0 (CXL r4.0 Table 7-36).
+ *
+ * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
+ * unbind as a background operation; another CXL return code; or a
+ * negative errno.
  */
 int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
