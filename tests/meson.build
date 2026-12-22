@@ -70,6 +70,17 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
 
     test('tunnel-tests', tunnel_tests)
 
+    # How an ioctl endpoint sends each command, by the kernel's named
+    # commands or raw, against the same fake as the kernel.
+    ioctl_tests = executable(
+        'ioctl-tests',
+        ['ioctl-tests.c', 'fake-transport.c'],
+        dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+        include_directories: [inc]
+    )
+
+    test('ioctl-tests', ioctl_tests)
+
     # The Event Notification listener of an MCTP endpoint, against the
     # same fake: its sockets, their addresses, and the acknowledgments.
     if conf.get('HAVE_LINUX_MCTP_H') == 1

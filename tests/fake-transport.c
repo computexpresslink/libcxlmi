@@ -17,9 +17,21 @@
  * sockets are faked; everything else goes to the next definition (libc,
  * or a sanitizer's interceptor).
  *
- * The ioctl side models the kernel's CXL_MEM_SEND_COMMAND
- * (drivers/cxl/core/mbox.c, drivers/cxl/pci.c):
- *   - in.size or out.size larger than the mailbox payload size: EINVAL
+ * The ioctl side models the kernel's CXL_MEM_QUERY_COMMANDS and
+ * CXL_MEM_SEND_COMMAND (drivers/cxl/core/mbox.c, drivers/cxl/pci.c):
+ *   - the query lists the entries the test gives (fake.query[]): the
+ *     count when asked for 0 entries, else that many entries at most,
+ *     with n_commands left as it was
+ *   - an ID of 0, or past the kernel's last: ENOTTY
+ *   - in.size larger than the mailbox payload size: EINVAL
+ *   - RAW: raw.rsvd set, or out.size larger than the payload size:
+ *     EINVAL; refused (fake.raw_eperm): EPERM
+ *   - a named command: flags or a reserved field set, raw.opcode
+ *     included: EINVAL; not listed, or listed without
+ *     CXL_MEM_COMMAND_FLAG_ENABLED: ENOTTY; with _EXCLUSIVE: EBUSY;
+ *     in.size other than a fixed size_in, or out.size less than a fixed
+ *     size_out: ENOMEM; it is sent with the opcode the kernel has for
+ *     its ID, out.size cut to the payload size
  *   - a transport failure: the ioctl fails with that errno
  *   - a return code other than Success or Background Command Started:
  *     the ioctl succeeds, retval is set, out.size is left as asked and
@@ -165,6 +177,7 @@ void fake_reset(void)
 	int sh = fake.socket_hits, th = fake.sendto_hits;
 	int bh = fake.bad_header_hits;
 	int ch = fake.connect_hits, bdh = fake.bind_hits;
+	int qh = fake.query_hits;
 
 	memset(&fake, 0, sizeof(fake));
 	fake.open_hits = oh;
@@ -174,6 +187,7 @@ void fake_reset(void)
 	fake.bad_header_hits = bh;
 	fake.connect_hits = ch;
 	fake.bind_hits = bdh;
+	fake.query_hits = qh;
 	binds = 0;
 	recvs = 0;
 	sockets = 0;
@@ -351,20 +365,122 @@ out:
 	return CCI_HDR + n;
 }
 
+/*
+ * The opcode the kernel sends for each named command ID: cxl_mem_commands[]
+ * in drivers/cxl/core/mbox.c, the IDs of include/uapi/linux/cxl_mem.h.
+ * Spelled out, as the library's own table is: this is the kernel's side.
+ */
+#define FAKE_ID_RAW 2
+#define FAKE_KERNEL_ID_MAX 25	/* CXL_MEM_COMMAND_ID_MAX, Linux 6.10 on */
+
+static const uint16_t kernel_opcode[FAKE_KERNEL_ID_MAX] = {
+	[1] = 0x4000, [3] = 0x0400, [4] = 0x0200, [5] = 0x4100,
+	[6] = 0x4102, [7] = 0x4200, [8] = 0x0401, [9] = 0x4101,
+	[10] = 0x4103, [11] = 0x4201, [12] = 0x4202, [13] = 0x4203,
+	[14] = 0x4204, [15] = 0x4300, [16] = 0x4301, [17] = 0x4302,
+	[18] = 0x4303, [19] = 0x4304, [20] = 0x4305, [21] = 0x0300,
+	[22] = 0x0402, [23] = 0x0403, [24] = 0x0405,
+};
+
+static int fake_query_commands(struct cxl_mem_query_commands *q)
+{
+	unsigned int i;
+
+	fake.query_hits++;
+	if (fake.query_errno) {
+		errno = fake.query_errno;
+		return -1;
+	}
+	if (!q->n_commands) {
+		q->n_commands = fake.query_n;
+		return 0;
+	}
+	for (i = 0; i < q->n_commands && i < fake.query_n; i++) {
+		q->commands[i].id = fake.query[i].id;
+		q->commands[i].flags = fake.query_no_flags ? 0 :
+			fake.query[i].flags;
+		q->commands[i].size_in = fake.query[i].size_in;
+		q->commands[i].size_out = fake.query[i].size_out;
+	}
+	return 0;
+}
+
+/* the checks of cxl_to_mem_cmd(); returns the opcode, or -1 and errno */
+static int fake_named_command(struct cxl_send_command *cmd)
+{
+	const struct fake_cmd_info *info = NULL;
+	unsigned int i;
+
+	if (cmd->flags & ~(FAKE_CMD_ENABLED | FAKE_CMD_EXCLUSIVE) ||
+	    cmd->rsvd || cmd->in.rsvd || cmd->out.rsvd) {
+		errno = EINVAL;
+		return -1;
+	}
+	for (i = 0; i < fake.query_n; i++)
+		if (fake.query[i].id == cmd->id)
+			info = &fake.query[i];
+	if (!info || !(info->flags & FAKE_CMD_ENABLED) ||
+	    cmd->id >= FAKE_KERNEL_ID_MAX || !kernel_opcode[cmd->id]) {
+		errno = ENOTTY;
+		return -1;
+	}
+	if (info->flags & FAKE_CMD_EXCLUSIVE) {
+		errno = EBUSY;
+		return -1;
+	}
+	if ((info->size_in != FAKE_VARIABLE &&
+	     info->size_in != cmd->in.size) ||
+	    (info->size_out != FAKE_VARIABLE &&
+	     cmd->out.size < info->size_out)) {
+		errno = ENOMEM;
+		return -1;
+	}
+	if (cmd->out.size > FAKE_PAYLOAD_SIZE)
+		cmd->out.size = FAKE_PAYLOAD_SIZE;
+	return kernel_opcode[cmd->id];
+}
+
 static int fake_send_command(struct cxl_send_command *cmd)
 {
 	size_t produced;
 	uint16_t rc;
+	int opcode;
 
 	fake.ioctl_hits++;
-	fake.top_opcode = cmd->raw.opcode;
+	fake.send_id = cmd->id;
+	fake.send_in_size = cmd->in.size;
+	fake.send_out_size = cmd->out.size;
+	memset(fake.send_in, 0, sizeof(fake.send_in));
+	memcpy(fake.send_in, (void *)(uintptr_t)cmd->in.payload,
+	       cmd->in.size < sizeof(fake.send_in) ?
+	       cmd->in.size : sizeof(fake.send_in));
 
-	if (cmd->id != CXL_MEM_COMMAND_ID_RAW || cmd->raw.rsvd ||
-	    cmd->in.size > FAKE_PAYLOAD_SIZE ||
-	    cmd->out.size > FAKE_PAYLOAD_SIZE || cmd->out.size < 0) {
+	if (cmd->id == 0 ||
+	    cmd->id >= (fake.query_n ? fake.query_n : FAKE_KERNEL_ID_MAX)) {
+		errno = ENOTTY;
+		return -1;
+	}
+	if (cmd->in.size > FAKE_PAYLOAD_SIZE) {
 		errno = EINVAL;
 		return -1;
 	}
+	if (cmd->id == FAKE_ID_RAW) {
+		if (cmd->raw.rsvd || cmd->out.size > FAKE_PAYLOAD_SIZE) {
+			errno = EINVAL;
+			return -1;
+		}
+		if (fake.raw_eperm) {
+			errno = EPERM;
+			return -1;
+		}
+		opcode = cmd->raw.opcode;
+	} else {
+		opcode = fake_named_command(cmd);
+		if (opcode < 0)
+			return -1;
+	}
+	fake.top_opcode = opcode;
+
 	if (fake.ioctl_errno) {
 		errno = fake.ioctl_errno;
 		return -1;
@@ -372,8 +488,8 @@ static int fake_send_command(struct cxl_send_command *cmd)
 
 	/* the kernel puts the command in a CCI message of its own */
 	memset(reqbuf, 0, CCI_HDR);
-	reqbuf[3] = cmd->raw.opcode & 0xff;
-	reqbuf[4] = cmd->raw.opcode >> 8;
+	reqbuf[3] = opcode & 0xff;
+	reqbuf[4] = opcode >> 8;
 	set_pl_len(reqbuf, cmd->in.size);
 	memcpy(reqbuf + CCI_HDR, (void *)(uintptr_t)cmd->in.payload,
 	       cmd->in.size);
@@ -528,6 +644,9 @@ int sym(int fd, IOCTL_REQ_T req, ...)					\
 	if ((unsigned long)req == CXL_MEM_SEND_COMMAND &&		\
 	    fake_kind(fd) == FAKE_IOCTL)				\
 		return fake_send_command(arg);				\
+	if ((unsigned long)req == CXL_MEM_QUERY_COMMANDS &&		\
+	    fake_kind(fd) == FAKE_IOCTL)				\
+		return fake_query_commands(arg);			\
 	if (!real)							\
 		real = (int (*)(int, IOCTL_REQ_T, ...))			\
 			dlsym(RTLD_NEXT, #sym);				\

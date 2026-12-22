@@ -38,6 +38,19 @@ struct fake_hop {
 	uint16_t command_size;	/* decoded little-endian */
 };
 
+/* an entry of CXL_MEM_QUERY_COMMANDS, struct cxl_command_info */
+struct fake_cmd_info {
+	uint32_t id;
+	uint32_t flags;		/* FAKE_CMD_ENABLED, FAKE_CMD_EXCLUSIVE */
+	uint32_t size_in;	/* FAKE_VARIABLE: any */
+	uint32_t size_out;	/* FAKE_VARIABLE: any */
+};
+
+#define FAKE_CMD_ENABLED	(1u << 0)
+#define FAKE_CMD_EXCLUSIVE	(1u << 1)
+#define FAKE_VARIABLE		0xffffffffu
+#define FAKE_MAX_CMDS		64
+
 struct fake_cxl {
 	/* which entry points were reached: proves the interposition works */
 	int open_hits;
@@ -49,8 +62,28 @@ struct fake_cxl {
 	int connect_hits;
 	int bind_hits;
 
+	int query_hits;		/* CXL_MEM_QUERY_COMMANDS on a fake fd */
+
 	/* script, cleared by fake_reset() */
 	int ioctl_errno;	/* the ioctl fails with this errno */
+	/*
+	 * The kernel's named commands: CXL_MEM_QUERY_COMMANDS lists the
+	 * query_n entries of query[], as the kernel lists every slot of its
+	 * table, ID 0 for one it has no command for; a named command is
+	 * checked against the entry of its ID, as the kernel does, and sent
+	 * with the opcode the kernel has for that ID. With query_n 0, the
+	 * query gives 0 entries.
+	 */
+	int query_errno;	/* CXL_MEM_QUERY_COMMANDS fails with this */
+	unsigned int query_n;
+	struct fake_cmd_info query[FAKE_MAX_CMDS];
+	/* the query gives no flags, as before Linux 6.3; the send checks them */
+	int query_no_flags;
+	/*
+	 * the kernel refuses raw commands (EPERM): built without
+	 * CONFIG_CXL_MEM_RAW_COMMANDS, or locked down
+	 */
+	int raw_eperm;
 	int socket_errno;	/* socket(AF_MCTP, ...) fails with this errno ... */
 	int socket_nth;		/* ... the nth since fake_reset(), or all if 0 */
 	int sendto_errno;	/* sendto() on a fake MCTP socket fails */
@@ -97,6 +130,11 @@ struct fake_cxl {
 
 	/* what the fake saw for the last command */
 	uint16_t top_opcode;
+	/* the last CXL_MEM_SEND_COMMAND: its ID, sizes and first bytes in */
+	uint32_t send_id;
+	uint32_t send_in_size;
+	uint32_t send_out_size;
+	uint8_t send_in[16];
 	struct fake_hop hop[FAKE_MAX_DEPTH];
 	int inner_opcode;
 	int inner_depth;
