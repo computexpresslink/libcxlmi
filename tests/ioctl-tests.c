@@ -794,12 +794,12 @@ static void test_raw_payload_max(void)
 }
 
 /*
- * The ioctl does not enforce a command's minimum, and gives the payload
- * as long as the device's: a list reply that holds fewer entries than
- * its count says fails with -EPROTO, and a count of 0, by a named
- * command (Get Supported Logs, CXL r4.0 Table 8-249) and a raw one (Get
- * Dynamic Capacity Extent List, Table 8-349); one that holds them all,
- * or bytes after them (Section 8.2.10), is taken.
+ * The ioctl gives the payload as long as the device's: a list reply
+ * that holds fewer entries than its count says fails with -EPROTO, and
+ * a count of 0, by a named command (Get Supported Logs, CXL r4.0 Table
+ * 8-249) and a raw one (Get Dynamic Capacity Extent List, Table 8-349);
+ * one that holds them all, or bytes after them (Section 8.2.10), is
+ * taken.
  */
 static void test_short_list(void)
 {
@@ -866,6 +866,83 @@ static void test_short_list(void)
 	cxlmi_close(ep);
 }
 
+/*
+ * A successful reply shorter than the command's minimum fails with
+ * -EPROTO, as over MCTP: the fields it lacks are not read as 0. The
+ * minimum of a command that an earlier revision defined shorter is that
+ * earlier length, so a CXL 2.0 device's reply is taken: Identify Memory
+ * Device, 43h bytes before Dynamic Capacity Event Log Size (CXL r4.0
+ * Table 8-309), and Get Event Interrupt Policy, 4 bytes before the
+ * Dynamic Capacity Event Log interrupt settings (Table 8-234). Each
+ * named command of a fixed output size is taken at the size the kernel
+ * has for it (drivers/cxl/core/mbox.c), which copies no more than that.
+ */
+static void test_short_reply(void)
+{
+	static const uint8_t zero[0x100];
+	static const struct {
+		const char *name;
+		uint16_t opcode;
+		size_t len;		/* the least the command takes */
+	} fixed[] = {
+		{ "Identify Memory Device", 0x4000, 0x43 },
+		{ "Get FW Info", 0x0200, 0x50 },
+		{ "Get Partition Info", 0x4100, 0x20 },
+		{ "Get Health Info", 0x4200, 0x12 },
+		{ "Get Alert Configuration", 0x4201, 0x10 },
+		{ "Get Shutdown State", 0x4203, 1 },
+		{ "Get Scan Media Capabilities", 0x4303, 4 },
+		{ "Get Timestamp", 0x0300, 8 },
+		{ "Get Log Capabilities", 0x0402, 4 },
+		{ "Get Supported Logs", 0x0400, 8 },
+	};
+	struct cxlmi_cmd_get_event_interrupt_policy_rsp policy;
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_endpoint *ep;
+	unsigned int i;
+	int rc;
+
+	script_kernel(LINUX_6_1, true);
+	ep = open_ep("mem0");
+	fake.inner_pl = zero;
+
+	for (i = 0; i < ARRAY_SIZE(fixed); i++) {
+		fake.inner_pl_len = fixed[i].len;
+		rc = send_opcode(ep, fixed[i].opcode);
+		check(rc == 0, "%s, %zu bytes: rc %d", fixed[i].name,
+		      fixed[i].len, rc);
+
+		fake.inner_pl_len = fixed[i].len - 1;
+		rc = send_opcode(ep, fixed[i].opcode);
+		check(rc == -EPROTO, "%s, %zu bytes: rc %d", fixed[i].name,
+		      fixed[i].len - 1, rc);
+	}
+
+	/* raw: Identify (0001h), 12h bytes (Table 8-216) */
+	fake.inner_pl_len = 0x12;
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	check(rc == 0, "Identify, 12h bytes: rc %d", rc);
+	check_sent("Identify", RAW, 0x0001);
+	for (i = 0; i < 0x12; i += 0x11) {
+		fake.inner_pl_len = i;
+		rc = cxlmi_cmd_identify(ep, NULL, &id);
+		check(rc == -EPROTO, "Identify, %u bytes: rc %d", i, rc);
+	}
+
+	/* raw: Get Event Interrupt Policy (0102h), CXL 2.0's 4 bytes */
+	for (i = 3; i <= 5; i++) {
+		fake.inner_pl_len = i;
+		rc = cxlmi_cmd_get_event_interrupt_policy(ep, NULL, &policy);
+		check(rc == (i < 4 ? -EPROTO : 0),
+		      "Get Event Interrupt Policy, %u bytes: rc %d", i, rc);
+		check_sent("Get Event Interrupt Policy", RAW, 0x0102);
+	}
+
+	fake.inner_pl = NULL;
+	fake.inner_pl_len = 0;
+	cxlmi_close(ep);
+}
+
 int main(void)
 {
 	logf = tmpfile();
@@ -890,6 +967,7 @@ int main(void)
 	test_linux_6_4();
 	test_raw_payload_max();
 	test_short_list();
+	test_short_reply();
 
 	cxlmi_free_ctx(ctx);
 	fclose(logf);

@@ -438,7 +438,7 @@ static void test_gfam_list_tags_length(struct env *e)
 		      "%s 490Bh, a reply of 1 tag and part of another: rc=%d",
 		      tname[t], rc);
 
-		/* over the ioctl, too little data is not refused before */
+		/* cut in its header */
 		fake_reset();
 		fake.inner_pl = pl;
 		fake.inner_pl_len = 0x0b;
