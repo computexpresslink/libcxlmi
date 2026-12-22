@@ -13,6 +13,7 @@
 #include <string.h>
 #include <time.h>
 
+#include <ccan/array_size/array_size.h>
 #include <ccan/endian/endian.h>
 
 #include <libcxlmi.h>
@@ -1907,7 +1908,10 @@ cleanup:
 static int test_cmd_get_supported_logs_sublist(void)
 {
 	struct cxlmi_cmd_get_supported_logs_sublist_req req = {0};
-	struct cxlmi_cmd_get_supported_logs_sublist_rsp rsp = {0};
+	/* the header and the two entries it reports */
+	uint8_t rsp_buf[sizeof(struct cxlmi_cmd_get_supported_logs_sublist_rsp) +
+			2 * sizeof(struct cxlmi_supported_log_entry)] = {0};
+	struct cxlmi_cmd_get_supported_logs_sublist_rsp *rsp = (void *)rsp_buf;
 	/* Allocate storage for entries - lib will copy entries into ret */
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_get_supported_logs_sublist_rsp) +
 			8 * sizeof(struct cxlmi_supported_log_entry)];
@@ -1919,11 +1923,11 @@ static int test_cmd_get_supported_logs_sublist(void)
 	req.max_supported_log_entries = 8;
 	req.start_log_entry_index = 0;
 
-	rsp.num_supported_log_entries = 2;
+	rsp->num_supported_log_entries = 2;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x04, 0x05, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+				rsp_buf, sizeof(rsp_buf));
 	rc = cxlmi_cmd_get_supported_logs_sublist(test_ep, NULL, &req, ret);
 	teardown();
 
@@ -16967,7 +16971,9 @@ out:
 /*
  * Get Supported Logs has a variable-length response, at least its 8 byte
  * header. Strict, a shorter one fails the command; one at or above the
- * minimum is decoded.
+ * minimum is decoded. Not strict, the mock does not impose the minimum,
+ * and the command itself refuses a reply without the entry its count
+ * says.
  */
 static int test_mock_strict_min_length(void)
 {
@@ -16978,7 +16984,12 @@ static int test_mock_strict_min_length(void)
 	int rc;
 
 	rc = supported_logs_with(false, 4, &count, &log_size);
-	ASSERT_EQ(rc, 0, "under the minimum, not strict: zero-filled");
+	ASSERT_EQ(rc, -EPROTO, "under the minimum, not strict");
+	ASSERT_EQ(count, 0, "under the minimum, not strict: entries");
+
+	rc = supported_logs_with(false, full, &count, &log_size);
+	ASSERT_EQ(rc, 0, "not strict, the whole payload");
+	ASSERT_EQ(count, 1, "not strict: entries");
 
 	rc = supported_logs_with(true, 4, &count, &log_size);
 	ASSERT_EQ(rc, -EPROTO, "strict, under the minimum");
@@ -16988,10 +16999,13 @@ static int test_mock_strict_min_length(void)
 	ASSERT_EQ(count, 1, "strict: entries");
 	ASSERT_EQ(log_size, 0x40, "strict: the entry's log size");
 
-	/* the header alone is enough for the transport: the count says 1 */
+	/*
+	 * The header alone is enough for the transport, but not for the
+	 * command: the count says 1
+	 */
 	rc = supported_logs_with(true, hdr, &count, &log_size);
-	ASSERT_EQ(rc, 0, "strict, at the minimum");
-	ASSERT_EQ(count, 1, "strict, at the minimum: entries");
+	ASSERT_EQ(rc, -EPROTO, "strict, at the minimum");
+	ASSERT_EQ(count, 0, "strict, at the minimum: entries");
 	return 0;
 }
 
@@ -24358,6 +24372,177 @@ static int test_gfam_fmapi_gate(void)
 	return 0;
 }
 
+/* ============================================================
+ * Entry counts: a reply holds every entry its count says
+ * ============================================================ */
+
+/*
+ * A command whose reply says how many entries follow a fixed part of
+ * @fixed bytes: its count, @count_len bytes at @count_off, of entries of
+ * @entry bytes, then @tail bytes of fields after them. @call runs the
+ * command on @ep, asking for @n entries (or room for them), and returns
+ * its return code, and in *@got the count the caller was given.
+ */
+struct count_case {
+	const char *name;
+	uint8_t set, cmd;
+	size_t fixed, entry, tail;
+	size_t count_off, count_len;
+	uint32_t n;
+	int (*call)(struct cxlmi_endpoint *ep, uint32_t n, uint32_t *got);
+};
+
+/* the caller's buffer, for any of the commands */
+static uint8_t count_ret[0x10000];
+
+/* the reply of @c, of @len bytes, its count @c->n: rc, and *@got */
+static int count_case_run(const struct count_case *c, bool strict,
+			  size_t len, uint32_t *got)
+{
+	uint8_t *pl;
+	int rc;
+
+	*got = 0xdeadbeef;
+	pl = calloc(1, len);
+	if (!pl || setup()) {
+		free(pl);
+		return -ENOMEM;
+	}
+	for (size_t i = 0; i < c->count_len; i++)
+		pl[c->count_off + i] = (c->n >> (8 * i)) & 0xff;
+	cxlmi_mock_set_strict(test_ep, strict);
+	cxlmi_mock_set_response(test_ep, c->set, c->cmd, CXLMI_RET_SUCCESS,
+				pl, len);
+	memset(count_ret, 0xff, sizeof(count_ret));
+	rc = c->call(test_ep, c->n, got);
+	teardown();
+	free(pl);
+	return rc;
+}
+
+/*
+ * A reply that holds fewer entries (or fields after them) than its count
+ * says is malformed: -EPROTO, and a count of none for the caller, not
+ * entries of 0 from the zeroed rest of the buffer. One that holds them
+ * all is taken, and so is one with bytes after them, fields appended by a
+ * later revision (CXL r4.0 Section 8.2.10). Over the strict mock, which
+ * checks a reply as MCTP does, and the default one, which takes it as the
+ * ioctl does, without the command's minimum.
+ */
+static int check_count_cases(const struct count_case *cases, size_t num)
+{
+	int failed = 0;
+
+	for (size_t i = 0; i < num; i++) {
+		const struct count_case *c = &cases[i];
+		size_t full = c->fixed + c->n * c->entry + c->tail;
+		const struct {
+			const char *what;
+			size_t len;
+			bool ok;
+		} lens[] = {
+			{ "one entry fewer", full - c->entry, false },
+			{ "one byte short", full - 1, false },
+			{ "every entry", full, true },
+			{ "bytes appended", full + 8, true },
+		};
+
+		for (int strict = 0; strict < 2; strict++) {
+			for (size_t j = 0; j < ARRAY_SIZE(lens); j++) {
+				uint32_t got;
+				int rc;
+
+				rc = count_case_run(c, strict, lens[j].len, &got);
+				if (lens[j].ok ? (rc == 0 && got == c->n) :
+				    (rc == -EPROTO && (strict || got == 0)))
+					continue;
+				fprintf(stderr,
+					"\n    %s, %s, %s mock: rc %d, count %u\n",
+					c->name, lens[j].what,
+					strict ? "strict" : "default", rc, got);
+				failed = 1;
+			}
+		}
+	}
+	return failed;
+}
+
+static int count_call_event_records(struct cxlmi_endpoint *ep, uint32_t n,
+				    uint32_t *got)
+{
+	struct cxlmi_cmd_get_event_records_req req = { .event_log = 0 };
+	struct cxlmi_cmd_get_event_records_rsp *ret = (void *)count_ret;
+	int rc;
+
+	(void)n;
+	rc = cxlmi_cmd_get_event_records(ep, NULL, &req, ret);
+	*got = ret->record_count;
+	return rc;
+}
+
+static int count_call_supported_logs(struct cxlmi_endpoint *ep, uint32_t n,
+				     uint32_t *got)
+{
+	struct cxlmi_cmd_get_supported_logs_rsp *ret = (void *)count_ret;
+	int rc;
+
+	(void)n;
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, ret);
+	*got = ret->num_supported_log_entries;
+	return rc;
+}
+
+static int count_call_supported_logs_sublist(struct cxlmi_endpoint *ep,
+					     uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_get_supported_logs_sublist_req req = {
+		.max_supported_log_entries = n,
+	};
+	struct cxlmi_cmd_get_supported_logs_sublist_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_get_supported_logs_sublist(ep, NULL, &req, ret);
+	*got = ret->num_supported_log_entries;
+	return rc;
+}
+
+static int count_call_supported_features(struct cxlmi_endpoint *ep,
+					 uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_get_supported_features_req req = {
+		.count = n * 0x30,
+	};
+	struct cxlmi_cmd_get_supported_features_rsp *ret = (void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_get_supported_features(ep, NULL, &req, ret);
+	*got = ret->num_supported_feature_entries;
+	return rc;
+}
+
+/*
+ * The generic command set's lists (CXL r4.0 Tables 8-232, 8-249, 8-273
+ * and 8-275): Event Record Count records of 80h bytes (Table 8-221),
+ * Number of Supported Log Entries entries of 14h (Table 8-250), Number of
+ * Supported Feature Entries entries of 30h (Table 8-276).
+ */
+static int test_counts_generic(void)
+{
+	static const struct count_case cases[] = {
+		{ "0100h", 0x01, 0x00, 0x20, 0x80, 0, 0x14, 2, 2,
+		  count_call_event_records },
+		{ "0400h", 0x04, 0x00, 0x08, 0x14, 0, 0x00, 2, 2,
+		  count_call_supported_logs },
+		{ "0405h", 0x04, 0x05, 0x08, 0x14, 0, 0x00, 1, 2,
+		  count_call_supported_logs_sublist },
+		{ "0500h", 0x05, 0x00, 0x08, 0x30, 0, 0x00, 2, 2,
+		  count_call_supported_features },
+	};
+
+	return check_count_cases(cases, ARRAY_SIZE(cases));
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -25126,6 +25311,9 @@ int main(void)
 	RUN_TEST(test_endian_gdt_config);
 	RUN_TEST(test_endian_configure_vcs_pid_access);
 	RUN_TEST(test_endian_proxy_gfd_mgmt_cmd);
+
+	TEST_SUITE("Entry Counts");
+	RUN_TEST(test_counts_generic);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

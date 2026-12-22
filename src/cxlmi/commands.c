@@ -221,6 +221,32 @@ static bool cci_list_fits(struct cxlmi_endpoint *ep, const char *what,
 }
 
 /*
+ * A response says how many entries (or bytes) follow its fixed part of
+ * @fixed bytes, each of @entry bytes, and @tail bytes of fields after
+ * them. A reply that does not hold them all is malformed: it fails the
+ * command with -EPROTO, and is not read as entries of 0 from the zeroed
+ * rest of the buffer. Bytes after them are fields appended by a later
+ * revision (CXL r4.0 Section 8.2.10), and are not looked at. Checked
+ * after cci_list_fits(), so that a count past what was asked for is
+ * -EOVERFLOW; the payload length is of what the reply holds, cut to the
+ * buffer, which has room for the count asked for. Divided, not
+ * multiplied, so that no count wraps the size.
+ */
+static bool cci_list_held(struct cxlmi_endpoint *ep, const char *what,
+			  const struct cxlmi_cci_msg *rsp, size_t fixed,
+			  size_t entry, uint32_t count, size_t tail)
+{
+	size_t pl_len = cci_msg_pl_length(rsp);
+
+	if (pl_len >= fixed + tail && (pl_len - fixed - tail) / entry >= count)
+		return true;
+
+	cxlmi_msg(ep->ctx, LOG_ERR, "%u %s reported in a %zu byte reply\n",
+		  count, what, pl_len);
+	return false;
+}
+
+/*
  * Size of a response message made of a fixed part and of up to @count
  * entries. A count that is more than a message can carry is brought down
  * to what fits, as the multiplication would otherwise wrap a 32-bit size_t
@@ -288,6 +314,12 @@ CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 			   CXLMI_MAX_SUPPORTED_EVENT_RECORDS)) {
 		ret->record_count = 0;
 		return -EOVERFLOW;
+	}
+	/* 20h, then Event Record Count records of 80h (Tables 8-232, 8-221) */
+	if (!cci_list_held(ep, "event records", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->records), ret->record_count, 0)) {
+		ret->record_count = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->record_count; i++) {
@@ -863,6 +895,13 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 		ret->num_supported_log_entries = 0;
 		return -EOVERFLOW;
 	}
+	/* 8, then entries of 14h (Tables 8-249, 8-250) */
+	if (!cci_list_held(ep, "log entries", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->entries),
+			   ret->num_supported_log_entries, 0)) {
+		ret->num_supported_log_entries = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->num_supported_log_entries; i++) {
 		memcpy(ret->entries[i].uuid, rsp_pl->entries[i].uuid,
@@ -1108,6 +1147,13 @@ cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 		ret->num_supported_log_entries = 0;
 		return -EOVERFLOW;
 	}
+	/* 8, then entries of 14h (Tables 8-273, 8-250) */
+	if (!cci_list_held(ep, "log entries", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->entries),
+			   ret->num_supported_log_entries, 0)) {
+		ret->num_supported_log_entries = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->num_supported_log_entries; i++) {
 		memcpy(ret->entries[i].uuid, rsp_pl->entries[i].uuid,
@@ -1174,6 +1220,16 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 			   in->count / sizeof(rsp_pl->supported_feature_entries[0]))) {
 		ret->num_supported_feature_entries = 0;
 		return -EOVERFLOW;
+	}
+	/*
+	 * 8, then entries of 30h, of which "the device shall return all the
+	 * bytes defined in Table 8-276" (Table 8-275)
+	 */
+	if (!cci_list_held(ep, "feature entries", rsp, sizeof(*rsp_pl),
+			   sizeof(rsp_pl->supported_feature_entries[0]),
+			   ret->num_supported_feature_entries, 0)) {
+		ret->num_supported_feature_entries = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->num_supported_feature_entries; i++) {
