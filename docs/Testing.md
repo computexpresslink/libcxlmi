@@ -1065,7 +1065,7 @@ assert(payload[3] == 0x12);  /* High byte */
 
 ### Regression Testing
 
-With 689 tests covering various commands, return codes, and edge cases, the
+With 694 tests covering various commands, return codes, and edge cases, the
 test suite catches regressions when modifying the library.
 
 ## Limitations
@@ -1105,7 +1105,9 @@ transport-level behavior, you need real hardware or a separate transport mock.
 
 By default a queued response is copied into the caller's buffer as far as it
 fits, and the rest is zero-filled, so a test need queue no more of a response
-than it looks at. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
+than it looks at; as over the ioctl, the command's minimum is not imposed.
+A command whose reply counts its entries still checks that the reply holds
+them all, so a test of one queues every entry it reports. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
 an MCTP reply instead, with the payload length it was queued with, and check
 it whole with the MCTP transport's own checks: a payload shorter than the
 command's minimum then fails the command with `-EPROTO`, and one longer than
@@ -1292,7 +1294,10 @@ endpoint sends each command: the `CXL_MEM_QUERY_COMMANDS` lists of Linux
 6.1, 6.4 and 7.4, with and without raw commands, IDs the library does not
 know, the named or raw command each opcode goes as (every opcode that has
 a named command, against a table of the test's own), the sizes it is sent
-with, and the kernel's errors, each from a single ioctl.
+with, and the kernel's errors, each from a single ioctl. It also checks
+that a list reply that holds fewer entries than its count says fails with
+`-EPROTO` over the ioctl, which does not hold a reply to the command's
+minimum, by a named command and a raw one.
 
 ## Usage
 
@@ -1443,7 +1448,7 @@ Mock Infrastructure:
   ...
 
 ==========================================================
-Results: 689 passed, 0 failed, 689 total
+Results: 694 passed, 0 failed, 694 total
 ==========================================================
 ```
 

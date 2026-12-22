@@ -901,6 +901,11 @@ int cxlmi_cmd_set_response_msg_limit(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_request_bg_op_abort(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 
+/*
+ * @ret has room for CXLMI_MAX_SUPPORTED_EVENT_RECORDS records. A device
+ * that reports more fails the command with -EOVERFLOW, and a reply that
+ * holds fewer than it reports with -EPROTO.
+ */
 #define CXLMI_MAX_SUPPORTED_EVENT_RECORDS 20
 int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
@@ -1306,7 +1311,8 @@ int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
 /*
  * @ret of cxlmi_cmd_get_supported_logs() has room for this many entries. A
  * device that reports more fails the command with -EOVERFLOW: read a
- * longer list with cxlmi_cmd_get_supported_logs_sublist().
+ * longer list with cxlmi_cmd_get_supported_logs_sublist(). A reply that
+ * holds fewer entries than it reports fails with -EPROTO.
  */
 #define CXLMI_MAX_SUPPORTED_LOGS 7
 int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
@@ -1332,7 +1338,8 @@ int cxlmi_cmd_populate_log(struct cxlmi_endpoint *ep,
 			   struct cxlmi_cmd_populate_log_req *in);
 /*
  * @ret has room for @in->max_supported_log_entries entries. A device that
- * returns more fails the command with -EOVERFLOW.
+ * returns more fails the command with -EOVERFLOW, and a reply that holds
+ * fewer than it reports with -EPROTO.
  */
 int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
@@ -1350,7 +1357,8 @@ int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
  * is less than 30h.
  *
  * @ret has room for @in->count / 30h entries. A device that reports more
- * fails the command with -EOVERFLOW.
+ * fails the command with -EOVERFLOW, and a reply that holds fewer than it
+ * reports with -EPROTO.
  */
 int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -1519,7 +1527,8 @@ int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 /*
  * @ret has room for @in->discovery_osa.num_ops entries. A device that
- * returns more fails the command with -EOVERFLOW.
+ * returns more fails the command with -EOVERFLOW, and a reply that holds
+ * fewer than it reports with -EPROTO.
  */
 int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -1606,6 +1615,11 @@ int cxlmi_cmd_memdev_get_sld_qos_status(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_get_sld_qos_status_rsp *ret);
 
+/*
+ * @ret has room for 8 region configurations. A device that returns more
+ * fails the command with -EOVERFLOW, and a reply that does not hold the
+ * configurations it reports and the counts after them with -EPROTO.
+ */
 int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_get_dc_config_req *in,
@@ -1614,7 +1628,8 @@ int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
  * At most 8 extents are asked for at a time: @in->extent_cnt above 8 asks
  * for 8, and @ret has room for that many. 0 asks for none, for the Total
  * Extent Count and Generation Number alone. A device that returns more
- * extents than were asked for fails the command with -EOVERFLOW.
+ * extents than were asked for fails the command with -EOVERFLOW, and a
+ * reply that holds fewer than it reports with -EPROTO.
  */
 int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -2105,6 +2120,11 @@ int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,
 		       struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret);
+/*
+ * @ret has room for @in->num_ports blocks. A device that returns more
+ * fails the command with -EOVERFLOW, and a reply that holds fewer than it
+ * reports with -EPROTO.
+ */
 int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_phys_port_state_req *in,
@@ -2216,6 +2236,12 @@ int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_ld_allocations_req *in,
 			struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *ret);
+/*
+ * Set LD Allocations, and Get and Set QoS Allocated BW and QoS BW Limit:
+ * @ret has room for @in->number_ld entries. A device that returns more
+ * fails the command with -EOVERFLOW, and a reply that holds fewer than it
+ * reports with -EPROTO.
+ */
 int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_set_ld_allocations_req *in,
@@ -2250,14 +2276,20 @@ int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 /*
  * LD Map Length is Min(LD Map List Limit, Number of LDs - Start LD ID)
  * (CXL r4.0 Table 7-61). A device whose LD Map Length is more than
- * @in->ld_map_list_limit fails the command with -EOVERFLOW. @ret then
- * holds Number of LDs, Number of Heads and Start LD ID as the device
+ * @in->ld_map_list_limit fails the command with -EOVERFLOW, and one whose
+ * reply holds fewer LD Map entries than LD Map Length with -EPROTO. @ret
+ * then holds Number of LDs, Number of Heads and Start LD ID as the device
  * returned them, an LD Map Length of 0 and none of the LD Map.
  */
 int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_get_multiheaded_info_req *in,
 			 struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret);
+/*
+ * @ret has room for @in->num_heads blocks. A device that returns more
+ * fails the command with -EOVERFLOW, and a reply that holds fewer than it
+ * reports with -EPROTO.
+ */
 int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_get_head_info_req *in,
@@ -2266,6 +2298,14 @@ int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
+/*
+ * Get Host DC Region Configuration, Get DC Region Extent Lists and
+ * Dynamic Capacity List Tags: @ret has room for 8 region configurations,
+ * @in->extent_count extents, @in->tags_count tags. A device that returns
+ * more fails the command with -EOVERFLOW, and a reply that holds fewer
+ * than it reports (or, for the regions, not the counts after them) with
+ * -EPROTO.
+ */
 int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,

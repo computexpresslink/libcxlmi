@@ -299,7 +299,7 @@ A command function returns:
 | `0` | Success. |
 | `> 0` | The command's CXL return code, `cxlmi_cmd_retcode` (through a tunnel, that of the tunneled command or of the Tunnel Management Command, Fabric Crawl Out, Proxy GFD Management Command or Get Proxy Thread Status of any hop). `CXLMI_RET_BACKGROUND` means a background operation has started, which is a success: see [Background operations](#background-operations). |
 | `-ETIMEDOUT` | Over MCTP, no reply came within the endpoint's timeout; or, through a GAE on any transport, the proxy thread was still in progress at the timeout. |
-| `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs (sent directly over the ioctl, only a command that checks its own length fails it, such as a vendor command, with its `ret_min`), or its length does not match its own payload length field; or, for a command that checks it, it does not hold the list entries or bytes it says it holds. Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
+| `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs (sent directly over the ioctl, only a command that checks its own length fails it, such as a vendor command, with its `ret_min`), or its length does not match its own payload length field; or it does not hold the list entries or bytes it says it holds (see [What does the library do with a list shorter than its count?](#what-does-the-library-do-with-a-list-shorter-than-its-count)). Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
 | `-EOVERFLOW` | The reply says it holds more list entries, or bytes, than were asked for or than the result has room for, whether or not it carries that many. It is not taken for a malformed reply, but there is no room for what it lists, and the same request is answered the same way again. GFD Dynamic Capacity List Tags (`490Bh`), which has no count, returns it for a reply of more tags than Max Tags. Also Security Receive (`4601h`), or a vendor command (`C000h`-`FFFFh`; see [Vendor-Specific-Commands.md](docs/Vendor-Specific-Commands.md)), whose well-formed reply is longer than the caller's buffer; but that reply is lost to the caller, and whether asking again returns it depends on the command: for `4601h`, on the Security Protocol. |
 | `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer; or a vendor command's `*ret_size` is more than 1FFFFFh, the longest payload a CCI message carries. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
 | `-E2BIG` | Refused before anything is sent: a message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request is larger than `CXLMI_GAE_PROXY_MAX_MSG` (1024 bytes), or the command's shortest response does not fit the proxy buffer. |
@@ -504,10 +504,8 @@ than the payload a command knows is not an error:
 - a list, whose count field says how many entries follow, is taken with
   the entries it counts, and the bytes after them are ignored; a count of
   more entries than were asked for, or than the result has room for,
-  still fails with `-EOVERFLOW`. Not every list command checks that the
-  reply holds all the entries it counts: one that does fails a reply that
-  does not with `-EPROTO`, and one that does not leaves the entries the
-  reply lacks zeroed;
+  still fails with `-EOVERFLOW`, and a reply that does not hold all the
+  entries it counts with `-EPROTO` (see the next question);
 - GFD Dynamic Capacity List Tags (`490Bh`), whose tags are as many as
   the reply's length holds, as it does not count them, cannot tell an
   appended field from a tag: a reply of more tags than Max Tags fails
@@ -536,6 +534,55 @@ holds, and a command through a GAE gives it all of the proxy buffer's
 response room: see [Tunneling.md](docs/Tunneling.md). An Event
 Notification (`0106h`) with appended fields is taken whole, up to the
 65535 bytes one `AF_MCTP` message delivers.
+
+### What does the library do with a list shorter than its count?
+
+A command whose reply says how many entries, or bytes, it holds fails a
+reply that does not hold them all with `-EPROTO`, on every transport:
+over the ioctl too, which does not hold a reply to the command's
+minimum. None of the entries is returned, and those the reply lacks are
+not read as zeroes; the result's count is not to be read either, as not
+every command and transport sets it. A count past what was asked for,
+or than the result has room for, is still `-EOVERFLOW`, whether or not
+the reply holds that many, and bytes after the entries are still
+ignored. The fields a layout puts after the entries, such as the four
+counts of extents and tags after the region configurations of Get
+Dynamic Capacity Configuration (`4800h`) and Get Host DC Region
+Configuration (`5601h`), must be there too. These commands check:
+
+- generic: Get Event Records (`0100h`), Get Supported Logs (`0400h`),
+  Get Supported Logs Sub-List (`0405h`), Get Supported Features
+  (`0500h`), Read CDAT (`0702h`);
+- memory device: Get Poison List (`4300h`), Get Scan Media Results
+  (`4305h`), Media Operations Discovery (`4402h`), Get Dynamic Capacity
+  Configuration (`4800h`), Get Dynamic Capacity Extent List (`4801h`),
+  and the GFD's lists (`4902h`, `4904h`, `4905h`, `4907h`, `4908h`,
+  `490Ch`, `4911h`, `4912h`, `4913h`);
+- FM-API: Get Physical Port State (`5101h`), Get Virtual CXL Switch Info
+  (`5200h`), a read's Return Data of Send LD CXL.io Memory Request
+  (`5302h`), Get and Set LD Allocations (`5401h`, `5402h`), Get and Set
+  QoS Allocated BW and QoS BW Limit (`5406h`-`5409h`), Get Multi-Headed
+  Info (`5500h`), Get Head Info (`5501h`), Get Host DC Region
+  Configuration (`5601h`), Get DC Region Extent Lists (`5603h`), Dynamic
+  Capacity List Tags (`5608h`), Fabric Crawl Out's Response Message
+  (`5701h`), and the PBR switch and GAE lists (`5702h`, `5703h`,
+  `5707h`, `5708h`, `570Ah`, `570Eh`, `5710h`, `5712h`, `5714h`, `5715h`,
+  `5800h`-`5803h`, `5805h`, `5807h`, `5900h`, `5901h`); and a tunnel
+  hop's Response Length (`5300h`, `5701h`).
+
+A count of what the device has in all, not of what the reply holds, is
+not checked against the reply: for example Total Number of Supported Log
+Entries (`0405h`), Device Supported Features (`0500h`), Total Extent
+Count (`4801h`, `5603h`) or Number of LDs (`5500h`). Nor is Total Number
+of Tags (`5608h`, `490Bh`), whose description (sic) is "Maximum number of
+tags to return in the response payload" (Tables 7-77 and 8-372): it is
+not a count of this reply's tags. Number of Tags Returned (`5608h`) is.
+GFD Dynamic Capacity List Tags (`490Bh`) has no count of the tags it
+returns: they are as many as its length holds.
+Get Log (`0401h`) and Get LSA (`4102h`) have no count in the reply: it
+is the Length asked for, and over MCTP, through a tunnel or through a
+GAE a shorter reply fails the command's minimum with `-EPROTO`; sent
+directly over the ioctl it is not checked.
 
 ### Which commands can an ioctl endpoint send?
 
