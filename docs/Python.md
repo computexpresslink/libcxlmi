@@ -255,7 +255,9 @@ the flexible field as an array of length 0 (for example `records = struct_cxlmi_
 
 The general pattern is:
 
-1. Decide how many elements (N) you need in the flexible array.
+1. Decide how many elements (N) you need in the flexible array. A
+   command whose list the request cannot limit, such as
+   `cxlmi_cmd_get_event_records()`, takes N as its last argument.
 2. Allocate one contiguous buffer using `create_string_buffer`:
 
 ```python
@@ -470,11 +472,13 @@ print(f"Device ID: 0x{ident.device_id:04x}")
 # Commands with input and output
 req = cxlmi.struct_cxlmi_cmd_get_event_records_req()
 req.event_log = 0  # Informational Event Log
-# Room for up to 20 (CXLMI_MAX_SUPPORTED_EVENT_RECORDS) records: see Flexible Arrays
+# Room for 20 (CXLMI_MAX_SUPPORTED_EVENT_RECORDS) records, the last
+# argument: see Flexible Arrays
+room = 20
 buf = ctypes.create_string_buffer(ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_event_records_rsp) +
-                                  20 * ctypes.sizeof(cxlmi.struct_cxlmi_event_record))
+                                  room * ctypes.sizeof(cxlmi.struct_cxlmi_event_record))
 rsp = cxlmi.struct_cxlmi_cmd_get_event_records_rsp.from_buffer(buf)
-cxlmi.cxlmi_cmd_get_event_records(ep, None, req, rsp)
+cxlmi.cxlmi_cmd_get_event_records(ep, None, req, rsp, room)
 print(f"Event record count: {rsp.record_count}")
 
 # Commands with input only

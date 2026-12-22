@@ -68,7 +68,8 @@ static void handler(struct cxlmi_endpoint *ep,
 		     sizeof(ret->records[0]));
 	if (!ret)
 		return;
-	fz_rc(cxlmi_cmd_get_event_records(ep, NULL, &req, ret));
+	fz_rc(cxlmi_cmd_get_event_records(ep, NULL, &req, ret,
+					  CXLMI_MAX_SUPPORTED_EVENT_RECORDS));
 	free(ret);
 }
 

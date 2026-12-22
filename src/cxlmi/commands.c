@@ -262,16 +262,32 @@ static size_t cci_rsp_size(size_t fixed, size_t entry, uint32_t *count)
 	return sizeof(struct cxlmi_cci_msg) + fixed + *count * entry;
 }
 
+/*
+ * Size of a response message of a list the request cannot limit: a fixed
+ * part of @fixed bytes, then entries of @entry bytes, of which the caller
+ * has room for @room. *@count is set to the entries the message has room
+ * for: @room, brought down to what a message carries.
+ */
+static size_t cci_rsp_room(size_t fixed, size_t entry, size_t room,
+			   uint32_t *count)
+{
+	*count = room < CCI_MAX_PAYLOAD ? room : CCI_MAX_PAYLOAD;
+
+	return cci_rsp_size(fixed, entry, count);
+}
+
 CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
 				     struct cxlmi_cmd_get_event_records_req *in,
-				     struct cxlmi_cmd_get_event_records_rsp *ret)
+				     struct cxlmi_cmd_get_event_records_rsp *ret,
+				     size_t max_records)
 {
 	struct cxlmi_cmd_get_event_records_rsp *rsp_pl;
 	struct cxlmi_cmd_get_event_records_req *req_pl;
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t rsp_sz, rsp_sz_min, req_sz;
+	uint32_t room;
 	int i, rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 1);
@@ -288,11 +304,11 @@ CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 	req_pl->event_log = in->event_log;
 
 	/*
-	 * This command shall retrieve as many event records from the
-	 * event log that fit into the mailbox output payload (1mb).
+	 * The device returns as many records as fit in its output payload
+	 * (CXL r4.0 Section 8.2.10.2.2): make room for what the caller has.
 	 */
-	rsp_sz = sizeof(*rsp) + sizeof(struct cxlmi_cmd_get_event_records_rsp) +
-		 (CXLMI_MAX_SUPPORTED_EVENT_RECORDS * sizeof(*rsp_pl->records));
+	rsp_sz = cci_rsp_room(sizeof(*rsp_pl), sizeof(*rsp_pl->records),
+			      max_records, &room);
 	rsp_sz_min = sizeof(*rsp) + sizeof(struct cxlmi_cmd_get_event_records_rsp);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -310,8 +326,7 @@ CXLMI_EXPORT int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 	ret->last_overflow_timestamp =
 		le64_to_cpu(rsp_pl->last_overflow_timestamp);
 	ret->record_count = le16_to_cpu(rsp_pl->record_count);
-	if (!cci_list_fits(ep, "event records", ret->record_count,
-			   CXLMI_MAX_SUPPORTED_EVENT_RECORDS)) {
+	if (!cci_list_fits(ep, "event records", ret->record_count, room)) {
 		ret->record_count = 0;
 		return -EOVERFLOW;
 	}

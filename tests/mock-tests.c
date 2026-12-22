@@ -836,7 +836,7 @@ static int test_cmd_get_event_records(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -8602,7 +8602,7 @@ static int test_edge_get_event_records_empty(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -9453,7 +9453,7 @@ static int test_edge_event_records_overflow(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -9559,7 +9559,7 @@ static int test_payload_get_event_records(void)
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS, &ret, sizeof(ret));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -12657,7 +12657,7 @@ static int test_response_get_event_records(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -14611,7 +14611,7 @@ static int test_endian_event_records_timestamps(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS,
 				wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -15804,7 +15804,7 @@ static int test_endian_get_event_records(void)
 	/* EVENTS=0x01, GET_RECORDS=0x00 */
 	cxlmi_mock_set_response(test_ep, 0x01, 0x00, CXLMI_RET_SUCCESS,
 				&wire_rsp, sizeof(wire_rsp));
-	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, ret);
+	rc = cxlmi_cmd_get_event_records(test_ep, NULL, &req, ret, 2);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -16754,7 +16754,7 @@ static int call_0100(void *ret)
 {
 	struct cxlmi_cmd_get_event_records_req req = { 0 };
 
-	return cxlmi_cmd_get_event_records(test_ep, NULL, &req, ret);
+	return cxlmi_cmd_get_event_records(test_ep, NULL, &req, ret, 1);
 }
 
 static int test_cmd_list_too_many(void)
@@ -18118,7 +18118,8 @@ static void note_nested(struct cxlmi_endpoint *ep)
 	};
 
 	nh.get_records_rc = cxlmi_cmd_get_event_records(ep, NULL, &get,
-							(void *)evbuf);
+					(void *)evbuf,
+					CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
 	nh.clear_records_rc = cxlmi_cmd_clear_event_records(ep, NULL, &clr);
 	/* errno, which is not read, says something else each time */
 	errno = EINVAL;
@@ -18664,6 +18665,7 @@ static int test_notify_during_command(void)
 			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
 			     sizeof(struct cxlmi_event_record)];
 	struct cxlmi_cmd_get_event_records_rsp *ev = (void *)evbuf;
+	const size_t room = CXLMI_MAX_SUPPORTED_EVENT_RECORDS;
 	int strict;
 
 	ASSERT_EQ(notify_setup(), 0, "setup failed");
@@ -18673,7 +18675,7 @@ static int test_notify_during_command(void)
 	for (strict = 0; strict < 2; strict++) {
 		ASSERT_EQ(cxlmi_mock_set_strict(test_ep, strict), 0, "strict");
 		memset(evbuf, 0xff, sizeof(evbuf));
-		ASSERT_EQ(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+		ASSERT_EQ(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev, room),
 			  0, "the command gets its reply");
 		ASSERT_EQ(cd.inject_rc, 0, "sent while it was under way");
 		ASSERT_EQ(ev->record_count, 0, "its payload");
@@ -18682,14 +18684,14 @@ static int test_notify_during_command(void)
 	}
 
 	cd.action_0100 = CXLMI_MOCK_LOST;
-	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev, room),
 		   ETIMEDOUT, "no reply");
 	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
 		  "delivered, the command lost");
 
 	cd.action_0100 = CXLMI_MOCK_REPLY;
 	cd.delay_0100 = NOTIFY_TIMEOUT_MS;
-	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev),
+	ASSERT_NERR(cxlmi_cmd_get_event_records(test_ep, NULL, &get, ev, room),
 		   ETIMEDOUT, "a reply too late");
 	ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
 		  "delivered, the reply too late");
@@ -24576,8 +24578,7 @@ static int count_call_event_records(struct cxlmi_endpoint *ep, uint32_t n,
 	struct cxlmi_cmd_get_event_records_rsp *ret = (void *)count_ret;
 	int rc;
 
-	(void)n;
-	rc = cxlmi_cmd_get_event_records(ep, NULL, &req, ret);
+	rc = cxlmi_cmd_get_event_records(ep, NULL, &req, ret, n);
 	*got = ret->record_count;
 	return rc;
 }

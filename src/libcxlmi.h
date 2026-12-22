@@ -955,15 +955,35 @@ int cxlmi_cmd_request_bg_op_abort(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 
 /*
- * @ret has room for CXLMI_MAX_SUPPORTED_EVENT_RECORDS records. A device
- * that reports more fails the command with -EOVERFLOW, and a reply that
- * holds fewer than it reports with -EPROTO.
+ * A number of records a caller of cxlmi_cmd_get_event_records() may make
+ * room for. It is the library's, not a limit of the specification.
  */
 #define CXLMI_MAX_SUPPORTED_EVENT_RECORDS 20
+/**
+ * cxlmi_cmd_get_event_records() - Get Event Records (0100h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @in: Event Log to read.
+ * @ret: the output payload, with room for @max_records records.
+ * @max_records: the number of records @ret has room for; 0 for none.
+ *
+ * The device returns as many records as fit in its output payload (CXL
+ * r4.0 Section 8.2.10.2.2), and the request has no field to ask for
+ * fewer. A device that returns more than @max_records fails the command
+ * with -EOVERFLOW: the records stay in the Event Log until Clear Event
+ * Records (0101h) clears them, so a retry with more room can read them.
+ * More room than a message can carry is taken as the room a message
+ * carries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
+ * if the device returns more than @max_records records, or -EPROTO if
+ * fewer than it reports.
+ */
 int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_get_event_records_req *in,
-				struct cxlmi_cmd_get_event_records_rsp *ret);
+				struct cxlmi_cmd_get_event_records_rsp *ret,
+				size_t max_records);
 int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_clear_event_records_req *in);

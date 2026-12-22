@@ -197,7 +197,8 @@ static void test_get_event_records(struct cxlmi_endpoint *ep)
 	}
 
 	req.event_log = 0;
-	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &req, rsp);
+	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &req, rsp,
+					 CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_event_records", "not supported");
 		free(rsp);
@@ -252,7 +253,8 @@ static void test_clear_event_records(struct cxlmi_endpoint *ep)
 		return;
 	}
 	get.event_log = 0;
-	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &get, log);
+	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &get, log,
+					 CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
 	if (rc && !is_unsupported(rc)) {
 		TEST_FAIL("clear_event_records", rc_str(rc));
 		goto out;

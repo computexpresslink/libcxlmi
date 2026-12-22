@@ -191,9 +191,6 @@ const char *cxlmi_event_record_type_tostr(enum cxlmi_event_record_type type);
 
 ## Get Event Records (0100h)
 
-This command shall retrieve as many event records from the
-event log that fit into the mailbox output payload (20 records).
-
 Input payload:
 
    ```C
@@ -221,7 +218,8 @@ Command name:
 int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_get_event_records_req *in,
-				struct cxlmi_cmd_get_event_records_rsp *ret);
+				struct cxlmi_cmd_get_event_records_rsp *ret,
+				size_t max_records);
    ```
 
 ## Clear Event Records (0101h)

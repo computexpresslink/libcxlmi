@@ -343,7 +343,15 @@ VAR_RET(cxlmi_cmd_get_event_records, cxlmi_cmd_get_event_records_req,
 	sizeof(struct cxlmi_cmd_get_event_records_rsp) +
 	CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
 	ELEM(cxlmi_cmd_get_event_records_rsp, records))
-VAR_CALL(cxlmi_cmd_get_event_records)
+static int call_cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
+					    struct cxlmi_tunnel_info *ti,
+					    void *in, void *ret,
+					    const uint8_t *p)
+{
+	(void)p;
+	return cxlmi_cmd_get_event_records(ep, ti, in, ret,
+					   CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+}
 
 /* 0400h: room for CXLMI_MAX_SUPPORTED_LOGS entries */
 static size_t ret_get_supported_logs(const void *in, const uint8_t *p)
