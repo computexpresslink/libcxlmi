@@ -1302,7 +1302,7 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 	 */
 	if (cmd.id == CXL_MEM_COMMAND_ID_RAW &&
 	    cmd.out.size > IOCTL_PAYLOAD_MIN) {
-		size_t max;
+		size_t max = cmd.out.size;
 
 		rc = ioctl_payload_max(ep, &max);
 		if (rc) {
