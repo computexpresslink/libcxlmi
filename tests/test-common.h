@@ -144,18 +144,8 @@ static inline void print_tunnel_usage(void)
 	tests_skipped++; \
 } while (0)
 
-/*
- * Well-known log UUIDs (CXL r3.1 Section 8.2.9.4)
- */
-static const uint8_t CEL_UUID[16] = {
-	0x0d, 0xa9, 0xc0, 0xb5, 0xbf, 0x41, 0x4b, 0x78,
-	0x8f, 0x79, 0x96, 0xb1, 0x62, 0x3b, 0x3f, 0x17
-};
-
-static const uint8_t VENDOR_DEBUG_UUID[16] = {
-	0x5e, 0x18, 0x19, 0xd9, 0x11, 0xa9, 0x40, 0x0c,
-	0x81, 0x1f, 0xd6, 0x07, 0x19, 0x40, 0x3d, 0x86
-};
+static const uint8_t CEL_UUID[16] = CXLMI_LOG_UUID_CEL;
+static const uint8_t VENDOR_DEBUG_UUID[16] = CXLMI_LOG_UUID_VENDOR_DEBUG;
 
 /*
  * Check if return code indicates command not supported

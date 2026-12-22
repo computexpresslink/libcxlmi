@@ -16088,11 +16088,7 @@ static int test_endian_get_log_cel(void)
 	wire_rsp[2].opcode = cpu_to_le16(0xDEAD);
 	wire_rsp[2].command_effect = cpu_to_le16(0xBEEF);
 
-	/* CEL log UUID */
-	req.uuid[0] = 0xda;
-	req.uuid[1] = 0x9c;
-	req.uuid[2] = 0x6b;
-	req.uuid[3] = 0x0b;
+	memcpy(req.uuid, u_log_cel, sizeof(req.uuid));
 	req.offset = 0;
 	req.length = sizeof(wire_rsp); /* 12 bytes = 3 entries */
 
