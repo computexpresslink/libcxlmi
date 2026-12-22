@@ -3421,6 +3421,68 @@ static void test_gae_proxy_sizes(struct env *e)
 	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
 }
 
+/*
+ * The Message Category byte of a reply: bits[3:0] are the category, and
+ * bits[7:4] reserved (CXL r4.0 Table 7-16), which "the receiver should
+ * ignore" (Table 1-1, Reserved). A response with them set is taken, at
+ * every depth over both transports (the ioctl's own message, depth 0, is
+ * the kernel's to check), and in the response a GAE writes for a proxied
+ * command. A reserved category, bits[3:0] neither Request nor Response,
+ * is still refused.
+ */
+static void test_category_reserved(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_cmd_identify_rsp id;
+	int t, rc, d;
+	size_t i;
+
+	for (t = 0; t < T_NR; t++) {
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti = { 0 };
+			const char *name = "direct";
+
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				name = tunnels[i].name;
+			}
+			for (d = t == T_IOCTL; d <= nhops(&ti); d++) {
+				fake_reset();
+				fake.category_or[d] = 0xf0;
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == 0 && identify_parsed(&id),
+				      "%s %s, category bits[7:4] set at depth %d: rc=%d",
+				      tname[t], name, d, rc);
+
+				fake_reset();
+				fake.category_or[d] = 0x02;
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == -EPROTO,
+				      "%s %s, reserved category 3h at depth %d: rc=%d",
+				      tname[t], name, d, rc);
+			}
+		}
+	}
+
+	if (proxy_set(e->ep[T_MCTP], CXLMI_PROXY_BUFFER_SIZE)) {
+		check(false, "proxy buffer");
+		return;
+	}
+	for (d = 0; d < 2; d++) {
+		fake_reset();
+		fake.gae = 1;
+		fake.inner_pl_len = sizeof(gfd);
+		fake.category_or[d] = 0xf0;
+		rc = cxlmi_cmd_memdev_identify_gfd(e->ep[T_MCTP], &proxy, &gfd);
+		check(rc == 0 && fake.gae_starts == 1,
+		      "proxy, category bits[7:4] set at depth %d: rc=%d", d,
+		      rc);
+	}
+	cxlmi_endpoint_set_proxy_buffer(e->ep[T_MCTP], NULL, 0, 0);
+}
+
 static void test_gae_proxy(struct env *e)
 {
 	test_gae_proxy_args(e);
@@ -3452,6 +3514,7 @@ int main(void)
 	test_ioctl_retval_width(&e);
 	test_short_send(&e);
 	test_wrong_tag(&e);
+	test_category_reserved(&e);
 	test_late_reply(&e);
 	test_ld_allocations_length(&e);
 	test_set_dc_region_config_length(&e);

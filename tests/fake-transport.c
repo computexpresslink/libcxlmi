@@ -415,7 +415,7 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	size_t n = 0, i;
 
 	memset(rsp, 0, CCI_HDR);
-	rsp[0] = 1;	/* Response */
+	rsp[0] = 1 | fake.category_or[depth];	/* Response */
 	rsp[1] = req[1] ^ fake.tag_xor[depth];
 	rsp[3] = req[3];
 	rsp[4] = req[4];

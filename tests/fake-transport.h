@@ -129,6 +129,8 @@ struct fake_cxl {
 	size_t hop_tail[FAKE_MAX_DEPTH];
 	/* xor'ed into the tag of the reply at this depth */
 	uint8_t tag_xor[FAKE_MAX_DEPTH];
+	/* or'ed into the Message Category byte of the reply at this depth */
+	uint8_t category_or[FAKE_MAX_DEPTH];
 	/* added to the Message Payload Length of the reply at this depth */
 	int pl_skew[FAKE_MAX_DEPTH];
 	uint16_t inner_rc;	/* return code of the tunnelled command */
