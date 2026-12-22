@@ -25,6 +25,7 @@ carry tunnels in [FM-API](FM-API.md).
 8. [Errors](#errors)
 9. [What the components limit](#what-the-components-limit)
 10. [API](#api)
+11. [Testing](#testing)
 
 ## The commands that carry a tunnel
 
@@ -328,7 +329,7 @@ See FM-API Management in the [README](../README.md#fm-api-management).
 Over the Linux mailbox ioctl, the kernel has no named command for 5300h or
 5701h, so the first hop is sent as a raw command, with the rest of the
 path inside its payload; with raw commands off, it fails with `-EPERM`
-(see the [README](../README.md#faq)'s FAQ).
+(see [Which commands can an ioctl endpoint send?](../README.md#which-commands-can-an-ioctl-endpoint-send)).
 The kernel's return code is that of the first hop. Note that CXL r4.0
 Table 8-397 has 5300h and 5701h as Prohibited on the Type 1/2/3 Device
 Mailbox and the Switch Host Mailbox, so a component that follows it does
@@ -345,8 +346,8 @@ and all of them over the ioctl, are fixed.
 
 ## Errors
 
-A tunneled command returns what any command returns (see Issuing CCI commands in
-the [README](../README.md#issuing-cci-commands)), and:
+A tunneled command returns what any command returns (see Return values in
+the [README](../README.md#return-values)), and:
 
 | Return | When |
 |---|---|
@@ -355,7 +356,7 @@ the [README](../README.md#issuing-cci-commands)), and:
 | `-EOPNOTSUPP` | Over MCTP, the endpoint does not have FM-API enabled; on any transport, the command, or a proxied command's 5809h, is an FM-API one and FM-API is off |
 | `-EPROTO` | A hop's reply is malformed: its Response Length does not match the reply it carries, or the message it carries does not answer the request it carried; or a proxied response is longer than the room for it |
 | `-ETIMEDOUT` | Over MCTP, no reply within the endpoint's timeout; on any transport, through a GAE, the thread still in progress at the timeout |
-| `> 0` | The return code of the tunneled command, or of the Tunnel Management Command, Fabric Crawl Out or 5809h of any hop |
+| `> 0` | The return code of the tunneled command, or of the Tunnel Management Command, Fabric Crawl Out, 5809h or 580Ah of any hop |
 
 ## What the components limit
 

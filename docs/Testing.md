@@ -234,8 +234,9 @@ standard method for communicating with CXL devices on Linux.
 
 The library sends the commands the kernel has named commands for (Identify
 Memory Device, Get Health Info, Get Supported Logs, Get Log, Get LSA and
-Set LSA, Get Timestamp and others, see "Commands over the ioctl" in the
-README's FAQ) as those, so these run with raw commands off too; the others
+Set LSA, Get Timestamp and others, see
+[Which commands can an ioctl endpoint send?](../README.md#which-commands-can-an-ioctl-endpoint-send))
+as those, so these run with raw commands off too; the others
 then fail with `-EPERM`, which the tests report as a skip. A named command
 the device does not list in its Command Effects Log fails with `-ENOTTY`,
 also a skip: QEMU's type 3 device (11.1) lists no Get Health Info, Set
