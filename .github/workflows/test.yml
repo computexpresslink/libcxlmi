@@ -10,17 +10,28 @@ on:
     branches: [main]
 
 jobs:
+  # With clang and gcc: each instruments what the other does not. clang's
+  # UndefinedBehaviorSanitizer checks no alignment of an access at a
+  # constant offset into a local array, gcc's does, and found eleven such
+  # misaligned reads in mock-tests that the clang jobs had passed. gcc is
+  # the runner's default, gcc 13, which needs no other package; gcc-14
+  # reported the same, and passes too.
   sanitizers:
-    name: Sanitizers (${{ matrix.sanitizer }})
+    name: Sanitizers (${{ matrix.sanitizer }}${{ matrix.suffix }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        cc: [clang, gcc]
+        sanitizer: [address, undefined]
         include:
           - sanitizer: address
             name: AddressSanitizer
           - sanitizer: undefined
             name: UndefinedBehaviorSanitizer
+          # The clang jobs keep the names they had before gcc's were added
+          - cc: gcc
+            suffix: ', gcc'
 
     steps:
       - uses: actions/checkout@v7
@@ -28,12 +39,12 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson clang libdbus-1-dev dbus
+          sudo apt-get install -y meson ${{ matrix.cc }} libdbus-1-dev dbus
 
-      - name: Configure with ${{ matrix.name }}
+      - name: Configure with ${{ matrix.name }} (${{ matrix.cc }})
         run: meson setup build -Db_sanitize=${{ matrix.sanitizer }} -Db_lundef=false -Dlibdbus=enabled
         env:
-          CC: clang
+          CC: ${{ matrix.cc }}
 
       - name: Build
         run: meson compile -C build
