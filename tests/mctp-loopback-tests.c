@@ -419,8 +419,12 @@ static int responder_start(const struct responder *r, pid_t *pid)
 		return errno;
 
 	*pid = fork();
-	if (*pid < 0)
-		return errno;
+	if (*pid < 0) {
+		err = errno;
+		close(fds[0]);
+		close(fds[1]);
+		return err;
+	}
 	if (!*pid) {
 		close(fds[0]);
 		responder_run(r, fds[1]);
