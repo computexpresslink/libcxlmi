@@ -1922,7 +1922,10 @@ int cxlmi_cmd_memdev_get_sld_qos_status(struct cxlmi_endpoint *ep,
  * between 1 and 8 regions" (CXL r4.0 Table 8-346 00h). A device that
  * returns more fails the command with -EOVERFLOW, and a reply that does
  * not hold the configurations it reports and the counts after them with
- * -EPROTO.
+ * -EPROTO. Each Region Decode Length, "in multiples of 256 MB" (Table
+ * 8-347 08h), is returned in bytes: the count of 256 MB units the device
+ * returns, times 256 MB, as QEMU and Linux read it (the text is ambiguous:
+ * see cxlmi_cmd_memdev_identify_gfd()).
  */
 int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
@@ -2625,6 +2628,11 @@ int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 			 struct cxlmi_cmd_fmapi_get_head_info_req *in,
 			 struct cxlmi_cmd_fmapi_get_head_info_rsp *ret);
 
+/*
+ * Total Dynamic Capacity, "in multiples of 256 MB" (CXL r4.0 Table 7-65
+ * 0Ch), is returned in bytes: the count of 256 MB units the device
+ * returns, times 256 MB.
+ */
 int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
@@ -2636,7 +2644,9 @@ int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
  * @in->extent_count extents, @in->tags_count tags. A device that returns
  * more fails the command with -EOVERFLOW, and a reply that holds fewer
  * than it reports (or, for the regions, not the counts after them) with
- * -EPROTO.
+ * -EPROTO. Each Region Decode Length is returned in bytes, as Get
+ * Dynamic Capacity Configuration returns it (Table 7-68 08h: "As defined
+ * in Table 8-347").
  */
 int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,

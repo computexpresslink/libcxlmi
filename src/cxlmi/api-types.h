@@ -970,7 +970,8 @@ struct cxlmi_cmd_memdev_get_sld_qos_status_rsp {
 /*
  * CXL r4.0 Section 8.2.10.9.9.1 Get Dynamic Capacity Configuration (Opcode
  * 4800h), Tables 8-345 and 8-346; each region_configs[] is a DC Region
- * Configuration, Table 8-347
+ * Configuration, Table 8-347. decode_len is in bytes: the device returns
+ * Region Decode Length "in multiples of 256 MB", converted.
  */
 /* Note: The region config structure array is fixed to hold 8 regions */
 struct cxlmi_cmd_memdev_get_dc_config_req {
@@ -1962,7 +1963,7 @@ struct cxlmi_cmd_fmapi_get_dcd_info_rsp {
 	uint16_t capacity_removal_policies;
 	uint8_t sanitize_on_release_config_mask;
 	uint8_t rsvd3;
-	/* Multiple of 256MB */
+	/* in bytes: the device's multiples of 256 MB, converted */
 	uint64_t total_dynamic_capacity;
 	/* region_x_blk_sz_mask only valid if x < num_supported_dc_regions */
 	uint64_t region_0_supported_blk_sz_mask;
@@ -1977,7 +1978,9 @@ struct cxlmi_cmd_fmapi_get_dcd_info_rsp {
 
 /*
  * CXL r4.0 Section 7.6.7.6.2 Get Host DC Region Configuration (Opcode 5601h),
- * Tables 7-66 and 7-67
+ * Tables 7-66 and 7-67. decode_len is in bytes: the device returns Region
+ * Decode Length "in multiples of 256 MB" (Table 7-68, as Table 8-347),
+ * converted.
  */
 /* Note: The region configs structure array is fixed to hold 8 regions */
 struct cxlmi_cmd_fmapi_get_host_dc_region_config_req {
