@@ -24543,6 +24543,70 @@ static int test_counts_generic(void)
 	return check_count_cases(cases, ARRAY_SIZE(cases));
 }
 
+static int count_call_media_ops_discovery(struct cxlmi_endpoint *ep,
+					  uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_memdev_media_operations_discovery_req req = {
+		.discovery_osa.num_ops = n,
+	};
+	struct cxlmi_cmd_memdev_media_operations_discovery_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_media_operations_discovery(ep, NULL, &req, ret);
+	*got = ret->num_supported_ops;
+	return rc;
+}
+
+static int count_call_dc_config(struct cxlmi_endpoint *ep, uint32_t n,
+				uint32_t *got)
+{
+	struct cxlmi_cmd_memdev_get_dc_config_req req = { .region_cnt = n };
+	struct cxlmi_cmd_memdev_get_dc_config_rsp *ret = (void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_dc_config(ep, NULL, &req, ret);
+	*got = ret->regions_returned;
+	return rc;
+}
+
+static int count_call_dc_extent_list(struct cxlmi_endpoint *ep, uint32_t n,
+				     uint32_t *got)
+{
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
+		.extent_cnt = n,
+	};
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_memdev_get_dc_extent_list(ep, NULL, &req, ret);
+	*got = ret->num_extents_returned;
+	return rc;
+}
+
+/*
+ * The memory device command set's lists: Media Operation Discovery's
+ * Number of Supported Operations entries of 2 bytes (CXL r4.0 Tables
+ * 8-333, 8-334); Get Dynamic Capacity Configuration's Regions Returned
+ * configurations of 28h, then the four 4-byte counts (Tables 8-346,
+ * 8-347); Get Dynamic Capacity Extent List's Returned Extent Count
+ * extents of 28h (Tables 8-349, 8-230).
+ */
+static int test_counts_memdev(void)
+{
+	static const struct count_case cases[] = {
+		{ "4402h", 0x44, 0x02, 0x0c, 0x02, 0, 0x0a, 2, 2,
+		  count_call_media_ops_discovery },
+		{ "4800h", 0x48, 0x00, 0x08, 0x28, 0x10, 0x01, 1, 2,
+		  count_call_dc_config },
+		{ "4801h", 0x48, 0x01, 0x10, 0x28, 0, 0x00, 4, 2,
+		  count_call_dc_extent_list },
+	};
+
+	return check_count_cases(cases, ARRAY_SIZE(cases));
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -25314,6 +25378,7 @@ int main(void)
 
 	TEST_SUITE("Entry Counts");
 	RUN_TEST(test_counts_generic);
+	RUN_TEST(test_counts_memdev);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

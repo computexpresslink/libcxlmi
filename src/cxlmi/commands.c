@@ -2230,6 +2230,12 @@ int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 		ret->num_supported_ops = 0;
 		return -EOVERFLOW;
 	}
+	/* 0Ch, then entries of 2 bytes (Tables 8-333, 8-334) */
+	if (!cci_list_held(ep, "media operations", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->entry), ret->num_supported_ops, 0)) {
+		ret->num_supported_ops = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->num_supported_ops; i++) {
 		ret->entry[i].media_op_class = rsp_pl->entry[i].media_op_class;
@@ -2693,6 +2699,13 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 	if (!cci_list_fits(ep, "extents", ret->num_extents_returned, count)) {
 		ret->num_extents_returned = 0;
 		return -EOVERFLOW;
+	}
+	/* 10h, then extents of 28h (Tables 8-349, 8-230) */
+	if (!cci_list_held(ep, "extents", rsp, sizeof(*rsp_pl),
+			   sizeof(rsp_pl->extents[0]),
+			   ret->num_extents_returned, 0)) {
+		ret->num_extents_returned = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < (int)ret->num_extents_returned; i++) {
@@ -8045,6 +8058,15 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			   ARRAY_SIZE(ret->region_configs))) {
 		ret->regions_returned = 0;
 		return -EOVERFLOW;
+	}
+	/* 8, the configurations of 28h, then the four counts (Table 8-346) */
+	if (!cci_list_held(ep, "DC regions", rsp,
+			   offsetof(struct cxlmi_cmd_memdev_get_dc_config_rsp,
+				    region_configs),
+			   sizeof(rsp_pl->region_configs[0]),
+			   ret->regions_returned, 4 * sizeof(uint32_t))) {
+		ret->regions_returned = 0;
+		return -EPROTO;
 	}
 	for (i = 0; i < ret->regions_returned; i++) {
 		ret->region_configs[i].base = le64_to_cpu(rsp_pl->region_configs[i].base);
