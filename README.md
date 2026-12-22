@@ -74,6 +74,11 @@ receives the request messages.
 - `cxlmi_endpoint_get_devname()` gives the `/dev/cxl/` name of an ioctl
   endpoint, such as `mem0`, and `cxlmi_endpoint_get_mctp_addr()` the
   network and EID of an MCTP one.
+- `cxlmi_endpoint_get_last_status()` gives the Background Operation (BO)
+  bit and the Vendor Specific Extended Status of the reply to the last
+  command, failed or not, which its CCI message header carries besides
+  the return code (CXL r4.0 Table 7-16). A command sent directly over the
+  ioctl has none: the kernel returns only the return code.
 - `cxlmi_endpoint_desc()` describes any endpoint, for logs and people, as
   `ioctl: mem0` or `mctp: net 1 eid 9`; the caller frees the string:
 

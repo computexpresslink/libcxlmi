@@ -382,6 +382,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_set_proxy_buffer(ep, va, bus_addr, len)` - Give a GAE endpoint the DMA-able memory that commands sent through a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop use; NULL and 0 for none
 - `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
 - `cxlmi.cxlmi_endpoint_get_transport(ep)` - How the endpoint is reached: `cxlmi.CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`; `-errno.EINVAL` for no endpoint
+- `cxlmi.cxlmi_endpoint_get_last_status(ep, bo, vendor_status)` - The Background Operation bit (`c_bool`) and Vendor Specific Extended Status (`c_uint16`) of the reply to the last command, passed by reference (either may be None); 0, or `-errno.ENODATA` if it had none, such as a command sent directly over the ioctl
 - `cxlmi.cxlmi_endpoint_get_devname(ep)` - A `POINTER(c_char)` to the `/dev/cxl/` name of an ioctl endpoint, such as "mem0"; NULL for any other (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_desc(ep)` - A `POINTER(c_char)` to a description, such as "mctp: net 1 eid 9", that the caller must `free()` (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_set_userdata(ep, data)` - Keep a pointer with the endpoint; the library never frees it, and Python must keep what it points to alive while it is set
