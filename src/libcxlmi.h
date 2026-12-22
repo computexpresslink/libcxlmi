@@ -2142,8 +2142,9 @@ int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
  *	DPA (bits 5:0 are reserved), Length, Tag and Shared Extent Sequence.
  *	Region Number and Tag are reserved for Prescriptive, Length for
  *	Prescriptive and Enable Shared Access, and Extent Count and the
- *	extents are meant only for Prescriptive: the GFD ignores them then,
- *	and they are sent as given. Reserved bits and bytes are sent as 0.
+ *	extents are present only for Prescriptive (CXL r4.0 Table 8-365):
+ *	all are sent as given, whatever the policy, and so is a reserved
+ *	Selection Policy. Reserved bits and bytes are sent as 0.
  *	For Prescriptive, CXL r4.0 does not say what tag the capacity gets.
  * @ret: the Memory Group's extents after the add, as for Get GFD DC Region
  *	Extent Lists: all of them, unless more than Max Response Extent List
@@ -2155,9 +2156,9 @@ int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
  * List Size past what a response can carry is sent brought down to that.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the Selection Policy is a reserved encoding, or if the extents do not fit
- * in a request (nothing is sent); -EOVERFLOW if the GFD returns more extents
- * than asked for, or -EPROTO if fewer than it reports.
+ * the extents do not fit in a request (nothing is sent); -EOVERFLOW if the
+ * GFD returns more extents than asked for, or -EPROTO if fewer than it
+ * reports.
  */
 int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2174,17 +2175,18 @@ int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
  *	Length; Tag, the capacity to release for Tag-based; Extent Count; Max
  *	Response Extent List Size; and Extent Count extents, as for
  *	cxlmi_cmd_memdev_gfd_dc_add(). Length and Tag are reserved for
- *	Prescriptive, and Extent Count and the extents are meant only for
- *	Prescriptive: the GFD ignores them then, and they are sent as given.
- *	Reserved bits and bytes are sent as 0.
+ *	Prescriptive, and Extent Count and the extents are present only for
+ *	Prescriptive (CXL r4.0 Table 8-367): all are sent as given, whatever
+ *	the policy, and so is a reserved Removal Policy. Reserved bits and
+ *	bytes are sent as 0.
  * @ret: the Memory Group's extents after the release, as for
  *	cxlmi_cmd_memdev_gfd_dc_add(). The caller allocates it with room for
  *	@in->max_rsp_extents extents.
  *
  * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the Removal Policy is a reserved encoding, or if the extents do not fit in
- * a request (nothing is sent); -EOVERFLOW if the GFD returns more extents
- * than asked for, or -EPROTO if fewer than it reports.
+ * the extents do not fit in a request (nothing is sent); -EOVERFLOW if the
+ * GFD returns more extents than asked for, or -EPROTO if fewer than it
+ * reports.
  */
 int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

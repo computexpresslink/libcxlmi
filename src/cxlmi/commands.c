@@ -3493,20 +3493,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, req_pl_sz, rsp_sz, rsp_sz_min;
-	uint8_t policy;
 	uint32_t count;
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x24);
 	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x28);
 
-	policy = in->selection_policy & CXLMI_GFD_SELECTION_POLICY_MASK;
-	if (policy > CXLMI_GFD_SELECTION_ENABLE_SHARED_ACCESS) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "GFD Dynamic Capacity Add: reserved Selection Policy %u\n",
-			  policy);
-		return -EINVAL;
-	}
 	/* sent as given whatever the policy, not only for Prescriptive */
 	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Add",
 				in->extent_count, sizeof(*req_pl),
@@ -3527,7 +3519,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_DC_ADD);
 	req_pl = (struct cxlmi_cmd_memdev_gfd_dc_add_req *)req->payload;
 	req_pl->grp_id = cpu_to_le16(in->grp_id);
-	req_pl->selection_policy = policy;
+	/* a reserved policy too, for the GFD to answer; bits 7:4 are reserved */
+	req_pl->selection_policy = in->selection_policy &
+				   CXLMI_GFD_SELECTION_POLICY_MASK;
 	/* reserved under some policies: sent as given */
 	req_pl->region_num = in->region_num;
 	req_pl->length = cpu_to_le64(in->length);
@@ -3556,20 +3550,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, req_pl_sz, rsp_sz, rsp_sz_min;
-	uint8_t policy;
 	uint32_t count;
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x24);
 	CXLMI_BUILD_BUG_ON(sizeof(in->extents[0]) != 0x28);
 
-	policy = in->flags & CXLMI_GFD_REMOVAL_POLICY_MASK;
-	if (policy > CXLMI_GFD_REMOVAL_PRESCRIPTIVE) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "GFD Dynamic Capacity Release: reserved Removal Policy %u\n",
-			  policy);
-		return -EINVAL;
-	}
 	/* sent as given whatever the policy, not only for Prescriptive */
 	if (dc_extents_too_many(ep, "GFD Dynamic Capacity Release",
 				in->extent_count, sizeof(*req_pl),
@@ -3590,6 +3576,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, req_pl_sz, GFD_MANAGEMENT, GFD_DC_RELEASE);
 	req_pl = (struct cxlmi_cmd_memdev_gfd_dc_release_req *)req->payload;
 	req_pl->grp_id = cpu_to_le16(in->grp_id);
+	/* a reserved policy too, for the GFD to answer */
 	req_pl->flags = in->flags & CXLMI_GFD_RELEASE_FLAGS_MASK;
 	/* reserved for Prescriptive: sent as given */
 	req_pl->length = cpu_to_le64(in->length);

@@ -21375,27 +21375,36 @@ static int test_cmd_memdev_gfd_dc_add_as_given(void)
 	return 0;
 }
 
-/* A reserved Selection Policy is refused, and nothing is sent */
-static int test_cmd_memdev_gfd_dc_add_bad_policy(void)
+/*
+ * A reserved Selection Policy, 4h-Fh, is sent as given, for the GFD to
+ * answer: the library refuses no encoding. Bits 7:4 still go out as 0.
+ */
+static int test_cmd_memdev_gfd_dc_add_reserved_policy(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, req, 0);
-	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)], payload[64];
+	size_t payload_size;
 	unsigned int sent;
 	int pol, rc;
 
 	for (pol = 4; pol <= 15; pol++) {
 		memset(req_buf, 0, sizeof(req_buf));
-		req->selection_policy = pol;
+		req->selection_policy = 0xf0 | pol;
 		req->max_rsp_extents = 1;
+		payload_size = sizeof(payload);
 		ASSERT_EQ(setup(), 0, "setup failed");
 		cxlmi_mock_set_response(test_ep, GFD_SET, 0x07,
-					CXLMI_RET_SUCCESS, NULL, 0);
+					CXLMI_RET_INPUT, NULL, 0);
 		rc = cxlmi_cmd_memdev_gfd_dc_add(test_ep, NULL, req,
 						 (void *)ret_buf);
 		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
 		teardown();
-		ASSERT_EQ(rc, -EINVAL, "reserved Selection Policy");
-		ASSERT_EQ(sent, 0, "nothing sent");
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the GFD's answer");
+		ASSERT_EQ(sent, 1, "a reserved Selection Policy sent");
+		ASSERT_EQ(payload_size, 0x24, "the request");
+		ASSERT_EQ(payload[0x02], pol, "the policy as given, bits 7:4 0");
 	}
 	return 0;
 }
@@ -21561,27 +21570,37 @@ static int test_cmd_memdev_gfd_dc_release_as_given(void)
 	return 0;
 }
 
-/* A reserved Removal Policy is refused, and nothing is sent */
-static int test_cmd_memdev_gfd_dc_release_bad_policy(void)
+/*
+ * A reserved Removal Policy, 2h-Fh, is sent as given, for the GFD to
+ * answer. Bits 4 and 7:6 still go out as 0.
+ */
+static int test_cmd_memdev_gfd_dc_release_reserved_policy(void)
 {
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, req, 0);
-	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
+	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)], payload[64];
+	size_t payload_size;
 	unsigned int sent;
 	int pol, rc;
 
 	for (pol = 2; pol <= 15; pol++) {
 		memset(req_buf, 0, sizeof(req_buf));
-		req->flags = pol;
+		req->flags = 0xd0 | CXLMI_GFD_RELEASE_SANITIZE | pol;
 		req->max_rsp_extents = 1;
+		payload_size = sizeof(payload);
 		ASSERT_EQ(setup(), 0, "setup failed");
 		cxlmi_mock_set_response(test_ep, GFD_SET, 0x08,
-					CXLMI_RET_SUCCESS, NULL, 0);
+					CXLMI_RET_INPUT, NULL, 0);
 		rc = cxlmi_cmd_memdev_gfd_dc_release(test_ep, NULL, req,
 						     (void *)ret_buf);
 		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
 		teardown();
-		ASSERT_EQ(rc, -EINVAL, "reserved Removal Policy");
-		ASSERT_EQ(sent, 0, "nothing sent");
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the GFD's answer");
+		ASSERT_EQ(sent, 1, "a reserved Removal Policy sent");
+		ASSERT_EQ(payload_size, 0x24, "the request");
+		ASSERT_EQ(payload[0x02], CXLMI_GFD_RELEASE_SANITIZE | pol,
+			  "the policy as given, bits 4 and 7:6 0");
 	}
 	return 0;
 }
@@ -26209,11 +26228,11 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_set_gfd_dmp_config_error);
 	RUN_TEST(test_cmd_memdev_gfd_dc_add);
 	RUN_TEST(test_cmd_memdev_gfd_dc_add_as_given);
-	RUN_TEST(test_cmd_memdev_gfd_dc_add_bad_policy);
+	RUN_TEST(test_cmd_memdev_gfd_dc_add_reserved_policy);
 	RUN_TEST(test_cmd_memdev_gfd_dc_add_error);
 	RUN_TEST(test_cmd_memdev_gfd_dc_release);
 	RUN_TEST(test_cmd_memdev_gfd_dc_release_as_given);
-	RUN_TEST(test_cmd_memdev_gfd_dc_release_bad_policy);
+	RUN_TEST(test_cmd_memdev_gfd_dc_release_reserved_policy);
 	RUN_TEST(test_cmd_memdev_gfd_dc_release_error);
 	RUN_TEST(test_cmd_memdev_gfd_dc_too_many_extents);
 	RUN_TEST(test_cmd_memdev_gfd_dc_reference);
