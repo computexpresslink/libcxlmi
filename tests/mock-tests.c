@@ -17606,6 +17606,42 @@ static int test_longer_reply_list(void)
 }
 
 /*
+ * Get Physical Port State's reply has its own count, "Number of port
+ * information blocks returned" (CXL r4.0 Table 7-20), apart from the
+ * number requested (Table 7-19): a reply of fewer blocks than requested,
+ * that holds every block it counts, is taken, over the strict mock as
+ * over MCTP, with that many blocks.
+ */
+static int test_response_fmapi_port_state_fewer_blocks(void)
+{
+	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) + 2];
+	uint8_t pl[4 + 0x10] = {0};
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
+			2 * sizeof(struct cxlmi_cmd_fmapi_port_state_info_block)];
+	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req = (void *)req_buf;
+	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *ret = (void *)ret_buf;
+	int rc;
+
+	req->num_ports = 2;
+	req->ports[0] = 7;
+	req->ports[1] = 9;
+	pl[0] = 1;		/* Number of Ports */
+	pl[4] = 7;		/* Port ID */
+	pl[4 + 0x0b] = 0x11;	/* LTSSM State */
+	memset(ret_buf, 0xff, sizeof(ret_buf));
+
+	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "one block of the two asked for");
+	ASSERT_EQ(ret->num_ports, 1, "Number of Ports");
+	ASSERT_EQ(ret->ports[0].port_id, 7, "Port ID");
+	ASSERT_EQ(ret->ports[0].ltssm_state, 0x11, "LTSSM State");
+	return 0;
+}
+
+/*
  * Class B, fewer entries than the room holds, then appended bytes that
  * still fit in it: Get Supported Logs (0400h) of one log, its buffer room
  * for CXLMI_MAX_SUPPORTED_LOGS. The bytes after the counted entry reach
@@ -25342,6 +25378,7 @@ int main(void)
 	RUN_TEST(test_longer_reply_fixed);
 	RUN_TEST(test_longer_reply_no_output);
 	RUN_TEST(test_longer_reply_list);
+	RUN_TEST(test_response_fmapi_port_state_fewer_blocks);
 	RUN_TEST(test_longer_reply_list_within_room);
 	RUN_TEST(test_longer_reply_requested_length);
 	RUN_TEST(test_longer_reply_data);
