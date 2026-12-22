@@ -1630,13 +1630,36 @@ int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_memdev_scan_media_req *in);
 /*
- * @ret has room for CXLMI_MAX_SCAN_MEDIA_RECORDS Media Error Records. A
- * device that reports more fails the command with -EOVERFLOW.
+ * A number of Media Error Records a caller of
+ * cxlmi_cmd_memdev_get_scan_media_results() may make room for. It is the
+ * library's, not a limit of the specification.
  */
 #define CXLMI_MAX_SCAN_MEDIA_RECORDS 256
+/**
+ * cxlmi_cmd_memdev_get_scan_media_results() - Get Scan Media Results
+ * (4305h).
+ * @ep: endpoint
+ * @ti: tunnel information, or NULL
+ * @ret: the output payload, with room for @max_records Media Error
+ *	 Records.
+ * @max_records: the number of records @ret has room for; 0 for none.
+ *
+ * The request has no input payload, so cannot limit the number of
+ * records, and the list may take several calls, the device setting More
+ * Media Error Records while it has more (CXL r4.0 Section 8.2.10.9.4.6).
+ * A device that returns more than @max_records fails the command with
+ * -EOVERFLOW: the device sent them, and the next call may return the
+ * ones after them. More room than a message can carry is taken as the
+ * room a message carries.
+ *
+ * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
+ * if the device returns more than @max_records records, or -EPROTO if
+ * fewer than it reports.
+ */
 int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
-				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret);
+				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
+				     size_t max_records);
 
 int cxlmi_cmd_memdev_sanitize(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti);

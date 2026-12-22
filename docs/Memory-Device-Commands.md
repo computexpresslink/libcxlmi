@@ -460,7 +460,8 @@ Command name:
    ```C
 int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
-				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret);
+				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
+				     size_t max_records);
    ```
 
 

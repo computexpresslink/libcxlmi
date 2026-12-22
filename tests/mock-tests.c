@@ -2705,7 +2705,7 @@ static int test_cmd_get_scan_media_results(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -8837,7 +8837,8 @@ static int test_scan_media_results_record_decode(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -8877,20 +8878,23 @@ static int test_scan_media_results_short_payload(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	write_le16(&rsp[0x12], 1);
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp) - 1);
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "cut record refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	teardown();
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "full reply");
 	ASSERT_EQ(ret->media_error_record_count, 1, "one record");
@@ -9204,7 +9208,7 @@ static int test_edge_get_scan_media_results_empty(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -12879,7 +12883,7 @@ static int test_response_get_scan_media_results(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				&rsp, sizeof(rsp));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, &ret, 0);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -15376,7 +15380,7 @@ static int test_endian_get_scan_media_results(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				wire_rsp_buf, sizeof(wire_rsp_buf));
-	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret, 2);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -16878,7 +16882,8 @@ static int call_4300(void *ret)
 
 static int call_4305(void *ret)
 {
-	return cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret);
+	return cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
+						       CXLMI_MAX_SCAN_MEDIA_RECORDS);
 }
 
 static int call_4402(void *ret)

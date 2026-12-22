@@ -611,7 +611,8 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 				REQ(cxlmi_cmd_memdev_scan_media_req));
 	case 0x4305:
 		return cxlmi_cmd_memdev_get_scan_media_results(ep, NULL,
-			RSP(cxlmi_cmd_memdev_get_scan_media_results_rsp));
+			RSP(cxlmi_cmd_memdev_get_scan_media_results_rsp),
+			CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	case 0x0300:
 		return cxlmi_cmd_get_timestamp(ep, NULL,
 				RSP(cxlmi_cmd_get_timestamp_rsp));

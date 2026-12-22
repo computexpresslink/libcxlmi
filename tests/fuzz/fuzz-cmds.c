@@ -471,7 +471,8 @@ static int call_get_scan_media_results(struct cxlmi_endpoint *ep,
 				       void *ret, const uint8_t *p)
 {
 	(void)in; (void)p;
-	return cxlmi_cmd_memdev_get_scan_media_results(ep, ti, ret);
+	return cxlmi_cmd_memdev_get_scan_media_results(ep, ti, ret,
+						       CXLMI_MAX_SCAN_MEDIA_RECORDS);
 }
 
 /* 4402h: room for discovery_osa.num_ops entries */

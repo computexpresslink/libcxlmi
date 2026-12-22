@@ -773,12 +773,14 @@ static void test_commands(bool is_switch)
 		      poison->media_error_record_count,
 		      poison->poison_list_flags);
 		/* no results before a Scan Media */
-		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
+		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan,
+						CXLMI_MAX_SCAN_MEDIA_RECORDS);
 		CHECK(rc == CXLMI_RET_UNSUPPORTED,
 		      "get scan media results before scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_scan_media(ep, NULL, &scan_req);
 		CHECK(rc == 0, "scan media: %d", rc);
-		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan);
+		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan,
+						CXLMI_MAX_SCAN_MEDIA_RECORDS);
 		CHECK(rc == 0 && scan->media_error_record_count == 1 &&
 		      (scan->scan_media_flags &
 		       CXLMI_SCAN_MEDIA_MORE_RECORDS) &&

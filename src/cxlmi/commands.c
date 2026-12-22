@@ -2116,11 +2116,13 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 
 CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
-				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret)
+				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
+				     size_t max_records)
 {
 	struct cxlmi_cmd_memdev_get_scan_media_results_rsp *rsp_pl;
 	struct cxlmi_cci_msg req;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
+	uint32_t room;
 	int i, rc;
 	ssize_t rsp_sz;
 	size_t pl_len;
@@ -2129,8 +2131,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 0x20);
 
 	arm_cci_request(ep, &req, 0, MEDIA_AND_POISON, GET_SCAN_MEDIA_RESULTS);
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) +
-		 (CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp_pl->records[0]));
+	/* the request has no input payload (Section 8.2.10.9.4.6) */
+	rsp_sz = cci_rsp_room(sizeof(*rsp_pl), sizeof(rsp_pl->records[0]),
+			      max_records, &room);
 
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
@@ -2152,7 +2155,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *
 	ret->scan_media_flags = rsp_pl->scan_media_flags;
 	ret->media_error_record_count = le16_to_cpu(rsp_pl->media_error_record_count);
 	if (!cci_list_fits(ep, "media error records", ret->media_error_record_count,
-			   CXLMI_MAX_SCAN_MEDIA_RECORDS)) {
+			   room)) {
 		ret->media_error_record_count = 0;
 		return -EOVERFLOW;
 	}

@@ -752,7 +752,8 @@ static void test_get_scan_media_results(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, get_tunnel_info(), rsp);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, get_tunnel_info(), rsp,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_scan_media_results", "not supported");
 		free(rsp);

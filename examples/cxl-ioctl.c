@@ -201,7 +201,8 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 	if (!results)
 		return -1;
 
-	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, results);
+	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, results,
+						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
 
 	if(rc){
 		free(results);
