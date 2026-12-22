@@ -12375,6 +12375,112 @@ static int test_payload_dc_response_reserved(void)
 	return 0;
 }
 
+/*
+ * The reserved bits of the FM-API switch and MLD requests go out as 0:
+ * bits 22:16 of the CXL.io field at 1h of Send PPB and LD CXL.io
+ * Configuration Request (CXL r4.0 Tables 7-23 and 7-41), bits 11:0 and
+ * 22:20 of Send LD CXL.io Memory Request's (Table 7-43), Unbind Option
+ * bits 7:4 (Table 7-36), AER Error bits 30:5 (Table 7-37), QoS Telemetry
+ * Control bits 7:2 (Table 7-52), and bits 7:1 of the Sanitize on Release
+ * byte of Set DC Region Configuration (Table 7-69).
+ */
+static int test_payload_fmapi_requests_reserved(void)
+{
+	struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req ppb;
+	struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_rsp ppb_ret;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req ldc;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp ldc_ret;
+	uint8_t mem_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 1];
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *mem = (void *)mem_buf;
+	uint8_t mem_ret[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp)];
+	struct cxlmi_cmd_fmapi_unbind_vppb_req unbind;
+	struct cxlmi_cmd_fmapi_generate_aer_event_req aer;
+	struct cxlmi_cmd_fmapi_set_qos_control_req qos;
+	struct cxlmi_cmd_fmapi_set_qos_control_rsp qos_ret;
+	struct cxlmi_cmd_fmapi_set_dc_region_config_req dcr;
+	uint8_t data4[4] = { 0 }, qos_rsp[7] = { 0 };
+	uint8_t pl[7][64];
+	size_t sz[7];
+	int rc[7], i;
+
+	memset(&ppb, 0xff, sizeof(ppb));
+	memset(&ldc, 0xff, sizeof(ldc));
+	memset(mem_buf, 0xff, sizeof(mem_buf));
+	mem->transaction_len = 1;	/* a write of 1 byte: bit 23 is set */
+	memset(&unbind, 0xff, sizeof(unbind));
+	memset(&aer, 0xff, sizeof(aer));
+	memset(&qos, 0xff, sizeof(qos));
+	memset(&dcr, 0xff, sizeof(dcr));
+	for (i = 0; i < 7; i++)
+		sz[i] = sizeof(pl[i]);
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x51, 0x03, CXLMI_RET_SUCCESS,
+				data4, sizeof(data4));
+	rc[0] = cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(test_ep, NULL,
+							      &ppb, &ppb_ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[0], &sz[0]);
+	cxlmi_mock_set_response(test_ep, 0x53, 0x01, CXLMI_RET_SUCCESS,
+				data4, sizeof(data4));
+	rc[1] = cxlmi_cmd_fmapi_send_ld_cxlio_config_request(test_ep, NULL,
+							     &ldc, &ldc_ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[1], &sz[1]);
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				data4, sizeof(data4));
+	rc[2] = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, mem,
+							  (void *)mem_ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[2], &sz[2]);
+	cxlmi_mock_set_response(test_ep, 0x52, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[3] = cxlmi_cmd_fmapi_unbind_vppb(test_ep, NULL, &unbind);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[3], &sz[3]);
+	cxlmi_mock_set_response(test_ep, 0x52, 0x03, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[4] = cxlmi_cmd_fmapi_generate_aer_event(test_ep, NULL, &aer);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[4], &sz[4]);
+	cxlmi_mock_set_response(test_ep, 0x54, 0x04, CXLMI_RET_SUCCESS,
+				qos_rsp, sizeof(qos_rsp));
+	rc[5] = cxlmi_cmd_fmapi_set_qos_control(test_ep, NULL, &qos, &qos_ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[5], &sz[5]);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	rc[6] = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &dcr, NULL);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[6], &sz[6]);
+	teardown();
+
+	for (i = 0; i < 7; i++)
+		ASSERT_EQ(rc[i], CXLMI_RET_SUCCESS, "command failed");
+
+	ASSERT_EQ(sz[0], 8, "5103h is 8 bytes");
+	ASSERT_EQ(pl[0][1], 0xff, "5103h Register Number");
+	ASSERT_EQ(pl[0][2], 0xff, "5103h Extended Register Number, First BE");
+	ASSERT_EQ(pl[0][3], 0x80, "5103h bits 22:16 sent");
+	ASSERT_EQ(read_le32(&pl[0][4]), 0xffffffff, "5103h Transaction Data");
+
+	ASSERT_EQ(sz[1], 0x0c, "5301h is Ch bytes");
+	ASSERT_EQ(pl[1][1], 0xff, "5301h Register Number");
+	ASSERT_EQ(pl[1][2], 0xff, "5301h Extended Register Number, First BE");
+	ASSERT_EQ(pl[1][3], 0x80, "5301h bits 22:16 sent");
+
+	ASSERT_EQ(sz[2], 0x11, "5302h is 10h bytes and the byte written");
+	ASSERT_EQ(pl[2][1], 0x00, "5302h bits 7:0 sent");
+	ASSERT_EQ(pl[2][2], 0xf0, "5302h bits 11:8 sent");
+	ASSERT_EQ(pl[2][3], 0x8f, "5302h bits 22:20 sent");
+	ASSERT_EQ(pl[2][0x10], 0xff, "5302h Transaction Data");
+
+	ASSERT_EQ(sz[3], 3, "5202h is 3 bytes");
+	ASSERT_EQ(pl[3][2], 0x0f, "Unbind Option bits 7:4 sent");
+
+	ASSERT_EQ(sz[4], 0x28, "5203h is 28h bytes");
+	ASSERT_EQ(read_le32(&pl[4][4]), 0x8000001f, "AER Error bits 30:5 sent");
+	ASSERT_EQ(pl[4][0x27], 0xff, "AER Header");
+
+	ASSERT_EQ(sz[5], 7, "5404h is 7 bytes");
+	ASSERT_EQ(pl[5][0], 0x03, "QoS Telemetry Control bits 7:2 sent");
+	ASSERT_EQ(pl[5][6], 0xff, "Completion Collection Interval");
+
+	ASSERT_EQ(sz[6], 0x10, "5602h is 10h bytes");
+	ASSERT_EQ(pl[6][0x0c], 0x01, "Sanitize on Release bits 7:1 sent");
+	return 0;
+}
+
 static int test_payload_get_log_cel(void)
 {
 	struct cxlmi_cmd_get_log_req req = {0};
@@ -26452,6 +26558,7 @@ int main(void)
 	RUN_TEST(test_payload_memdev_flags_reserved);
 	RUN_TEST(test_payload_media_dpa_reserved);
 	RUN_TEST(test_payload_dc_response_reserved);
+	RUN_TEST(test_payload_fmapi_requests_reserved);
 	RUN_TEST(test_payload_get_log_cel);
 	RUN_TEST(test_payload_get_supported_features);
 	RUN_TEST(test_payload_memdev_media_operations_discovery);
