@@ -2000,7 +2000,9 @@ static int test_cmd_get_supported_features(void)
 static int test_cmd_get_feature(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp rsp = {0}, ret;
+	struct cxlmi_cmd_get_feature_rsp ret;
+	/* the output payload is the Feature Data (Table 8-279) */
+	uint8_t rsp[32] = {0};
 	int rc;
 
 	memset(req.feature_id, 0xBB, sizeof(req.feature_id));
@@ -2008,12 +2010,12 @@ static int test_cmd_get_feature(void)
 	req.count = 32;
 	req.selection = 0; /* Current value */
 
-	rsp.feature_data[0] = 0x12;
-	rsp.feature_data[1] = 0x34;
+	rsp[0] = 0x12;
+	rsp[1] = 0x34;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
 	teardown();
 
@@ -2026,17 +2028,18 @@ static int test_cmd_get_feature(void)
 static int test_cmd_get_feature_count_too_large(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp rsp, ret;
+	struct cxlmi_cmd_get_feature_rsp ret;
+	uint8_t rsp[CXLMI_MAX_FEATURE_DATA_SIZE + 1];
 	unsigned int sent, returned;
 	int rc;
 
-	memset(&rsp, 0xAA, sizeof(rsp));
+	memset(rsp, 0xAA, sizeof(rsp));
 	memset(&ret, 0x5A, sizeof(ret));
 	req.count = sizeof(ret.feature_data) + 1;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
@@ -13629,19 +13632,21 @@ static int test_response_get_supported_features(void)
 static int test_response_get_feature(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp rsp = {0}, ret = {0};
+	struct cxlmi_cmd_get_feature_rsp ret = {0};
+	/* the output payload is the Feature Data (Table 8-279) */
+	uint8_t rsp[64] = {0};
 	int rc;
 
 	/* Set some feature data */
-	rsp.feature_data[0] = 0xAA;
-	rsp.feature_data[1] = 0xBB;
-	rsp.feature_data[2] = 0xCC;
+	rsp[0] = 0xAA;
+	rsp[1] = 0xBB;
+	rsp[2] = 0xCC;
 
 	req.count = 64;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
-				&rsp, sizeof(rsp));
+				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
 	teardown();
 
