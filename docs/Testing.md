@@ -813,6 +813,27 @@ Device, then claims it with Claim Ownership (0701h) as FM 001h, assigning it
 PID 100h, and only then runs the FM-API tests. The test programs themselves
 never claim a device, since on real hardware a claim cannot be undone.
 
+`--gfam` (`-G`) adds G-FAM to the PBR switch: two GFDs (`cxl-gfd`) on its
+ports 8 and 9, a GAE in the switch's mailbox CCI and in the upstream
+port's MCTP endpoint (`x-gae=on`), and a fourth MCTP-over-USB endpoint,
+the PBR switch's own, for the FM. The guest claims the switch there, as
+the FM, so that the upstream port's endpoint stays the host's, with its
+GAE. It then has the FM give the host's Host Edge Port PID 010h (5703h,
+5704h), claim each GFD by Fabric Crawl Out out its port (0701h), giving it
+PID 200h or 201h, route the GFDs and the host in DRT 0 (5709h), check each
+GFD by its PID (0700h), and enable the GFDs and PID 2FFh, which has no
+component, in the host's GFD Mapping Vector (5902h). It runs
+`cxl-test-fmapi` against the FM's endpoint and the GAE's,
+`cxl-test-generic` and `cxl-test-memdev` against a GFD by Fabric Crawl Out
+(Identify GFD must pass), and `cxl-test-gfam` against both, with `--expect`
+set to what QEMU was given. That run fails on any failure, and on any skip
+other than those the guest script lists as expected: the commands no path
+carries, a GFD's own MCTP CCI, which QEMU does not model, and the commands
+a GFD's Host Interface may leave out, which QEMU does.
+`GFAM_PROXY_DELAY_MS` in the environment sets how long the GAE takes to
+proxy a command (default 3000, at most 3000). It needs a QEMU with the
+G-FAM devices, and with KVM it takes about two minutes.
+
 The kernel needs `CONFIG_MCTP_TRANSPORT_USB`, EHCI and 9p over virtio built
 in; see `--help` for the list. QEMU needs the `usb-cxl-mctp` device, which
 is not upstream yet; see

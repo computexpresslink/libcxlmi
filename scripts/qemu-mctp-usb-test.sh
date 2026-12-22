@@ -13,6 +13,12 @@
 #  - the hardware test programs are run against the switch and a type 3
 #    device, over the kernel's MCTP sockets.
 #
+# With --gfam, the switch is a PBR switch with two G-FAM Devices (GFDs) and
+# a Global Memory Access Endpoint (GAE), and the G-FAM commands run end to
+# end: the FM reaches the GFDs by Fabric Crawl Out through the switch's own
+# MCTP endpoint, and the host reaches its GAE, and through it the GFDs,
+# over the upstream port's.
+#
 # libcxlmi is built here first. The guest's root filesystem is this
 # machine's own, shared read-only over 9p, so the guest runs the build and
 # this machine's dbus-daemon, busctl and mctpd, and no image is needed.
@@ -29,6 +35,8 @@ KERNEL=""
 MCTPBIN=""
 MCTPD_POLICY=""
 PBR=""
+GFAM=""
+GFAM_PROXY_DELAY_MS=${GFAM_PROXY_DELAY_MS:-3000}
 TIMEOUT=600
 ACCEL=""
 KEEP=""
@@ -47,6 +55,9 @@ Options:
   -p, --mctpd-policy <f>  mctpd's D-Bus policy (conf/mctpd-dbus.conf in the
                           mctp sources), if it is not installed here
   -P, --pbr               Make the switch a PBR switch (cxl-pbr-switch)
+  -G, --gfam              Add two GFDs below the PBR switch and a GAE in
+                          its upstream port, and run the G-FAM tests
+                          (implies --pbr)
   -t, --timeout <secs>    Give up after this long (default: 600)
   -a, --accel <kvm|tcg>   Accelerator (default: kvm if /dev/kvm is usable)
   -K, --keep              Keep the work directory, with the console log
@@ -54,11 +65,15 @@ Options:
 
 Environment:
   QEMU_BIN                Alternative way to specify the QEMU binary
+  GFAM_PROXY_DELAY_MS     With --gfam, how long the GAE takes to proxy a
+                          command to a GFD (default: 3000, at most 3000)
 
 QEMU requirements:
   - CXL switch support (cxl-upstream, cxl-downstream, cxl-type3)
   - the usb-cxl-mctp device
   - for --pbr, the cxl-pbr-switch device
+  - for --gfam, the cxl-gfd device, a cxl-pbr-switch with gaes, a
+    cxl-switch-mailbox-cci with gae, and a usb-cxl-mctp with x-gae
 
 Kernel requirements, all built in:
   CONFIG_MCTP=y, CONFIG_MCTP_TRANSPORT_USB=y
@@ -101,6 +116,7 @@ while [ $# -gt 0 ]; do
     -m|--mctp)         MCTPBIN="$2"; shift 2 ;;
     -p|--mctpd-policy) MCTPD_POLICY="$2"; shift 2 ;;
     -P|--pbr)          PBR=1; shift ;;
+    -G|--gfam)         GFAM=1; PBR=1; shift ;;
     -t|--timeout)      TIMEOUT="$2"; shift 2 ;;
     -a|--accel)        ACCEL="$2"; shift 2 ;;
     -K|--keep)         KEEP=1; shift ;;
@@ -128,10 +144,23 @@ fi
 devices=$("$QEMU_BIN" -device help 2>&1)
 needed="cxl-type3 cxl-upstream cxl-downstream usb-cxl-mctp"
 [ -n "$PBR" ] && needed="$needed cxl-pbr-switch"
+[ -n "$GFAM" ] && needed="$needed cxl-gfd"
 for dev in $needed; do
     echo "$devices" | grep -q "\"$dev\"" ||
         die "QEMU lacks the $dev device"
 done
+if [ -n "$GFAM" ]; then
+    for prop in cxl-pbr-switch:gaes cxl-switch-mailbox-cci:gae \
+                cxl-switch-mailbox-cci:x-gae-proxy-delay-ms \
+                cxl-switch-mailbox-cci:x-gae-gam-entries usb-cxl-mctp:x-gae; do
+        "$QEMU_BIN" -device "${prop%%:*},help" 2>&1 |
+            grep -q "^ *${prop#*:}=" ||
+            die "QEMU's ${prop%%:*} lacks the ${prop#*:} property"
+    done
+    # libcxlmi waits at most 6 s for a command: twice the delay
+    [ "$GFAM_PROXY_DELAY_MS" -ge 1 ] && [ "$GFAM_PROXY_DELAY_MS" -le 3000 ] ||
+        die "GFAM_PROXY_DELAY_MS must be 1 to 3000"
+fi
 
 if [ -z "$ACCEL" ]; then
     if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
@@ -156,15 +185,42 @@ truncate -s 1M "$WORKDIR/lsa1.raw" "$WORKDIR/lsa2.raw"
 
 PBR_ARGS=()
 USP_PBR=""
+SWCCI_GAE=""
+GFAM_ARGS=()
+GFAM_USB=()
+GFAM_EXPECT=""
 if [ -n "$PBR" ]; then
     # The commas are QEMU's, inside one argument
     # shellcheck disable=SC2054
-    PBR_ARGS=(-device cxl-pbr-switch,id=pbr0,sn=0x5000)
+    PBR_ARGS=(-device cxl-pbr-switch,id=pbr0,sn=0x5000${GFAM:+,gaes=on})
     USP_PBR=",pbr-switch=pbr0"
+fi
+if [ -n "$GFAM" ]; then
+    # Each GFD's properties are given, so that the guest can check that
+    # the commands report them: --expect of cxl-test-gfam, DMP size in MiB
+    GFD_PROPS="num-dmps=2,dmp-size=4G,num-regions=3,num-grpids=31"
+    GFD_PROPS="$GFD_PROPS,max-extents=64,max-tags=16,gdt-per-rpid=8"
+    GAE_PROPS="gae=on,gae-threads=2,gae-max-pids=64,gae-fast-segments=16"
+    # 128 GAM Buffer entries of 32 bytes: one 4 KiB page of the guest
+    GAE_PROPS="$GAE_PROPS,gae-idt-entries=64,x-gae-gam-entries=128"
+    GAE_PROPS="$GAE_PROPS,x-gae-proxy-delay-ms=$GFAM_PROXY_DELAY_MS"
+    GFAM_EXPECT="num-dmps=2,dmp-size=4096,num-regions=3,num-grpids=31"
+    GFAM_EXPECT="$GFAM_EXPECT,max-extents=64,max-tags=16,gdt-per-rpid=8"
+    GFAM_EXPECT="$GFAM_EXPECT,gae-threads=2,gae-max-pids=64"
+    GFAM_EXPECT="$GFAM_EXPECT,gae-fast-segments=16,gae-idt-entries=64"
+    GFAM_EXPECT="$GFAM_EXPECT,gam-entries=128"
+    SWCCI_GAE=",$GAE_PROPS"
+    # shellcheck disable=SC2054
+    GFAM_ARGS=(-device "cxl-gfd,id=gfd0,pbr-switch=pbr0,pbr-port=8,sn=0x6000,$GFD_PROPS"
+               -device "cxl-gfd,id=gfd1,pbr-switch=pbr0,pbr-port=9,sn=0x6001,$GFD_PROPS")
+    # The FM's endpoint: the PBR switch's own MCTP-based CCI. The host's
+    # GAE is the upstream port's, usb0, with x-gae.
+    # shellcheck disable=SC2054
+    GFAM_USB=(-device usb-cxl-mctp,bus=ehci.0,id=usb3,target=pbr0)
 fi
 
 # The guest script is init, on this machine's root filesystem
-INIT_CMD="SRC=$PROJECT_DIR BUILD=$BUILD PBR=$PBR MCTPBIN=$MCTPBIN MCTPD_POLICY=$MCTPD_POLICY exec /bin/sh $PROJECT_DIR/scripts/qemu-mctp-usb-guest.sh"
+INIT_CMD="SRC=$PROJECT_DIR BUILD=$BUILD PBR=$PBR GFAM=$GFAM GFAM_PROXY_DELAY_MS=$GFAM_PROXY_DELAY_MS GFAM_EXPECT=$GFAM_EXPECT MCTPBIN=$MCTPBIN MCTPD_POLICY=$MCTPD_POLICY exec /bin/sh $PROJECT_DIR/scripts/qemu-mctp-usb-guest.sh"
 case "$INIT_CMD" in
 *\"*) die "paths must not contain double quotes" ;;
 esac
@@ -188,15 +244,17 @@ timeout "$TIMEOUT" "$QEMU_BIN" \
     -device pxb-cxl,bus_nr=12,bus=pcie.0,id=cxl.1,hdm_for_passthrough=true \
     -device cxl-rp,port=0,bus=cxl.1,id=rp0,chassis=0,slot=2 \
     -device cxl-upstream,port=2,sn=1234,bus=rp0,id=us0,addr=0.0,multifunction=on$USP_PBR \
-    -device cxl-switch-mailbox-cci,bus=rp0,addr=0.1,target=us0 \
+    -device cxl-switch-mailbox-cci,bus=rp0,addr=0.1,target=us0$SWCCI_GAE \
+    "${GFAM_ARGS[@]}" \
     -device cxl-downstream,port=0,bus=us0,id=swport0,chassis=0,slot=4 \
     -device cxl-downstream,port=1,bus=us0,id=swport1,chassis=0,slot=5 \
     -device cxl-type3,bus=swport0,persistent-memdev=cxl-mem1,id=cxl-pmem1,lsa=cxl-lsa1,sn=3 \
     -device cxl-type3,bus=swport1,persistent-memdev=cxl-mem2,id=cxl-pmem2,lsa=cxl-lsa2,sn=4 \
     -device usb-ehci,id=ehci,bus=pcie.0 \
-    -device usb-cxl-mctp,bus=ehci.0,id=usb0,target=us0 \
+    -device usb-cxl-mctp,bus=ehci.0,id=usb0,target=us0${GFAM:+,x-gae=on} \
     -device usb-cxl-mctp,bus=ehci.0,id=usb1,target=cxl-pmem1 \
     -device usb-cxl-mctp,bus=ehci.0,id=usb2,target=cxl-pmem2 \
+    "${GFAM_USB[@]}" \
     -machine cxl-fmw.0.targets.0=cxl.1,cxl-fmw.0.size=4G,cxl-fmw.0.interleave-granularity=1k \
     > "$WORKDIR/qemu.log" 2>&1
 qemu_rc=$?
