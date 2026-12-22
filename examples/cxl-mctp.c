@@ -55,8 +55,7 @@ static int show_switch_info(struct cxlmi_endpoint *ep)
 static int get_physical_port_state(struct cxlmi_endpoint *ep)
 {
 	int rc, rc_p;
-	int port_index = 0;
-	uint8_t port_number = 0;
+	int num_active = 0, port_index = 0;
 	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req_pps;
 	struct cxlmi_cmd_fmapi_identify_sw_device_rsp swid;
 	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *rsp_pps;
@@ -65,21 +64,30 @@ static int get_physical_port_state(struct cxlmi_endpoint *ep)
 	if (rc_p)
 		return rc_p;
 
-	req_pps = calloc(1, sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) +
-				   swid.num_physical_ports * sizeof(uint8_t));
+	/*
+	 * Ask for the enabled ports: one per bit set in the Active Port
+	 * Bitmask, bit N for port N. Number of Physical Ports counts the
+	 * disabled ones too (CXL r4.0 Table 7-18).
+	 */
+	for (int port = 0; port < 256; port++)
+		if (swid.active_port_bitmask[port / 8] & (1 << (port % 8)))
+			num_active++;
+	if (!num_active) {
+		printf("No active ports\n");
+		return 0;
+	}
+	/* Number of Ports is 1 byte (Table 7-19) */
+	if (num_active > UINT8_MAX)
+		num_active = UINT8_MAX;
+
+	req_pps = calloc(1, sizeof(*req_pps) + num_active * sizeof(uint8_t));
 	if (!req_pps)
 		return -1;
 
-	req_pps->num_ports = swid.num_physical_ports;
-	for (int byte_index = 0; byte_index < 32; byte_index++) {
-		unsigned char byte = swid.active_port_bitmask[byte_index];
-		for (int bit_index = 0; bit_index < 8; bit_index++, port_number++) {
-			if (((byte) & (1 << bit_index)) != 0) {
-				req_pps->ports[port_index] = port_number;
-				port_index++;
-			}
-		}
-	}
+	req_pps->num_ports = num_active;
+	for (int port = 0; port < 256 && port_index < num_active; port++)
+		if (swid.active_port_bitmask[port / 8] & (1 << (port % 8)))
+			req_pps->ports[port_index++] = port;
 
 	rsp_pps = calloc(1, sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
 				   req_pps->num_ports * sizeof(struct cxlmi_cmd_fmapi_port_state_info_block));
