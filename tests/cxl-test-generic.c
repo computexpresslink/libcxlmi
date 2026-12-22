@@ -217,34 +217,75 @@ static void test_get_event_records(struct cxlmi_endpoint *ep)
 	free(rsp);
 }
 
+/* Get Event Records Flags, CXL r4.0 Table 8-232 */
+#define EVENT_RECORDS_OVERFLOW		(1 << 0)
+/* Clear Event Records Flags, CXL r4.0 Table 8-233 */
+#define CLEAR_ALL_EVENTS		(1 << 0)
+
+/*
+ * Clear All Events "is only allowed when the Event Log has overflowed;
+ * otherwise, the device shall return Invalid Input" (CXL r4.0 Table
+ * 8-233): clear all of the log only if Get Event Records says it has.
+ * Otherwise clear the oldest record by its handle (records are returned
+ * oldest first, Section 8.2.10.2.2, and "Events shall be cleared in
+ * temporal order"), or, with no record to clear, send an empty list of
+ * handles. If the log cannot be read (Linux refuses Get Event Records
+ * over the ioctl), Clear Event Records is still sent, with an empty list
+ * of handles, which clears nothing.
+ */
 static void test_clear_event_records(struct cxlmi_endpoint *ep)
 {
+	struct cxlmi_cmd_get_event_records_req get = {0};
+	struct cxlmi_cmd_get_event_records_rsp *log;
 	struct cxlmi_cmd_clear_event_records_req *req;
+	bool log_read;
 	int rc;
 
-	req = calloc(1, sizeof(*req));
-	if (!req) {
+	log = calloc(1, sizeof(*log) + CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+		     sizeof(log->records[0]));
+	req = calloc(1, sizeof(*req) + sizeof(req->handles[0]));
+	if (!log || !req) {
 		TEST_FAIL("clear_event_records", "allocation failed");
+		free(log);
+		free(req);
 		return;
 	}
+	get.event_log = 0;
+	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &get, log);
+	if (rc && !is_unsupported(rc)) {
+		TEST_FAIL("clear_event_records", rc_str(rc));
+		goto out;
+	}
+	log_read = !rc;
 
 	req->event_log = 0;
-	req->clear_flags = 1; /* Clear all */
-	req->nr_recs = 0;
+	if (!log_read) {
+		/* the log is not known: clear nothing */
+	} else if (log->flags & EVENT_RECORDS_OVERFLOW) {
+		req->clear_flags = CLEAR_ALL_EVENTS;
+	} else if (log->record_count) {
+		req->nr_recs = 1;
+		req->handles[0] = log->records[0].handle;
+	}
 
 	rc = cxlmi_cmd_clear_event_records(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("clear_event_records", "not supported");
-		free(req);
-		return;
+		goto out;
 	}
 	if (rc) {
 		TEST_FAIL("clear_event_records", rc_str(rc));
-		free(req);
-		return;
+		goto out;
 	}
 
 	TEST_PASS("clear_event_records");
+	if (verbose)
+		printf("           cleared: %s\n",
+		       req->clear_flags ? "all (overflow)" :
+		       req->nr_recs ? "the oldest record" :
+		       log_read ? "none (log empty)" : "none (log not read)");
+out:
+	free(log);
 	free(req);
 }
 
