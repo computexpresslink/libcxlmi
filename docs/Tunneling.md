@@ -354,9 +354,14 @@ the [README](../README.md#return-values)), and:
 | `-EINVAL` | The path is not one the library can send, before anything is sent: a hop type it does not know, a hop's `id` too large for its type, a hop after the end of the path that is not 0, or a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop that is not the only one; or a proxy hop on an endpoint with no proxy buffer |
 | `-E2BIG` | A message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request or the command's shortest response does not fit the proxy buffer |
 | `-EOPNOTSUPP` | Over MCTP, the endpoint does not have FM-API enabled; on any transport, the command, or a proxied command's 5809h, is an FM-API one and FM-API is off |
-| `-EPROTO` | A hop's reply is malformed: its Response Length does not match the reply it carries, or the message it carries does not answer the request it carried; or a proxied response is longer than the room for it |
+| `-EPROTO` | A hop's reply is malformed: its Response Length is more than the bytes received, or the message it counts does not agree with its own Message Payload Length or does not answer the request it carried; or a proxied response is longer than the room for it |
 | `-ETIMEDOUT` | Over MCTP, no reply within the endpoint's timeout; on any transport, through a GAE, the thread still in progress at the timeout |
 | `> 0` | The return code of the tunneled command, or of the Tunnel Management Command, Fabric Crawl Out, 5809h or 580Ah of any hop |
+
+A hop's Response Length is the "Number of valid bytes in Response
+Message" (CXL r4.0 Tables 7-40 and 7-116): bytes after the message it
+counts, fields a later revision appends to the hop's response (Section
+8.2.10), are ignored.
 
 ## What the components limit
 

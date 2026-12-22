@@ -242,8 +242,9 @@ static int test_mock_payload_size_zero_when_no_payload(void)
 }
 
 /*
- * A payload in reply to a command with room for none fails, as MCTP's length
- * check does, with -EPROTO.
+ * Not strict, a payload in reply to a command with room for none fails with
+ * -EPROTO, so that a command whose response payload was not provided for
+ * shows; no transport fails it (see test_mock_strict_room_for_none()).
  */
 static int test_mock_room_for_none_errno(void)
 {
@@ -7734,9 +7735,8 @@ static int test_cmd_vendor_specific_fixed(void)
 /*
  * A well-formed reply longer than the buffer fails with -EOVERFLOW,
  * strict (as MCTP sees its length) or not (as the ioctl copies one byte
- * more than the buffer holds): the buffer and out_size are left alone.
- * So does a payload where none is expected. Strict, a reply more than a
- * byte longer is cut, as MCTP cuts the datagram off: malformed, -EPROTO.
+ * more than the buffer holds), by one byte or by many: the buffer and
+ * out_size are left alone. So does a payload where none is expected.
  */
 static int test_cmd_vendor_specific_too_long(void)
 {
@@ -7759,7 +7759,7 @@ static int test_cmd_vendor_specific_too_long(void)
 						       NULL, 0, out_data, 0,
 						       &out_size);
 			teardown();
-			ASSERT_EQ(rc, strict && r ? -EPROTO : -EOVERFLOW,
+			ASSERT_EQ(rc, -EOVERFLOW,
 				  "a reply longer than the buffer");
 			ASSERT_EQ(out_size, rooms[r], "out_size changed");
 			ASSERT_EQ(out_data[0], 0xEE, "buffer written");
@@ -16908,8 +16908,10 @@ static int identify_with(bool strict, size_t len)
 }
 
 /*
- * Identify has a fixed-length response. Strict, one of another length fails
- * it, as over MCTP; not strict, it is cut off or zero-filled.
+ * Identify has a fixed-length response. Strict, a shorter one fails it, as
+ * over MCTP, and a longer one is taken, its tail fields appended by a later
+ * revision (CXL r4.0 Section 8.2.10); not strict, it is cut off or
+ * zero-filled.
  */
 static int test_mock_strict_fixed_length(void)
 {
@@ -16926,7 +16928,7 @@ static int test_mock_strict_fixed_length(void)
 	rc = identify_with(true, 10);
 	ASSERT_EQ(rc, -EPROTO, "strict, short");
 	rc = identify_with(true, full + 4);
-	ASSERT_EQ(rc, -EPROTO, "strict, long");
+	ASSERT_EQ(rc, 0, "strict, long: appended fields ignored");
 	rc = identify_with(true, 0);
 	ASSERT_EQ(rc, -EPROTO, "strict, no payload");
 	return 0;
@@ -17006,7 +17008,11 @@ static int test_mock_strict_return_code(void)
 	return 0;
 }
 
-/* Strict, a payload with room for none fails the MCTP length check */
+/*
+ * Strict, a payload with room for none passes the MCTP length check: it is
+ * fields appended to an empty output payload (CXL r4.0 Section 8.2.10).
+ * Not strict, it fails: see test_mock_room_for_none_errno().
+ */
 static int test_mock_strict_room_for_none(void)
 {
 	struct cxlmi_cmd_set_timestamp_req ts = { .timestamp = 1 };
@@ -17020,12 +17026,210 @@ static int test_mock_strict_room_for_none(void)
 	cxlmi_mock_set_response(test_ep, 0x03, 0x01, CXLMI_RET_SUCCESS,
 				NULL, 0);
 	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
-	ASSERT_EQ(rc, -EPROTO, "a payload with room for none");
+	ASSERT_EQ(rc, 0, "a payload with room for none");
 	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
 	ASSERT_EQ(rc, 0, "no payload");
 	teardown();
 
 	ASSERT_EQ(cxlmi_mock_set_strict(NULL, true), -EINVAL, "no endpoint");
+	return 0;
+}
+
+/* ============================================================
+ * Longer Replies (CXL r4.0 Section 8.2.10)
+ * ============================================================ */
+
+/*
+ * "Commands may evolve by defining new fields in the payload definitions
+ * that were originally defined as Reserved or by appending new fields":
+ * a reply longer than what the command knows is checked whole, as MCTP
+ * receives it, and the command takes the fields it knows. The strict mock
+ * sends a reply as MCTP would; the payload past the room is not written.
+ */
+static int strict_reply(uint8_t set, uint8_t cmd, void *pl, size_t len)
+{
+	if (setup())
+		return -1;
+	cxlmi_mock_set_strict(test_ep, true);
+	return cxlmi_mock_set_response(test_ep, set, cmd, CXLMI_RET_SUCCESS,
+				       pl, len);
+}
+
+/* Class A, a fixed layout: Identify (0001h), 12h bytes and more */
+static int test_longer_reply_fixed(void)
+{
+	uint8_t pl[0x12 + 0x40];
+	struct cxlmi_cmd_identify_rsp id;
+	size_t i;
+	int rc;
+
+	for (i = 0; i < sizeof(pl); i++)
+		pl[i] = i + 1;
+	ASSERT_EQ(strict_reply(0x00, 0x01, pl, sizeof(pl)), 0, "setup");
+	memset(&id, 0, sizeof(id));
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	teardown();
+	ASSERT_EQ(rc, 0, "a longer Identify");
+	ASSERT_EQ(id.vendor_id, 0x0201, "Vendor ID");
+	ASSERT_EQ(id.component_type, 0x12, "Component Type, at 11h");
+
+	ASSERT_EQ(strict_reply(0x00, 0x01, pl, 0x11), 0, "setup");
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	teardown();
+	ASSERT_EQ(rc, -EPROTO, "shorter than 12h bytes");
+	return 0;
+}
+
+/* Class A, no output payload: Set Timestamp (0301h) given one anyway */
+static int test_longer_reply_no_output(void)
+{
+	struct cxlmi_cmd_set_timestamp_req ts = { .timestamp = 1 };
+	uint8_t pl[0x20] = { 0xee };
+	int rc;
+
+	ASSERT_EQ(strict_reply(0x03, 0x01, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_set_timestamp(test_ep, NULL, &ts);
+	teardown();
+	ASSERT_EQ(rc, 0, "a payload where none is defined");
+	return 0;
+}
+
+/*
+ * Class B, a count of entries: Get Physical Port State (5101h) of one
+ * port, whose block is followed by appended bytes, is taken; a count of
+ * more ports than asked for is still refused, carried or not
+ */
+static int test_longer_reply_list(void)
+{
+	uint8_t reqbuf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_req) + 1];
+	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req = (void *)reqbuf;
+	uint8_t retbuf[sizeof(struct cxlmi_cmd_fmapi_get_phys_port_state_rsp) +
+		       2 * sizeof(struct cxlmi_cmd_fmapi_port_state_info_block)];
+	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *ret = (void *)retbuf;
+	uint8_t pl[4 + 2 * 0x10 + 8] = { 0 };
+	int rc;
+
+	req->num_ports = 1;
+	req->ports[0] = 7;
+	pl[0] = 1;			/* Number of Ports */
+	pl[4] = 7;			/* Port ID */
+	pl[4 + 0x0b] = 0x11;		/* LTSSM State */
+	memset(&pl[4 + 0x10], 0xee, sizeof(pl) - 4 - 0x10);
+	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
+	teardown();
+	ASSERT_EQ(rc, 0, "a port, then appended bytes");
+	ASSERT_EQ(ret->num_ports, 1, "Number of Ports");
+	ASSERT_EQ(ret->ports[0].port_id, 7, "Port ID");
+	ASSERT_EQ(ret->ports[0].ltssm_state, 0x11, "LTSSM State");
+
+	pl[0] = 2;
+	ASSERT_EQ(strict_reply(0x51, 0x01, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_fmapi_get_phys_port_state(test_ep, NULL, req, ret);
+	teardown();
+	ASSERT_EQ(rc, -EOVERFLOW, "two ports, one asked for");
+	return 0;
+}
+
+/*
+ * Class B, fewer entries than the room holds, then appended bytes that
+ * still fit in it: Get Supported Logs (0400h) of one log, its buffer room
+ * for CXLMI_MAX_SUPPORTED_LOGS. The bytes after the counted entry reach
+ * the command, which takes the entry it counts and ignores the rest.
+ */
+static int test_longer_reply_list_within_room(void)
+{
+	static union {
+		struct cxlmi_cmd_get_supported_logs_rsp rsp;
+		uint8_t buf[sizeof(struct cxlmi_cmd_get_supported_logs_rsp) +
+			    CXLMI_MAX_SUPPORTED_LOGS *
+			    sizeof(struct cxlmi_supported_log_entry)];
+	} ret;
+	uint8_t pl[8 + 0x14 + 8];
+	int rc;
+
+	memset(pl, 0, sizeof(pl));
+	pl[0] = 1;				/* Number of Log Entries */
+	memset(&pl[8], 0xaa, 16);		/* Log Identifier */
+	pl[8 + 16] = 0x40;			/* Log Size */
+	memset(&pl[8 + 0x14], 0xee, 8);		/* appended */
+	memset(&ret, 0x5a, sizeof(ret));
+	ASSERT_EQ(strict_reply(0x04, 0x00, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret.rsp);
+	teardown();
+	ASSERT_EQ(rc, 0, "a log, then appended bytes within the room");
+	ASSERT_EQ(ret.rsp.num_supported_log_entries, 1, "one log");
+	ASSERT_EQ(ret.rsp.entries[0].log_size, 0x40, "its Log Size");
+	return 0;
+}
+
+/*
+ * Class C, a length the request gives: Get Log (0401h) and Get LSA (4102h)
+ * return the Length asked for; bytes after it are appended fields, not
+ * data, and are not written. Fewer than Length are refused.
+ */
+static int test_longer_reply_requested_length(void)
+{
+	struct cxlmi_cmd_get_log_req log = { .length = 0x20 };
+	struct cxlmi_cmd_memdev_get_lsa_req lsa = { .length = 0x20 };
+	uint8_t pl[0x20 + 0x10], ret[0x40];
+	size_t i;
+	int rc, c;
+
+	for (i = 0; i < sizeof(pl); i++)
+		pl[i] = i;
+	for (c = 0; c < 2; c++) {
+		uint8_t set = c ? 0x41 : 0x04, cmd = c ? 0x02 : 0x01;
+
+		memset(ret, 0x5a, sizeof(ret));
+		ASSERT_EQ(strict_reply(set, cmd, pl, sizeof(pl)), 0, "setup");
+		rc = c ? cxlmi_cmd_memdev_get_lsa(test_ep, NULL, &lsa, ret) :
+			cxlmi_cmd_get_log(test_ep, NULL, &log, ret);
+		teardown();
+		ASSERT_EQ(rc, 0, "Length bytes, then appended bytes");
+		ASSERT_EQ(ret[0x1f], 0x1f, "the last byte asked for");
+		ASSERT_EQ(ret[0x20], 0x5a, "wrote past Length");
+
+		ASSERT_EQ(strict_reply(set, cmd, pl, 0x1f), 0, "setup");
+		rc = c ? cxlmi_cmd_memdev_get_lsa(test_ep, NULL, &lsa, ret) :
+			cxlmi_cmd_get_log(test_ep, NULL, &log, ret);
+		teardown();
+		ASSERT_EQ(rc, -EPROTO, "fewer bytes than Length");
+	}
+	return 0;
+}
+
+/*
+ * Class C: Get Feature (0501h) returns Count bytes, or fewer at the end of
+ * the Feature; and Read CDAT (0702h) Number of Bytes. Bytes after those
+ * are not data, and are not written.
+ */
+static int test_longer_reply_data(void)
+{
+	struct cxlmi_cmd_get_feature_req freq = { .count = 0x20 };
+	struct cxlmi_cmd_get_feature_rsp fret;
+	struct cxlmi_cmd_read_cdat_req creq = { .num_bytes = 0x40 };
+	READ_CDAT_RET(cret);
+	uint8_t pl[0x10 + 0x40 + 0x10];
+	int rc;
+
+	memset(pl, 0xaa, sizeof(pl));
+	memset(&fret, 0x5a, sizeof(fret));
+	ASSERT_EQ(strict_reply(0x05, 0x01, pl, 0x20 + 8), 0, "setup");
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &freq, &fret);
+	teardown();
+	ASSERT_EQ(rc, 0, "Get Feature, Count bytes and more");
+	ASSERT_EQ(fret.feature_data[0x1f], 0xaa, "the last byte asked for");
+	ASSERT_EQ(fret.feature_data[0x20], 0x5a, "wrote past Count");
+
+	read_cdat_rsp(pl, 0x200, 0x40, 0x40 + 0x10);
+	ASSERT_EQ(strict_reply(0x07, 0x02, pl, sizeof(pl)), 0, "setup");
+	rc = cxlmi_cmd_read_cdat(test_ep, NULL, &creq, cret);
+	teardown();
+	ASSERT_EQ(rc, 0, "Read CDAT, Number of Bytes and more");
+	ASSERT_TRUE(cret->num_bytes == 0x40, "Number of Bytes");
+	ASSERT_EQ(cret->cdat_data[0x3f], 0x40, "the last byte returned");
+	ASSERT_EQ(cret->cdat_data[0x40], 0x5a, "wrote past Number of Bytes");
 	return 0;
 }
 
@@ -17068,6 +17272,29 @@ static int handler_setup(enum cxlmi_mock_action action)
 	if (setup())
 		return -1;
 	return cxlmi_mock_set_handler(test_ep, test_handler, &hd);
+}
+
+/*
+ * A reply payload longer than Message Payload Length[20:0] can give (CXL
+ * r4.0 Table 7-16), past what any message holds: -EPROTO, nothing read
+ */
+static int test_mock_handler_reply_too_long(void)
+{
+	static const uint8_t pl[1];
+	struct cxlmi_cmd_identify_rsp id;
+	size_t sizes[] = { 0x200000, (size_t)-1 };
+	size_t i;
+	int rc;
+
+	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+		ASSERT_EQ(handler_setup(CXLMI_MOCK_REPLY), 0, "setup failed");
+		hd.answer.payload = pl;
+		hd.answer.payload_size = sizes[i];
+		rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+		teardown();
+		ASSERT_EQ(rc, -EPROTO, "an impossibly long reply taken");
+	}
+	return 0;
 }
 
 /* PASS goes on to the queued responses, and the handler sees the request */
@@ -17185,10 +17412,28 @@ static int test_mock_handler_reply(void)
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &last), 0, "last tunnel");
 	ASSERT_TRUE(!memcmp(&last, &sw, sizeof(sw)), "and its tunnel");
 
-	/* a fixed-length reply of another length */
+	/* a fixed-length reply shorter than its length */
 	hd.answer.payload_size = 10;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
 	ASSERT_EQ(rc, -EPROTO, "short fixed-length reply");
+
+	/*
+	 * one longer than the room: fields appended by a later revision
+	 * (CXL r4.0 Section 8.2.10), received whole, checked, and cut off
+	 */
+	{
+		static uint8_t longer[sizeof(mine) + 4096];
+
+		memcpy(longer, &mine, sizeof(mine));
+		memset(longer + sizeof(mine), 0xee, sizeof(longer) - sizeof(mine));
+		hd.answer.payload = longer;
+		hd.answer.payload_size = sizeof(longer);
+		memset(&id, 0, sizeof(id));
+		rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+		ASSERT_EQ(rc, 0, "longer fixed-length reply");
+		ASSERT_EQ(id.vendor_id, 0xabcd, "the handler's longer reply");
+		hd.answer.payload = &mine;
+	}
 
 	/* a reply under the minimum */
 	hd.answer.payload_size = 4;
@@ -17206,7 +17451,7 @@ static int test_mock_handler_reply(void)
 	ASSERT_EQ(rc, CXLMI_RET_BACKGROUND, "background");
 
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
-	ASSERT_EQ(sent, 6, "sent");
+	ASSERT_EQ(sent, 7, "sent");
 	ASSERT_EQ(returned, 0, "the queued response is still left");
 
 	/* passed on, the queued response is used */
@@ -18656,12 +18901,16 @@ static int test_cmd_memdev_identify_gfd_error(void)
 	return 0;
 }
 
-/* A response of another length than 94h is refused */
+/*
+ * A response shorter than 94h is refused; a longer one is taken, the
+ * bytes after 94h fields appended by a later revision (CXL r4.0 Section
+ * 8.2.10)
+ */
 static int test_cmd_memdev_identify_gfd_length(void)
 {
-	struct cxlmi_cmd_memdev_identify_gfd_rsp ret;
+	struct cxlmi_cmd_memdev_identify_gfd_rsp ret, full;
 	uint8_t rsp[IDENTIFY_GFD_SZ + 4];
-	size_t len[] = { IDENTIFY_GFD_SZ - 1, IDENTIFY_GFD_SZ + 4, 0 };
+	size_t len[] = { IDENTIFY_GFD_SZ - 1, 0 };
 	size_t i;
 	int rc;
 
@@ -18673,8 +18922,23 @@ static int test_cmd_memdev_identify_gfd_length(void)
 					CXLMI_RET_SUCCESS, rsp, len[i]);
 		rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
 		teardown();
-		ASSERT_EQ(rc, -EPROTO, "a response that is not 94h bytes");
+		ASSERT_EQ(rc, -EPROTO, "a response shorter than 94h bytes");
 	}
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_strict(test_ep, true);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				IDENTIFY_GFD_SZ);
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &full);
+	ASSERT_EQ(rc, 0, "a response of 94h bytes");
+	memset(&rsp[IDENTIFY_GFD_SZ], 0xee, 4);
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
+				sizeof(rsp));
+	rc = cxlmi_cmd_memdev_identify_gfd(test_ep, NULL, &ret);
+	teardown();
+	ASSERT_EQ(rc, 0, "a response longer than 94h bytes");
+	ASSERT_EQ(memcmp(&ret, &full, sizeof(ret)), 0,
+		  "decoded as one of 94h bytes");
 	return 0;
 }
 
@@ -18765,7 +19029,10 @@ static int test_cmd_memdev_get_gfd_status_error(void)
 	return 0;
 }
 
-/* A response of another length than 0Bh is refused */
+/*
+ * A response shorter than 0Bh is refused; a longer one is taken (CXL r4.0
+ * Section 8.2.10)
+ */
 static int test_cmd_memdev_get_gfd_status_length(void)
 {
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp ret;
@@ -18782,7 +19049,7 @@ static int test_cmd_memdev_get_gfd_status_length(void)
 				sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_gfd_status(test_ep, NULL, &ret);
 	teardown();
-	ASSERT_EQ(rc, -EPROTO, "a long response");
+	ASSERT_EQ(rc, 0, "a long response");
 	return 0;
 }
 
@@ -19013,7 +19280,12 @@ static int test_cmd_memdev_get_gfd_dc_region_config_max(void)
 			    "counters after 8 regions");
 	}
 
-	/* 9 regions do not fit where 8 do: the transport refuses the reply */
+	/*
+	 * Bytes after the counters of 8 regions, more than the room asked
+	 * for: fields appended by a later revision (CXL r4.0 Section 8.2.10),
+	 * cut off and ignored
+	 */
+	memset(&rsp[len], 0xee, 4);
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_strict(test_ep, true);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x02, CXLMI_RET_SUCCESS, rsp,
@@ -19021,7 +19293,10 @@ static int test_cmd_memdev_get_gfd_dc_region_config_max(void)
 	rc = cxlmi_cmd_memdev_get_gfd_dc_region_config(test_ep, NULL, &req,
 						       &ret);
 	teardown();
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than 8 regions and counters");
+	ASSERT_EQ(rc, 0, "a reply longer than 8 regions and counters");
+	ASSERT_EQ(ret.regions_returned, 8, "8 regions returned");
+	ASSERT_TRUE(ret.num_tags_available == 0x0d0e0f10,
+		    "counters after 8 regions, not the bytes after them");
 	return 0;
 }
 
@@ -19315,12 +19590,17 @@ static int test_cmd_memdev_get_gfd_dmp_config_max(void)
 			return 1;
 		}
 
-	/* a reply longer than 4 DMPs does not fit: the transport refuses it */
+	/*
+	 * bytes after 4 DMPs, more than the room asked for: fields appended
+	 * by a later revision (CXL r4.0 Section 8.2.10), cut off and ignored
+	 */
+	memset(&rsp[len], 0xee, 4);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x05, CXLMI_RET_SUCCESS, rsp,
 				len + 4);
 	rc = cxlmi_cmd_memdev_get_gfd_dmp_config(test_ep, NULL, &req, &ret);
 	teardown();
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than 4 DMPs");
+	ASSERT_EQ(rc, 0, "a reply longer than 4 DMPs");
+	ASSERT_EQ(ret.dmps_returned, 4, "4 DMPs returned");
 	return 0;
 }
 
@@ -19725,8 +20005,10 @@ static int test_cmd_memdev_gfd_ext_list_short(void)
 }
 
 /*
- * A reply longer than the room asked for: refused by the strict mock,
- * clamped by the other, the extents it reports within the room
+ * A reply longer than the room asked for, whose count is within it: the
+ * bytes after the extents it reports are fields appended by a later
+ * revision (CXL r4.0 Section 8.2.10), cut off by the strict mock, as
+ * MCTP gives the command no more than its buffer holds, and by the other
  */
 static int test_cmd_memdev_gfd_ext_list_long(void)
 {
@@ -19743,7 +20025,11 @@ static int test_cmd_memdev_gfd_ext_list_long(void)
 		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
 		rc = gfd_ext_cmd(gfd_ext_ops[i], 2, ret);
-		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
+		if (gfd_ext_list_check(ret, 2)) {
+			teardown();
+			return 1;
+		}
 
 		cxlmi_mock_set_strict(test_ep, false);
 		cxlmi_mock_set_response(test_ep, GFD_SET, gfd_ext_ops[i],
@@ -20512,11 +20798,10 @@ static int test_cmd_memdev_gfd_dc_list_tags_remainder(void)
 }
 
 /*
- * More tags than asked for: the strict mock refuses the reply, as MCTP
- * cuts the datagram off; the other cuts it to the room asked for, as the
- * ioctl does, and the byte past count tags shows it longer: -EOVERFLOW,
- * as for any list of more entries than were asked for, by one tag or by
- * a byte of one
+ * More tags than asked for: both mocks cut the reply to the room asked
+ * for, as MCTP and the ioctl do, and the byte past count tags shows it
+ * longer: -EOVERFLOW, as for any list of more entries than were asked
+ * for, by one tag or by a byte of one
  */
 static int test_cmd_memdev_gfd_dc_list_tags_long(void)
 {
@@ -20534,7 +20819,7 @@ static int test_cmd_memdev_gfd_dc_list_tags_long(void)
 				len);
 	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(test_ep, NULL, &req,
 					       (void *)ret_buf);
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+	ASSERT_EQ(rc, -EOVERFLOW, "strict, a third tag");
 
 	cxlmi_mock_set_strict(test_ep, false);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0b, CXLMI_RET_SUCCESS, rsp,
@@ -20788,8 +21073,9 @@ static int test_cmd_memdev_get_gfd_sat_entry_short(void)
 }
 
 /*
- * A reply longer than the room asked for: refused by the strict mock,
- * clamped by the other, the entries it reports within the room
+ * A reply longer than the room asked for, whose count is within it: cut
+ * off by the strict mock, as MCTP gives the command no more than its
+ * buffer holds (CXL r4.0 Section 8.2.10), and by the other
  */
 static int test_cmd_memdev_get_gfd_sat_entry_long(void)
 {
@@ -20806,7 +21092,11 @@ static int test_cmd_memdev_get_gfd_sat_entry_long(void)
 				len);
 	rc = cxlmi_cmd_memdev_get_gfd_sat_entry(test_ep, NULL, &req,
 						(void *)ret_buf);
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
+	if (gfd_sat_check((void *)ret_buf, 2)) {
+		teardown();
+		return 1;
+	}
 
 	cxlmi_mock_set_strict(test_ep, false);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0c, CXLMI_RET_SUCCESS, rsp,
@@ -21198,8 +21488,9 @@ static int gfd_bw_cmd(int op, uint16_t room, void *ret)
 /*
  * More fractions than asked for, in a reply that holds them: refused, the
  * count 0 and the fractions untouched; fewer than the reply reports:
- * refused; a reply longer than the room: refused by the strict mock,
- * clamped by the other
+ * refused; a reply longer than the room, whose count is within it: cut
+ * off by the strict mock too, as MCTP gives the command no more than its
+ * buffer holds (CXL r4.0 Section 8.2.10)
  */
 static int test_cmd_memdev_gfd_qos_bw_limit_bounds(void)
 {
@@ -21231,7 +21522,7 @@ static int test_cmd_memdev_gfd_qos_bw_limit_bounds(void)
 		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
 					rsp, 4 + 3);
 		rc = gfd_bw_cmd(op, 2, ret);
-		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
 		cxlmi_mock_set_strict(test_ep, false);
 		cxlmi_mock_set_response(test_ep, GFD_SET, op, CXLMI_RET_SUCCESS,
 					rsp, 4 + 3);
@@ -21475,8 +21766,9 @@ static int test_cmd_memdev_get_gdt_config_error(void)
 /*
  * More entries than asked for, in a reply that holds them: refused, the
  * count 0, the entries untouched; fewer than the reply reports: refused;
- * a reply longer than the room: refused by the strict mock, clamped by
- * the other
+ * a reply longer than the room, whose count is within it: cut off by the
+ * strict mock too, as MCTP gives the command no more than its buffer
+ * holds (CXL r4.0 Section 8.2.10)
  */
 static int test_cmd_memdev_get_gdt_config_bounds(void)
 {
@@ -21514,7 +21806,7 @@ static int test_cmd_memdev_get_gdt_config_bounds(void)
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
 				len);
 	rc = cxlmi_cmd_memdev_get_gdt_config(test_ep, NULL, &req, ret);
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
 	cxlmi_mock_set_strict(test_ep, false);
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x13, CXLMI_RET_SUCCESS, rsp,
 				len);
@@ -21840,8 +22132,10 @@ static int test_cmd_fmapi_identify_gae_short(void)
 }
 
 /*
- * A reply longer than the room asked for: refused by the strict mock,
- * clamped by the other, the vPPBs it reports within the room
+ * A reply longer than the room asked for, whose count is within it: cut
+ * off by the strict mock too, as MCTP gives the command no more than its
+ * buffer holds (CXL r4.0 Section 8.2.10), the vPPBs it reports within
+ * the room
  */
 static int test_cmd_fmapi_identify_gae_long(void)
 {
@@ -21857,7 +22151,7 @@ static int test_cmd_fmapi_identify_gae_long(void)
 	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
 				len);
 	rc = cxlmi_cmd_fmapi_identify_gae(test_ep, NULL, &req, ret);
-	ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
 
 	cxlmi_mock_set_strict(test_ep, false);
 	cxlmi_mock_set_response(test_ep, GAE_SET, 0x00, CXLMI_RET_SUCCESS, rsp,
@@ -22070,8 +22364,9 @@ static int test_cmd_fmapi_gae_vector_short(void)
 }
 
 /*
- * A reply longer than the room asked for: refused by the strict mock,
- * clamped by the other
+ * A reply longer than the room asked for, whose count is within it: cut
+ * off by the strict mock too, as MCTP gives the command no more than its
+ * buffer holds (CXL r4.0 Section 8.2.10)
  */
 static int test_cmd_fmapi_gae_vector_long(void)
 {
@@ -22088,7 +22383,7 @@ static int test_cmd_fmapi_gae_vector_long(void)
 		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
 					CXLMI_RET_SUCCESS, rsp, len);
 		rc = gae_vec_cmd(gae_vec_ops[i], 0, 4, 0, ret);
-		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
 
 		cxlmi_mock_set_strict(test_ep, false);
 		cxlmi_mock_set_response(test_ep, GAE_SET, gae_vec_ops[i],
@@ -22604,8 +22899,9 @@ static int test_cmd_fmapi_gae_list_short(void)
 }
 
 /*
- * A reply longer than the room asked for: refused by the strict mock,
- * clamped by the other
+ * A reply longer than the room asked for, whose count is within it: cut
+ * off by the strict mock too, as MCTP gives the command no more than its
+ * buffer holds (CXL r4.0 Section 8.2.10)
  */
 static int test_cmd_fmapi_gae_list_long(void)
 {
@@ -22622,7 +22918,7 @@ static int test_cmd_fmapi_gae_list_long(void)
 		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
 					rsp, len);
 		rc = gae_list_cmd(op, 2, ret_buf);
-		ASSERT_EQ(rc, -EPROTO, "a reply longer than asked for");
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "strict, cut off");
 
 		cxlmi_mock_set_strict(test_ep, false);
 		cxlmi_mock_set_response(test_ep, GAE_SET, op, CXLMI_RET_SUCCESS,
@@ -24056,9 +24352,16 @@ int main(void)
 	RUN_TEST(test_mock_strict_min_length);
 	RUN_TEST(test_mock_strict_return_code);
 	RUN_TEST(test_mock_strict_room_for_none);
+	RUN_TEST(test_longer_reply_fixed);
+	RUN_TEST(test_longer_reply_no_output);
+	RUN_TEST(test_longer_reply_list);
+	RUN_TEST(test_longer_reply_list_within_room);
+	RUN_TEST(test_longer_reply_requested_length);
+	RUN_TEST(test_longer_reply_data);
 
 	TEST_SUITE("Mock Handler");
 	RUN_TEST(test_mock_handler_pass);
+	RUN_TEST(test_mock_handler_reply_too_long);
 	RUN_TEST(test_mock_handler_reply);
 	RUN_TEST(test_mock_handler_lost);
 	RUN_TEST(test_mock_handler_bad);

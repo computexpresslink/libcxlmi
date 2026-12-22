@@ -490,6 +490,8 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		put16(rsp + CCI_HDR, inner + fake.len_skew[depth]);
 		put16(rsp + CCI_HDR + 2, 0);
 		n = TUNNEL_HDR + inner;
+		memset(rsp + CCI_HDR + n, 0xee, fake.hop_tail[depth]);
+		n += fake.hop_tail[depth];
 	} else {
 		fake.inner_opcode = req[4] << 8 | req[3];
 		fake.inner_depth = depth;
@@ -501,7 +503,7 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	}
 out:
 	put16(rsp + 8, rc);
-	set_pl_len(rsp, n);
+	set_pl_len(rsp, n + fake.pl_skew[depth]);
 	return CCI_HDR + n;
 }
 

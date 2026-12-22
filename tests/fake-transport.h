@@ -122,8 +122,15 @@ struct fake_cxl {
 	uint16_t rc_at_depth[FAKE_MAX_DEPTH];
 	/* added to the Response Length of the 5300h at this depth */
 	int len_skew[FAKE_MAX_DEPTH];
+	/*
+	 * bytes appended after the Response Message of the 5300h or 5701h
+	 * response at this depth, past its Response Length
+	 */
+	size_t hop_tail[FAKE_MAX_DEPTH];
 	/* xor'ed into the tag of the reply at this depth */
 	uint8_t tag_xor[FAKE_MAX_DEPTH];
+	/* added to the Message Payload Length of the reply at this depth */
+	int pl_skew[FAKE_MAX_DEPTH];
 	uint16_t inner_rc;	/* return code of the tunnelled command */
 	size_t inner_pl_len;	/* its payload length on success */
 	/* if set, its payload on success, else bytes 1, 2, 3, ... */

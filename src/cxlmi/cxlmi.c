@@ -408,13 +408,22 @@ CXLMI_EXPORT void cxlmi_close(struct cxlmi_endpoint *ep)
 }
 
 /*
- * A reply that fails these checks is not one the library can trust:
- * -EPROTO, as for any other malformed reply. A reply that passes them
- * returns its return code.
+ * Check @rsp, a reply to @req of @len bytes: the whole of it, as the
+ * transport received it. A reply that fails these checks is not one the
+ * library can trust: -EPROTO, as for any other malformed reply. A reply
+ * that passes them returns its return code.
+ *
+ * A reply longer than @min_length passes: CXL r4.0 Section 8.2.10 lets a
+ * later revision append fields to an output payload, "in a way where
+ * software written using the earlier definition will continue to work
+ * correctly", which ignores what it does not know. Each command checks
+ * what its payload says of its own length (a count of entries, a length
+ * it asked for), and cci_rsp_deliver() gives it no more than its buffer
+ * holds.
  */
 int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
-			  size_t len, bool fixed_length, size_t min_length)
+			  size_t len, size_t min_length)
 {
 	uint32_t pl_length;
 	uint16_t return_code;
@@ -448,19 +457,11 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		return return_code;
 	}
 
-	if (fixed_length) {
-		if (len != min_length) {
-			cxlmi_msg(ctx, LOG_ERR,
-				  "Unexpected fixed length of response. %zu %zu\n",
-				  len, min_length);
-			return -EPROTO;
-		}
-	} else {
-		if (len < min_length) {
-			cxlmi_msg(ctx, LOG_ERR,
-				  "Unexpected minimum length of response\n");
-			return -EPROTO;
-		}
+	if (len < min_length) {
+		cxlmi_msg(ctx, LOG_ERR,
+			  "Response of %zu bytes, shorter than %zu\n",
+			  len, min_length);
+		return -EPROTO;
 	}
 	pl_length = cci_msg_pl_length(rsp);
 	if (len - sizeof(*rsp) != pl_length) {
@@ -474,9 +475,42 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 }
 
 /*
- * Wait for, and receive into @rsp, the reply to @req on the MCTP socket @sd:
+ * Give the command @rsp, its buffer of @rsp_sz bytes (a CCI message header
+ * at least), the reply @whole of @len bytes, checked whole: as much of it
+ * as fits, the rest of @rsp set to 0. Of a reply longer than @rsp_sz, the
+ * command gets what it has room for, and the Message Payload Length of what
+ * it got, as from the ioctl, which copies no more than it is asked for: a
+ * command reads no further than that, and the bytes it did not ask for are
+ * fields appended by a later revision (CXL r4.0 Section 8.2.10), or more
+ * entries than it asked for, which its count of them shows.
+ */
+void cci_rsp_deliver(struct cxlmi_cci_msg *rsp, size_t rsp_sz,
+		     const struct cxlmi_cci_msg *whole, size_t len)
+{
+	size_t n = len < rsp_sz ? len : rsp_sz;
+
+	if (rsp != whole)
+		memcpy(rsp, whole, n);
+	memset((uint8_t *)rsp + n, 0, rsp_sz - n);
+	if (len > rsp_sz) {
+		/* bits[7:5] of byte 7, BO among them, as received (Table 7-16) */
+		uint8_t hi = rsp->pl_length[2] & ~CXLMI_CCI_PL_LENGTH_HI_MASK;
+
+		cci_msg_set_pl_length(rsp, rsp_sz - sizeof(*rsp));
+		rsp->pl_length[2] |= hi;
+	}
+}
+
+/*
+ * Wait for, and receive whole, the reply to @req on the MCTP socket @sd:
  * until the endpoint's timeout has passed since this was called, just after
- * @req was sent.
+ * @req was sent. A reply that fits in @rsp, of @rsp_sz bytes, is received
+ * into it, and *@whole set to @rsp; a longer one into a buffer of its own
+ * length, which *@whole is set to and the caller frees. Its length is that
+ * of one MCTP message, which the kernel bounds: 64 KiB in Linux, its MCTP
+ * message type byte included, which recvfrom() does not return, so 65535
+ * bytes (since 4a992bbd3650 "mctp: Implement message fragmentation &
+ * reassembly").
  *
  * A reply whose CCI Message Tag is not @req's answers another request: one
  * that timed out, and whose reply came too late (the kernel still delivers
@@ -490,15 +524,20 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
  */
 static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 			     struct cxlmi_cci_msg *req,
-			     struct cxlmi_cci_msg *rsp, size_t rsp_sz)
+			     struct cxlmi_cci_msg *rsp, size_t rsp_sz,
+			     struct cxlmi_cci_msg **whole)
 {
 	struct pollfd pollfds[1] = { { .fd = sd, .events = POLLIN } };
 	struct timespec deadline, now, left;
 	struct sockaddr_mctp addrrx;
+	struct cxlmi_cci_msg *buf;
 	bool has_deadline = false;
 	socklen_t addrlen;
 	int rc, timeout = -1;
-	ssize_t len;
+	ssize_t len, got;
+
+	/* @rsp until a reply needs a buffer of its own */
+	*whole = rsp;
 
 	if (ep->timeout_ms && !clock_gettime(CLOCK_MONOTONIC, &deadline)) {
 		deadline.tv_sec += ep->timeout_ms / 1000;
@@ -539,12 +578,40 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 			return rc;
 		}
 
+		/*
+		 * Its whole length, and as much of it as fits in @rsp, left
+		 * queued: MSG_TRUNC gives the length of the message, not that
+		 * of what was copied (AF_MCTP has both flags from 833ef3b91de6,
+		 * Linux 5.15)
+		 */
 		memset(rsp, 0, rsp_sz);
 		addrlen = sizeof(addrrx);
-		len = recvfrom(sd, rsp, rsp_sz, 0,
+		len = recvfrom(sd, rsp, rsp_sz, MSG_PEEK | MSG_TRUNC,
 			       (struct sockaddr *)&addrrx, &addrlen);
-		if (len < 0) {
-			rc = -errno;
+		if (len < 0)
+			goto recv_failed;
+
+		buf = rsp;
+		if ((size_t)len > rsp_sz) {
+			buf = malloc(len);
+			if (!buf)
+				return -ENOMEM;
+		}
+		/*
+		 * Taken off the queue: a reply, or another's to discard. Not
+		 * waited for: the message peeked at is there, unless another
+		 * reader of the socket took it, which the library does not
+		 * do (commands to an endpoint are not sent concurrently), so
+		 * that it fails rather than blocks with no timeout
+		 */
+		addrlen = sizeof(addrrx);
+		got = recvfrom(sd, buf, buf == rsp ? rsp_sz : (size_t)len,
+			       MSG_TRUNC | MSG_DONTWAIT,
+			       (struct sockaddr *)&addrrx, &addrlen);
+		if (got != len) {
+			rc = got < 0 ? -errno : -EIO;
+			if (buf != rsp)
+				free(buf);
 			cxlmi_msg(ep->ctx, LOG_ERR,
 				  "Failed to receive on MCTP socket: %s\n",
 				  strerror(-rc));
@@ -553,18 +620,27 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 
 		/* the tag is all a reply needs to show it is another's */
 		if (len > (ssize_t)offsetof(struct cxlmi_cci_msg, tag) &&
-		    rsp->tag != req->tag) {
+		    buf->tag != req->tag) {
 			cxlmi_msg(ep->ctx, LOG_WARNING,
 				  "Discarding a reply with tag %d, waiting for tag %d\n",
-				  rsp->tag, req->tag);
+				  buf->tag, req->tag);
+			if (buf != rsp)
+				free(buf);
 			continue;
 		}
 
+		*whole = buf;
 		return len;
 	}
 
 	cxlmi_msg(ep->ctx, LOG_DEBUG, "Timeout on MCTP socket\n");
 	return -ETIMEDOUT;
+
+recv_failed:
+	rc = -errno;
+	cxlmi_msg(ep->ctx, LOG_ERR, "Failed to receive on MCTP socket: %s\n",
+		  strerror(-rc));
+	return rc;
 }
 
 static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
@@ -577,6 +653,7 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
 	int sd = !fmapi ? mctp->sd : mctp->fmapi_sd;
 	struct sockaddr_mctp addr = !fmapi ? mctp->addr : mctp->fmapi_addr;
+	struct cxlmi_cci_msg *whole;
 
 	memset(rsp_msg, 0, rsp_msg_sz);
 
@@ -588,12 +665,15 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 		return rc;
 	}
 
-	len = mctp_recv_rsp(ep, sd, req_msg, rsp_msg, rsp_msg_sz);
+	len = mctp_recv_rsp(ep, sd, req_msg, rsp_msg, rsp_msg_sz, &whole);
 	if (len < 0)
 		return len;
 
-	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
-				rsp_msg_sz == rsp_msg_sz_min, rsp_msg_sz_min);
+	rc = sanity_check_mctp_rsp(ep, req_msg, whole, len, rsp_msg_sz_min);
+	cci_rsp_deliver(rsp_msg, rsp_msg_sz, whole, len);
+	if (whole != rsp_msg)
+		free(whole);
+	return rc;
 }
 
 /*
@@ -810,10 +890,15 @@ static size_t tunnel_rsp_size(const struct tunnel_msgs *t, size_t rsp_msg_sz)
 
 /*
  * Unwrap a reply to t->msg[0]: @pl, of @pl_len bytes, is its payload, a
- * tunnel response whose CCI header the caller has checked. At each hop,
- * Response Length must be the bytes that are left, and the message must
- * answer the request the hop carried. The command's reply is copied to
- * @rsp_msg, and the rest of @rsp_msg set to 0.
+ * tunnel response whose CCI header the caller has checked, received
+ * whole. At each hop, Response Length is the "Number of valid bytes in
+ * Response Message" (CXL r4.0 Tables 7-40 and 7-116): it may not be more
+ * than the bytes that are left, and those bytes are the message, which
+ * must answer the request the hop carried and whose own Message Payload
+ * Length must agree with them. Bytes after them, fields appended to the
+ * hop's response by a later revision (Section 8.2.10), are ignored. The
+ * command's reply, which may be longer than the command asks for, is
+ * checked whole, and given to @rsp_msg as cci_rsp_deliver() does.
  *
  * Returns 0; a return code from a hop or the command; or -EPROTO for a
  * reply that does not add up.
@@ -836,19 +921,22 @@ static int tunnel_unwrap(struct cxlmi_endpoint *ep,
 				  i, pl_len);
 			return -EPROTO;
 		}
-		len = pl_len - sizeof(*t_rsp);
-		if (le16_to_cpu(t_rsp->length) != len) {
+		len = le16_to_cpu(t_rsp->length);
+		if (len > pl_len - sizeof(*t_rsp)) {
 			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Tunnel %d length %u not consistent with received length %zu\n",
-				  i, le16_to_cpu(t_rsp->length), len);
+				  "Tunnel %d length %zu past the %zu bytes received\n",
+				  i, len, pl_len - sizeof(*t_rsp));
 			return -EPROTO;
 		}
+		if (len < pl_len - sizeof(*t_rsp))
+			cxlmi_msg(ep->ctx, LOG_DEBUG,
+				  "Tunnel %d: %zu bytes after the response message ignored\n",
+				  i, pl_len - sizeof(*t_rsp) - len);
 		inner = (struct cxlmi_cci_msg *)t_rsp->message;
 
 		if (i < t->n - 1) {
 			rc = sanity_check_mctp_rsp(ep, t->msg[i + 1], inner,
-					len, false,
-					sizeof(*inner) + sizeof(*t_rsp));
+					len, sizeof(*inner) + sizeof(*t_rsp));
 			if (rc)
 				return rc;
 			pl = inner->payload;
@@ -858,18 +946,10 @@ static int tunnel_unwrap(struct cxlmi_endpoint *ep,
 
 		/* the command's own reply */
 		rc = sanity_check_mctp_rsp(ep, t->msg[t->n], inner, len,
-					   rsp_msg_sz_min == rsp_msg_sz,
 					   rsp_msg_sz_min);
 		if (rc)
 			return rc;
-		if (len > rsp_msg_sz) {
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Tunneled response of %zu bytes, more than %zu\n",
-				  len, rsp_msg_sz);
-			return -EPROTO;
-		}
-		memcpy(rsp_msg, inner, len);
-		memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
+		cci_rsp_deliver(rsp_msg, rsp_msg_sz, inner, len);
 	}
 	return 0;
 }
@@ -885,7 +965,7 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 			    size_t rsp_msg_sz_min)
 {
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
-	struct cxlmi_cci_msg *t_rsp_msg = NULL;
+	struct cxlmi_cci_msg *t_rsp_msg = NULL, *whole;
 	struct tunnel_msgs t;
 	size_t t_rsp_msg_sz;
 	ssize_t len;
@@ -917,7 +997,7 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 	}
 
 	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t.msg[0], t_rsp_msg,
-			    t_rsp_msg_sz);
+			    t_rsp_msg_sz, &whole);
 	if (len < 0) {
 		rc = len;
 		goto out;
@@ -927,14 +1007,14 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 	 * The first hop's reply: its length depends on what it carries, e.g.
 	 * a failed command has no payload. Only its header must be there.
 	 */
-	rc = sanity_check_mctp_rsp(ep, t.msg[0], t_rsp_msg, len, false,
-				   sizeof(*t_rsp_msg) + sizeof(struct tunnel_rsp));
-	if (rc)
-		goto out;
-
-	rc = tunnel_unwrap(ep, &t, t_rsp_msg->payload,
-			   len - sizeof(*t_rsp_msg), rsp_msg, rsp_msg_sz,
-			   rsp_msg_sz_min);
+	rc = sanity_check_mctp_rsp(ep, t.msg[0], whole, len,
+				   sizeof(*whole) + sizeof(struct tunnel_rsp));
+	if (!rc)
+		rc = tunnel_unwrap(ep, &t, whole->payload,
+				   len - sizeof(*whole), rsp_msg, rsp_msg_sz,
+				   rsp_msg_sz_min);
+	if (whole != t_rsp_msg)
+		free(whole);
 out:
 	free(t_rsp_msg);
 	tunnel_msgs_free(&t);
@@ -1525,7 +1605,6 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 	memcpy(rsp_msg, rsp, len);
 	memset((uint8_t *)rsp_msg + len, 0, rsp_msg_sz - len);
 	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
-				     rsp_msg_sz_min == rsp_msg_sz,
 				     rsp_msg_sz_min);
 
 cancel:

@@ -593,6 +593,7 @@ static inline void cci_msg_set_pl_length(struct cxlmi_cci_msg *msg,
 #define arm_cci_request		cxlmi__arm_cci_request
 #define send_cmd_cci		cxlmi__send_cmd_cci
 #define sanity_check_mctp_rsp	cxlmi__sanity_check_mctp_rsp
+#define cci_rsp_deliver		cxlmi__cci_rsp_deliver
 #define notify_close		cxlmi__notify_close
 #define notify_mock_inject	cxlmi__notify_mock_inject
 #define send_mock_cmd		cxlmi__send_mock_cmd
@@ -610,12 +611,15 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		 size_t rsp_msg_sz_min);
 
 /*
- * for mock.c: check a reply as the MCTP transport receives it, len bytes of
- * it; -EPROTO if it fails
+ * for mock.c: check a reply as the MCTP transport receives it, the whole
+ * len bytes of it; -EPROTO if it fails. Then give the command as much of
+ * it as its buffer holds.
  */
 int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 			  struct cxlmi_cci_msg *req, struct cxlmi_cci_msg *rsp,
-			  size_t len, bool fixed_length, size_t min_length);
+			  size_t len, size_t min_length);
+void cci_rsp_deliver(struct cxlmi_cci_msg *rsp, size_t rsp_sz,
+		     const struct cxlmi_cci_msg *whole, size_t len);
 
 /* for notify.c: the Event Notification listener of an endpoint */
 void notify_close(struct cxlmi_endpoint *ep);

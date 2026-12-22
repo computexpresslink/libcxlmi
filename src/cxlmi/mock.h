@@ -136,13 +136,14 @@ int cxlmi_mock_set_mctp_addr(struct cxlmi_endpoint *ep, unsigned int net,
  * as far as it fits, and the rest of the buffer is zero-filled, so that a
  * test need queue no more of a response than it looks at.
  *
- * Strict, the mock instead sends the response as an MCTP reply would come:
- * with the payload length it was queued with, cut off where the caller's
- * buffer ends, and then checks it as the MCTP transport checks a reply. A
- * payload shorter than the command's minimum, one of another length than a
- * fixed-length command's, or one longer than the caller has room for, fails
- * the command with -EPROTO. A response with a return code other
- * than success is returned as such, as over MCTP.
+ * Strict, the mock instead sends the response as an MCTP reply would come,
+ * with the payload length it was queued with, and checks it whole as the
+ * MCTP transport checks a reply. A payload shorter than the command's
+ * minimum fails the command with -EPROTO. A longer one than the caller has
+ * room for is taken, as fields appended by a later revision of the command
+ * (CXL r4.0 Section 8.2.10), and cut off where the caller's buffer ends,
+ * as over MCTP; the command then checks what it got. A response with a
+ * return code other than success is returned as such, as over MCTP.
  *
  * Return: 0 on success, or -EINVAL if @ep is not a mock endpoint.
  */
@@ -162,7 +163,9 @@ int cxlmi_mock_set_strict(struct cxlmi_endpoint *ep, bool strict);
  *      command, and @ti says where a real endpoint would have sent it.
  * @rsp_room: The response payload the caller has room for, in bytes
  * @rsp_min: The shortest response payload the caller accepts, in bytes
- * @rsp_fixed: The response payload must be @rsp_min bytes exactly
+ * @rsp_fixed: The command knows a response payload of @rsp_min bytes
+ *             only; a longer one is still taken, its tail cut off
+ *             (CXL r4.0 Section 8.2.10)
  * @seq: The command's number among those sent to the endpoint, from 1
  *
  * Valid only during the call of the handler.
@@ -226,7 +229,10 @@ enum cxlmi_mock_bad {
  * @rc: The reply's return code, &enum cxlmi_cmd_retcode
  * @payload: The reply's payload, NULL for none
  * @payload_size: Its size in bytes. It may be under the request's
- *                &cxlmi_mock_req.rsp_min or over its rsp_room.
+ *                &cxlmi_mock_req.rsp_min or over its rsp_room, but not
+ *                over 1FFFFFh, the most Message Payload Length gives
+ *                (CXL r4.0 Table 7-16): the command then fails with
+ *                -EPROTO.
  * @bad: For @CXLMI_MOCK_BAD, &enum cxlmi_mock_bad
  * @err: For @CXLMI_MOCK_LOST, the errno, at most 4095, which the command
  *       fails with negated; 0 for ETIMEDOUT. A larger or a negative value

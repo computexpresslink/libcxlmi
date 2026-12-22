@@ -1107,9 +1107,11 @@ By default a queued response is copied into the caller's buffer as far as it
 fits, and the rest is zero-filled, so a test need queue no more of a response
 than it looks at. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
 an MCTP reply instead, with the payload length it was queued with, and check
-it with the MCTP transport's own checks: a payload shorter than the command's
-minimum, of another length than a fixed-length command's, or longer than the
-caller has room for, then fails the command with `-EPROTO`.
+it whole with the MCTP transport's own checks: a payload shorter than the
+command's minimum then fails the command with `-EPROTO`, and one longer than
+the caller has room for is taken, as fields appended by a later revision of
+the command (CXL r4.0 Section 8.2.10), and cut off where the caller's buffer
+ends, as over MCTP.
 
 A test can also answer requests itself, with a handler set by
 `cxlmi_mock_set_handler()`. It is asked about each request first (except one

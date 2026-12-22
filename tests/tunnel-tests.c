@@ -449,7 +449,8 @@ static void test_gfam_list_tags_length(struct env *e)
 
 	/*
 	 * More tags than Max Tags: the ioctl copies no more than it is
-	 * asked for, one byte past 4 tags, and that byte shows it
+	 * asked for, one byte past 4 tags, and that byte shows it; MCTP
+	 * receives the reply whole, and gives the command as much
 	 */
 	fake_reset();
 	fake.inner_pl = pl;
@@ -459,6 +460,12 @@ static void test_gfam_list_tags_length(struct env *e)
 	      fake.send_out_size == 0x0c + 4 * 0x14 + 1,
 	      "ioctl 490Bh, 5 tags for a Max Tags of 4: rc=%d, out.size %u",
 	      rc, fake.send_out_size);
+	fake_reset();
+	fake.inner_pl = pl;
+	fake.inner_pl_len = sizeof(pl);
+	rc = cxlmi_cmd_memdev_gfd_dc_list_tags(e->ep[T_MCTP], NULL, &req, ret);
+	check(rc == -EOVERFLOW && ret->num_tags_returned == 0,
+	      "mctp 490Bh, 5 tags for a Max Tags of 4: rc=%d", rc);
 
 	/*
 	 * Max Tags tags that fill the mailbox, of 512 bytes: the byte past
@@ -886,6 +893,24 @@ static void test_late_reply(struct env *e)
 			      name, n + 1, rc);
 		}
 
+		/*
+		 * a late reply longer than the command's buffer: it is
+		 * taken off the socket whole, not a piece at a time
+		 */
+		fake_reset();
+		fake.hold_reply = 1;
+		fake.inner_pl_len = 3000;
+		rc = identify(ep, tip, &id);
+		check(rc == -ETIMEDOUT,
+		      "mctp %s, long reply held back: rc=%d", name, rc);
+		for (n = 0; n < 2; n++) {
+			fake_reset();
+			rc = identify(ep, tip, &id);
+			check(rc == 0 && identify_parsed(&id),
+			      "mctp %s, command %d after a long late reply: rc=%d",
+			      name, n + 1, rc);
+		}
+
 		/* a late reply too short for a CCI header: its tag is enough */
 		fake_reset();
 		fake.hold_reply = 1;
@@ -1219,9 +1244,10 @@ static void test_security_receive_length(struct env *e)
  * A vendor command (C000h-FFFFh) whose reply is longer than the buffer:
  * the library cannot tell a field appended to it (CXL r4.0 Section
  * 8.2.10) from the rest. A well-formed one fails with -EOVERFLOW, and the
- * buffer and its size are left alone. One more than a byte longer is cut
- * by MCTP, or by the ioctl's room for a tunnel response, before the
- * library sees it: malformed, -EPROTO.
+ * buffer and its size are left alone; one whose Message Payload Length
+ * (Table 7-16) is not its length is malformed: -EPROTO. Through a tunnel
+ * over the ioctl, one more than a byte longer is cut by the ioctl's room
+ * for the tunnel response before the library sees it: -EPROTO.
  */
 static void test_vendor_long_reply(struct env *e)
 {
@@ -1230,10 +1256,11 @@ static void test_vendor_long_reply(struct env *e)
 	uint8_t out[32];
 	char name[64];
 	size_t p, sz, out_sz;
-	int rc;
+	int rc, d, skew;
 
 	for (p = 0; p < NR_PATHS; p++) {
 		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		d = tip ? nhops(tip) : 0;
 
 		/* by one byte, and by many */
 		for (sz = 11; sz <= 20; sz += 9) {
@@ -1243,10 +1270,24 @@ static void test_vendor_long_reply(struct env *e)
 			out_sz = 10;
 			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
 						       out, 0, &out_sz);
-			check(rc == (sz == 11 ? -EOVERFLOW : -EPROTO) &&
+			check(rc == (sz == 20 && p > NR_TUNNELS ? -EPROTO :
+				     -EOVERFLOW) &&
 			      out_sz == 10 && out[0] == 0xaa,
 			      "%s, vendor command, %zu byte reply in 10: rc=%d size=%zu",
 			      name, sz, rc, out_sz);
+		}
+
+		/* a reply that says it is a byte shorter or longer */
+		for (skew = -1; skew <= 1; skew += 2) {
+			fake_reset();
+			fake.inner_pl_len = 11;
+			fake.pl_skew[d] = skew;
+			out_sz = 10;
+			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
+						       out, 0, &out_sz);
+			check(rc == -EPROTO && out_sz == 10,
+			      "%s, vendor command, 11 byte reply, Payload Length %+d: rc=%d",
+			      name, skew, rc);
 		}
 	}
 }
@@ -1375,6 +1416,45 @@ static void test_response_length(struct env *e, int t)
 	}
 }
 
+/*
+ * Bytes after a hop's Response Message: Response Length is the "Number of
+ * valid bytes in Response Message" (Tables 7-40 and 7-116), and bytes
+ * after it are fields appended by a later revision (Section 8.2.10), to
+ * be ignored, at any depth
+ */
+static void test_hop_tail(struct env *e, int t)
+{
+	static const size_t tails[] = { 1, 7, 300 };
+	struct cxlmi_cmd_identify_rsp id;
+	size_t i, k;
+	int rc, d;
+
+	for (i = 0; i < NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti = tunnels[i].ti;
+
+		for (d = 0; d < nhops(&ti); d++) {
+			for (k = 0; k < sizeof(tails) / sizeof(tails[0]); k++) {
+				fake_reset();
+				fake.hop_tail[d] = tails[k];
+				memset(&id, 0, sizeof(id));
+				rc = identify(e->ep[t], &ti, &id);
+				check(rc == 0 && identify_parsed(&id),
+				      "%s %s, %zu bytes after the Response Message at depth %d: rc=%d",
+				      tname[t], tunnels[i].name, tails[k], d,
+				      rc);
+			}
+			/* with them, a Response Length past the bytes */
+			fake_reset();
+			fake.hop_tail[d] = 7;
+			fake.len_skew[d] = 8;
+			rc = identify(e->ep[t], &ti, &id);
+			check(rc == -EPROTO,
+			      "%s %s, Response Length past the bytes after it at depth %d: rc=%d",
+			      tname[t], tunnels[i].name, d, rc);
+		}
+	}
+}
+
 /* a reply cut short, inside the headers */
 static void test_truncated(struct env *e, int t)
 {
@@ -1413,6 +1493,96 @@ static void test_short_payload(struct env *e, int t)
 		check(rc == -EPROTO,
 		      "%s %s, short Identify payload: rc=%d",
 		      tname[t], tunnels[i].name, rc);
+	}
+}
+
+/*
+ * A successful Identify with a payload longer than its 18 bytes: fields a
+ * later revision appends (CXL r4.0 Section 8.2.10), which the command
+ * ignores, by one byte, by many, and by more than one AF_MCTP read of the
+ * command's own size would take. Every hop's Response Length still adds
+ * up. Over MCTP, directly and through each tunnel, and directly over the
+ * ioctl, which copies no more than it is asked for.
+ */
+static void test_long_payload(struct env *e)
+{
+	static const size_t extra[] = { 1, 100, 3000 };
+	struct cxlmi_cmd_identify_rsp id;
+	int rc;
+	size_t i, x;
+
+	for (x = 0; x < sizeof(extra) / sizeof(extra[0]); x++) {
+		/* i == NR_TUNNELS: sent directly */
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti, *tip = NULL;
+			const char *name = "direct";
+
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				tip = &ti;
+				name = tunnels[i].name;
+			}
+			fake_reset();
+			fake.inner_pl_len = 18 + extra[x];
+			rc = identify(e->ep[T_MCTP], tip, &id);
+			check(rc == 0 && identify_parsed(&id) &&
+			      !fake.bad_request && (!tip || hops_sent(tip)),
+			      "mctp %s, Identify payload of 18 + %zu bytes: rc=%d",
+			      name, extra[x], rc);
+		}
+
+		fake_reset();
+		fake.inner_pl_len = 18 + extra[x];
+		rc = identify(e->ep[T_IOCTL], NULL, &id);
+		check(rc == 0 && identify_parsed(&id),
+		      "ioctl direct, Identify payload of 18 + %zu bytes: rc=%d",
+		      extra[x], rc);
+	}
+}
+
+/*
+ * A longer reply is checked whole: a Message Payload Length that is not
+ * its length, at the command or at any hop, or a Response Length that is
+ * not, fails it with -EPROTO, as for a reply of the command's own size
+ */
+static void test_long_payload_lengths(struct env *e)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, d, skew;
+	size_t i;
+
+	/* i == NR_TUNNELS: sent directly */
+	for (i = 0; i <= NR_TUNNELS; i++) {
+		struct cxlmi_tunnel_info ti, *tip = NULL;
+		const char *name = "direct";
+		int n = 0;
+
+		if (i < NR_TUNNELS) {
+			ti = tunnels[i].ti;
+			tip = &ti;
+			name = tunnels[i].name;
+			n = nhops(&ti);
+		}
+		for (d = 0; d <= n; d++) {
+			for (skew = -1; skew <= 1; skew += 2) {
+				fake_reset();
+				fake.inner_pl_len = 18 + 100;
+				fake.pl_skew[d] = skew;
+				rc = identify(e->ep[T_MCTP], tip, &id);
+				check(rc == -EPROTO,
+				      "mctp %s, long reply, Payload Length %+d at depth %d: rc=%d",
+				      name, skew, d, rc);
+				if (d == n)
+					continue;
+				fake_reset();
+				fake.inner_pl_len = 18 + 100;
+				fake.len_skew[d] = skew;
+				rc = identify(e->ep[T_MCTP], tip, &id);
+				check(rc == -EPROTO,
+				      "mctp %s, long reply, Response Length %+d at depth %d: rc=%d",
+				      name, skew, d, rc);
+			}
+		}
 	}
 }
 
@@ -3021,8 +3191,11 @@ int main(void)
 	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);
 	test_response_length(&e, T_IOCTL);
+	test_hop_tail(&e, T_MCTP);
 	test_short_payload(&e, T_MCTP);
 	test_short_payload(&e, T_IOCTL);
+	test_long_payload(&e);
+	test_long_payload_lengths(&e);
 	test_truncated(&e, T_MCTP);
 	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);

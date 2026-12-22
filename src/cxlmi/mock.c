@@ -287,9 +287,9 @@ mock_find_response(struct cxlmi_transport_mock *mock,
 /*
  * Internal: answer req_msg with a reply as the MCTP transport would receive
  * it, and check it as that transport does. The reply carries the payload
- * length it was sent with, payload_size; what does not fit the caller's
- * buffer is cut off, as recvfrom() cuts off a datagram, and the received
- * length is what is left.
+ * length it was sent with, payload_size, and is received whole, however
+ * long: checked whole, and then given to the caller as far as its buffer
+ * holds, as the MCTP transport does.
  */
 static int mock_wire_reply(struct cxlmi_endpoint *ep,
 			   struct cxlmi_cci_msg *req_msg,
@@ -297,35 +297,42 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 			   size_t rsp_msg_sz_min, uint16_t return_code,
 			   const void *payload, size_t payload_size, int bad)
 {
-	size_t copy_size, pl_length = payload_size, len;
+	size_t pl_length = payload_size, len;
+	struct cxlmi_cci_msg *whole;
+	int rc;
 
 	/* send_mock_cmd() has already refused a reply with no room for a header */
-	memset(rsp_msg, 0, rsp_msg_sz);
-	rsp_msg->category = 1; /* Response */
-	rsp_msg->tag = req_msg->tag;
-	rsp_msg->command = req_msg->command;
-	rsp_msg->command_set = req_msg->command_set;
-	rsp_msg->return_code = return_code;
-
-	copy_size = payload_size;
-	if (copy_size > rsp_msg_sz - sizeof(*rsp_msg))
-		copy_size = rsp_msg_sz - sizeof(*rsp_msg);
-	if (payload && copy_size)
-		memcpy(rsp_msg->payload, payload, copy_size);
-	len = sizeof(*rsp_msg) + copy_size;
+	if (payload_size > CXLMI_CCI_PL_LENGTH_MAX) {
+		/* no Message Payload Length gives it (CXL r4.0 Table 7-16) */
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "mock: a %zu byte reply payload, longer than any\n",
+			  payload_size);
+		return -EPROTO;
+	}
+	len = sizeof(*whole) + payload_size;
+	whole = calloc(1, len);
+	if (!whole)
+		return -ENOMEM;
+	whole->category = 1; /* Response */
+	whole->tag = req_msg->tag;
+	whole->command = req_msg->command;
+	whole->command_set = req_msg->command_set;
+	whole->return_code = return_code;
+	if (payload && payload_size)
+		memcpy(whole->payload, payload, payload_size);
 
 	/* spoil it, as tests/mctp-loopback-tests.c's responder does */
 	switch (bad) {
 	case -1:
 		break;
 	case CXLMI_MOCK_BAD_TAG:
-		rsp_msg->tag ^= 0x55;
+		whole->tag ^= 0x55;
 		break;
 	case CXLMI_MOCK_BAD_CATEGORY:
-		rsp_msg->category = 0; /* Request */
+		whole->category = 0; /* Request */
 		break;
 	case CXLMI_MOCK_BAD_OPCODE:
-		rsp_msg->command ^= 1;
+		whole->command ^= 1;
 		break;
 	case CXLMI_MOCK_BAD_LENGTH:
 		pl_length++;
@@ -335,13 +342,14 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 		break;
 	}
 
-	rsp_msg->pl_length[0] = pl_length & 0xff;
-	rsp_msg->pl_length[1] = (pl_length >> 8) & 0xff;
-	rsp_msg->pl_length[2] = (pl_length >> 16) & 0xf;
+	whole->pl_length[0] = pl_length & 0xff;
+	whole->pl_length[1] = (pl_length >> 8) & 0xff;
+	whole->pl_length[2] = (pl_length >> 16) & 0x1f;
 
-	return sanity_check_mctp_rsp(ep, req_msg, rsp_msg, len,
-				     rsp_msg_sz == rsp_msg_sz_min,
-				     rsp_msg_sz_min);
+	rc = sanity_check_mctp_rsp(ep, req_msg, whole, len, rsp_msg_sz_min);
+	cci_rsp_deliver(rsp_msg, rsp_msg_sz, whole, len);
+	free(whole);
+	return rc;
 }
 
 /*
@@ -555,13 +563,13 @@ int send_mock_cmd(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	}
 
 	/*
-	 * A payload where the caller has room for none: the MCTP transport's
-	 * length check fails such a response. A command sent directly over
-	 * the ioctl does not fail: send_ioctl_direct() asks the kernel for no
-	 * output payload, the kernel copies no more than was asked for, and
-	 * only too little data is checked for, and then only warned about.
-	 * The mock fails it, so that a command whose response payload was not
-	 * provided for shows here.
+	 * A payload where the caller has room for none: no transport fails
+	 * it. Over MCTP it is fields appended to an empty output payload
+	 * (CXL r4.0 Section 8.2.10), checked and left out; over the ioctl,
+	 * send_ioctl_direct() asks the kernel for no output payload and the
+	 * kernel copies no more than was asked for. This mock fails it, so
+	 * that a command whose response payload was not provided for shows
+	 * here; the strict mock, above, takes it as MCTP does.
 	 */
 	if (rsp_msg && rsp_msg_sz == sizeof(*rsp_msg) &&
 	    resp->payload && resp->payload_size > 0 &&
