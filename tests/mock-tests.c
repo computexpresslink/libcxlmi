@@ -1887,8 +1887,8 @@ static size_t read_cdat_rsp(uint8_t *buf, uint64_t total, uint64_t num,
 {
 	size_t i;
 
-	*(leint64_t *)&buf[0] = cpu_to_le64(total);
-	*(leint64_t *)&buf[8] = cpu_to_le64(num);
+	write_le64(&buf[0], total);
+	write_le64(&buf[8], num);
 	for (i = 0; i < data_len; i++)
 		buf[0x10 + i] = (uint8_t)(i + 1);
 	return 0x10 + data_len;
@@ -1917,13 +1917,13 @@ static int test_cmd_identify_pbr_component(void)
 	uint8_t cmd_set, cmd;
 	int i, rc;
 
-	*(leint16_t *)&rsp[0x00] = cpu_to_le16(0xf123);	/* PID */
-	*(leint16_t *)&rsp[0x02] = cpu_to_le16(0xa456);	/* Primary FM PID */
+	write_le16(&rsp[0x00], 0xf123);	/* PID */
+	write_le16(&rsp[0x02], 0xa456);	/* Primary FM PID */
 	for (i = 0; i < 0x10; i++) {
 		rsp[0x04 + i] = 0xa0 + i;		/* Primary FM UUID */
 		rsp[0x16 + i] = 0xb0 + i;		/* Secondary FM UUID */
 	}
-	*(leint16_t *)&rsp[0x14] = cpu_to_le16(0xffff);	/* none registered */
+	write_le16(&rsp[0x14], 0xffff);	/* none registered */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x07, 0x00, CXLMI_RET_SUCCESS, rsp,
@@ -1985,8 +1985,8 @@ static int test_cmd_claim_ownership(void)
 	for (i = 0; i < 0x10; i++)
 		req.uuid[i] = 0xc0 + i;
 
-	*(leint16_t *)&rsp[0x00] = cpu_to_le16(0xf456);	/* Primary FM PID */
-	*(leint16_t *)&rsp[0x12] = cpu_to_le16(0x0fff);	/* no secondary FM */
+	write_le16(&rsp[0x00], 0xf456);	/* Primary FM PID */
+	write_le16(&rsp[0x12], 0x0fff);	/* no secondary FM */
 	for (i = 0; i < 0x10; i++) {
 		rsp[0x02 + i] = 0xc0 + i;		/* Primary FM UUID */
 		rsp[0x14 + i] = 0;			/* Secondary FM UUID */
@@ -2067,9 +2067,9 @@ static int test_payload_read_cdat(void)
 	ASSERT_EQ(payload[1], 0x01, "Target PID bits 15:12 must be 0");
 	ASSERT_EQ(payload[2], 0, "reserved");
 	ASSERT_EQ(payload[3], 0, "reserved");
-	ASSERT_TRUE(le64_to_cpu(*(leint64_t *)&payload[4]) == 0x0102030405060708ULL,
+	ASSERT_TRUE(read_le64(&payload[4]) == 0x0102030405060708ULL,
 		    "Start Byte mismatch");
-	ASSERT_TRUE(le64_to_cpu(*(leint64_t *)&payload[0xc]) == 0x40,
+	ASSERT_TRUE(read_le64(&payload[0xc]) == 0x40,
 		    "Number of Bytes mismatch");
 	return 0;
 }
@@ -9122,7 +9122,7 @@ static int test_payload_set_timestamp(void)
 	ASSERT_EQ(payload_size, 8, "payload size should be 8 bytes");
 
 	/* Verify little-endian encoding */
-	sent_timestamp = le64_to_cpu(*(leint64_t *)payload);
+	sent_timestamp = read_le64(payload);
 	ASSERT_TRUE(sent_timestamp == 0x123456789ABCDEF0ULL, "timestamp not encoded correctly");
 
 	return 0;
@@ -9175,7 +9175,7 @@ static int test_payload_set_partition_info(void)
 	ASSERT_EQ(payload_size, 9, "payload size should be 9 bytes");
 
 	/* Verify little-endian encoding of 64-bit capacity */
-	sent_capacity = le64_to_cpu(*(leint64_t *)payload);
+	sent_capacity = read_le64(payload);
 	ASSERT_TRUE(sent_capacity == 0x0000000100000000ULL, "capacity not encoded correctly");
 	ASSERT_EQ(payload[8], 0x01, "flags byte mismatch");
 
@@ -9202,7 +9202,7 @@ static int test_payload_inject_poison(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size should be 8 bytes");
 
-	sent_addr = le64_to_cpu(*(leint64_t *)payload);
+	sent_addr = read_le64(payload);
 	ASSERT_TRUE(sent_addr == 0xDEADBEEF00001000ULL, "address not encoded correctly");
 
 	return 0;
@@ -9289,8 +9289,8 @@ static int test_payload_get_log(void)
 	ASSERT_EQ(payload_size, 24, "payload size should be 24 bytes");
 	ASSERT_EQ(payload[0], 0xAA, "uuid[0] mismatch");
 
-	offset = le32_to_cpu(*(leint32_t *)&payload[16]);
-	length = le32_to_cpu(*(leint32_t *)&payload[20]);
+	offset = read_le32(&payload[16]);
+	length = read_le32(&payload[20]);
 	ASSERT_EQ(offset, 0x00001000, "offset mismatch");
 	ASSERT_EQ(length, 256, "length mismatch");
 
@@ -9345,8 +9345,8 @@ static int test_payload_get_poison_list(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 16, "payload size should be 16 bytes");
 
-	addr = le64_to_cpu(*(leint64_t *)&payload[0]);
-	len = le64_to_cpu(*(leint64_t *)&payload[8]);
+	addr = read_le64(&payload[0]);
+	len = read_le64(&payload[8]);
 	ASSERT_TRUE(addr == 0x0000100000000000ULL, "phy_addr mismatch");
 	ASSERT_TRUE(len == 0x0000000010000000ULL, "phy_addr_len mismatch");
 
@@ -9374,7 +9374,7 @@ static int test_payload_clear_poison(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 72, "payload size should be 72 bytes");
 
-	addr = le64_to_cpu(*(leint64_t *)&payload[0]);
+	addr = read_le64(&payload[0]);
 	ASSERT_TRUE(addr == 0xDEADBEEF12345678ULL, "phy_addr mismatch");
 	ASSERT_EQ(payload[8], 0x55, "write_data[0] mismatch");
 	ASSERT_EQ(payload[71], 0x55, "write_data[63] mismatch");
@@ -9404,8 +9404,8 @@ static int test_payload_scan_media(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 17, "payload size should be 17 bytes");
 
-	addr = le64_to_cpu(*(leint64_t *)&payload[0]);
-	len = le64_to_cpu(*(leint64_t *)&payload[8]);
+	addr = read_le64(&payload[0]);
+	len = read_le64(&payload[8]);
 	ASSERT_TRUE(addr == 0x0000200000000000ULL, "physaddr mismatch");
 	ASSERT_TRUE(len == 0x0000000020000000ULL, "physaddr_length mismatch");
 	ASSERT_EQ(payload[16], 0x01, "flags mismatch");
@@ -9439,7 +9439,7 @@ static int test_payload_set_alert_config(void)
 	ASSERT_EQ(payload[1], 0x0F, "enable_alert_actions mismatch");
 	ASSERT_EQ(payload[2], 80, "life_used threshold mismatch");
 
-	temp = le16_to_cpu(*(leint16_t *)&payload[4]);
+	temp = read_le16(&payload[4]);
 	ASSERT_EQ(temp, 85, "over_temp threshold mismatch");
 
 	return 0;
@@ -9748,7 +9748,7 @@ static int test_payload_fmapi_set_qos_control(void)
 	ASSERT_EQ(payload[2], 75, "egress_severe_percentage mismatch");
 	ASSERT_EQ(payload[3], 200, "backpressure_sample_interval mismatch");
 
-	recmpbasis = le16_to_cpu(*(leint16_t *)&payload[4]);
+	recmpbasis = read_le16(&payload[4]);
 	ASSERT_EQ(recmpbasis, 300, "recmpbasis mismatch");
 	ASSERT_EQ(payload[6], 50, "completion_collection_interval mismatch");
 
@@ -9777,8 +9777,8 @@ static int test_payload_memdev_get_lsa(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size should be 8 bytes");
 
-	offset = le32_to_cpu(*(leint32_t *)&payload[0]);
-	length = le32_to_cpu(*(leint32_t *)&payload[4]);
+	offset = read_le32(&payload[0]);
+	length = read_le32(&payload[4]);
 	ASSERT_EQ(offset, 0x00001234, "offset mismatch");
 	ASSERT_EQ(length, 0x00000040, "length mismatch");
 
@@ -9807,8 +9807,8 @@ static int test_payload_get_scan_media_capabilities(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 16, "payload size should be 16 bytes");
 
-	addr = le64_to_cpu(*(leint64_t *)&payload[0]);
-	len = le64_to_cpu(*(leint64_t *)&payload[8]);
+	addr = read_le64(&payload[0]);
+	len = read_le64(&payload[8]);
 	ASSERT_TRUE(addr == 0x0000300000000000ULL, "start_physaddr mismatch");
 	ASSERT_TRUE(len == 0x0000000040000000ULL, "physaddr_length mismatch");
 
@@ -9843,7 +9843,7 @@ static int test_payload_transfer_fw(void)
 	ASSERT_EQ(payload_size, 0x80 + 16, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x02, "action mismatch");
 	ASSERT_EQ(payload[1], 0x01, "slot mismatch");
-	offset = le32_to_cpu(*(leint32_t *)&payload[4]);
+	offset = read_le32(&payload[4]);
 	ASSERT_EQ(offset, 0x00001000, "offset mismatch");
 	/* Check data starts at offset 0x80 */
 	ASSERT_EQ(payload[0x80], 0x55, "data[0] mismatch");
@@ -9876,7 +9876,7 @@ static int test_payload_memdev_set_lsa(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	/* Header (8 bytes: offset + rsvd) + data (32 bytes) */
 	ASSERT_EQ(payload_size, 8 + 32, "payload size mismatch");
-	offset = le32_to_cpu(*(leint32_t *)&payload[0]);
+	offset = read_le32(&payload[0]);
 	ASSERT_EQ(offset, 0x00000100, "offset mismatch");
 	/* Check data starts at offset 8 */
 	ASSERT_EQ(payload[8], 0xAA, "data[0] mismatch");
@@ -9916,19 +9916,19 @@ static int test_payload_memdev_add_dc_response(void)
 	/* Header (8 bytes) + 2 extents (24 bytes each) */
 	ASSERT_EQ(payload_size, 8 + 2 * 24, "payload size mismatch");
 
-	extent_count = le32_to_cpu(*(leint32_t *)&payload[0]);
+	extent_count = read_le32(&payload[0]);
 	ASSERT_EQ(extent_count, 2, "extent count mismatch");
 	ASSERT_EQ(payload[4], 0x01, "flags mismatch");
 
 	/* Check first extent at offset 8 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[8]);
-	len = le64_to_cpu(*(leint64_t *)&payload[16]);
+	dpa = read_le64(&payload[8]);
+	len = read_le64(&payload[16]);
 	ASSERT_TRUE(dpa == 0x0000100000000000ULL, "extent[0] dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000010000000ULL, "extent[0] len mismatch");
 
 	/* Check second extent at offset 8 + 24 = 32 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[32]);
-	len = le64_to_cpu(*(leint64_t *)&payload[40]);
+	dpa = read_le64(&payload[32]);
+	len = read_le64(&payload[40]);
 	ASSERT_TRUE(dpa == 0x0000200000000000ULL, "extent[1] dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000020000000ULL, "extent[1] len mismatch");
 
@@ -9964,12 +9964,12 @@ static int test_payload_memdev_release_dc(void)
 	/* Header (8 bytes) + 1 extent (24 bytes) */
 	ASSERT_EQ(payload_size, 8 + 24, "payload size mismatch");
 
-	extent_count = le32_to_cpu(*(leint32_t *)&payload[0]);
+	extent_count = read_le32(&payload[0]);
 	ASSERT_EQ(extent_count, 1, "extent count mismatch");
 	ASSERT_EQ(payload[4], 0x02, "flags mismatch");
 
-	dpa = le64_to_cpu(*(leint64_t *)&payload[8]);
-	len = le64_to_cpu(*(leint64_t *)&payload[16]);
+	dpa = read_le64(&payload[8]);
+	len = read_le64(&payload[16]);
 	ASSERT_TRUE(dpa == 0x0000300000000000ULL, "extent[0] dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000030000000ULL, "extent[0] len mismatch");
 
@@ -10025,14 +10025,14 @@ static int test_payload_fmapi_set_ld_allocations(void)
 	ASSERT_EQ(payload[1], 0, "start_ld_id mismatch");
 
 	/* Check first allocation at offset 4 */
-	r1 = le64_to_cpu(*(leint64_t *)&payload[4]);
-	r2 = le64_to_cpu(*(leint64_t *)&payload[12]);
+	r1 = read_le64(&payload[4]);
+	r2 = read_le64(&payload[12]);
 	ASSERT_EQ(r1, 0x100, "alloc[0] range_1 mismatch");
 	ASSERT_EQ(r2, 0x200, "alloc[0] range_2 mismatch");
 
 	/* Check second allocation at offset 4 + 16 = 20 */
-	r1 = le64_to_cpu(*(leint64_t *)&payload[20]);
-	r2 = le64_to_cpu(*(leint64_t *)&payload[28]);
+	r1 = read_le64(&payload[20]);
+	r2 = read_le64(&payload[28]);
 	ASSERT_EQ(r1, 0x300, "alloc[1] range_1 mismatch");
 	ASSERT_EQ(r2, 0x400, "alloc[1] range_2 mismatch");
 
@@ -10166,7 +10166,7 @@ static int test_payload_security_send(void)
 	ASSERT_EQ(payload_size, 8 + 16, "payload size mismatch");
 
 	ASSERT_EQ(payload[0], 0xEC, "security_protocol mismatch");
-	sp_specific = le16_to_cpu(*(leint16_t *)&payload[1]);
+	sp_specific = read_le16(&payload[1]);
 	ASSERT_EQ(sp_specific, 0x1234, "sp_specific mismatch");
 	/* Data starts at offset 8 */
 	ASSERT_EQ(payload[8], 0x77, "data[0] mismatch");
@@ -10217,7 +10217,7 @@ static int test_payload_media_operations_sanitize_max_ranges(void)
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 
-	dpa = le64_to_cpu(*(leint64_t *)&payload[8 + (SANITIZE_MAX_RANGES - 1) * 16]);
+	dpa = read_le64(&payload[8 + (SANITIZE_MAX_RANGES - 1) * 16]);
 	free(req);
 	free(payload);
 
@@ -10506,7 +10506,7 @@ static int test_payload_dc_response_max_extents(void)
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 		ASSERT_EQ(sent, 1, "expected one command sent");
 		ASSERT_EQ(payload_size, full, "payload size mismatch");
-		dpa = le64_to_cpu(*(leint64_t *)&dc_payload_buf[full - 24]);
+		dpa = read_le64(&dc_payload_buf[full - 24]);
 		ASSERT_TRUE(dpa == 0x1234000, "last extent mismatch");
 	}
 	return 0;
@@ -10599,7 +10599,7 @@ static int test_payload_initiate_dc_max_extents(void)
 		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 		ASSERT_EQ(sent, 1, "expected one command sent");
 		ASSERT_EQ(payload_size, full, "payload size mismatch");
-		dpa = le64_to_cpu(*(leint64_t *)&dc_payload_buf[full - 0x28]);
+		dpa = read_le64(&dc_payload_buf[full - 0x28]);
 		ASSERT_TRUE(dpa == 0x1234000, "last extent mismatch");
 	}
 	return 0;
@@ -10667,18 +10667,18 @@ static int test_payload_media_operations_sanitize(void)
 
 	ASSERT_EQ(payload[0], 0x00, "media_operation_class mismatch");
 	ASSERT_EQ(payload[1], 0x00, "media_operation_subclass mismatch");
-	count = le32_to_cpu(*(leint32_t *)&payload[4]);
+	count = read_le32(&payload[4]);
 	ASSERT_EQ(count, 2, "dpa_range_count mismatch");
 
 	/* First range at offset 8 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[8]);
-	len = le64_to_cpu(*(leint64_t *)&payload[16]);
+	dpa = read_le64(&payload[8]);
+	len = read_le64(&payload[16]);
 	ASSERT_TRUE(dpa == 0x0000400000000000ULL, "range[0] dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000010000000ULL, "range[0] len mismatch");
 
 	/* Second range at offset 8 + 16 = 24 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[24]);
-	len = le64_to_cpu(*(leint64_t *)&payload[32]);
+	dpa = read_le64(&payload[24]);
+	len = read_le64(&payload[32]);
 	ASSERT_TRUE(dpa == 0x0000500000000000ULL, "range[1] dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000020000000ULL, "range[1] len mismatch");
 
@@ -10763,9 +10763,9 @@ static int test_payload_set_feature(void)
 	/* feature_id(16) + flags(4) + offset(2) + version(1) + rsvd(9) + feature_data(8) = 40 */
 	ASSERT_EQ(payload_size, 32 + 8, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0xAB, "feature_id[0] mismatch");
-	flags = le32_to_cpu(*(leint32_t *)&payload[16]);
+	flags = read_le32(&payload[16]);
 	ASSERT_EQ(flags, 0x00000003, "flags mismatch");
-	offset = le16_to_cpu(*(leint16_t *)&payload[20]);
+	offset = read_le16(&payload[20]);
 	ASSERT_EQ(offset, 0x0100, "offset mismatch");
 	ASSERT_EQ(payload[22], 0x01, "version mismatch");
 	/* feature_data starts at offset 32 (after 16+4+2+1+9 = 32 bytes) */
@@ -10797,9 +10797,9 @@ static int test_payload_get_feature(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 21, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0xCD, "feature_id[0] mismatch");
-	offset = le16_to_cpu(*(leint16_t *)&payload[16]);
+	offset = read_le16(&payload[16]);
 	ASSERT_EQ(offset, 0x0200, "offset mismatch");
-	count = le16_to_cpu(*(leint16_t *)&payload[18]);
+	count = read_le16(&payload[18]);
 	ASSERT_EQ(count, 0x0040, "count mismatch");
 
 	return 0;
@@ -10940,8 +10940,8 @@ static int test_payload_memdev_get_dc_extent_list(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
-	cnt = le32_to_cpu(*(leint32_t *)&payload[0]);
-	start = le32_to_cpu(*(leint32_t *)&payload[4]);
+	cnt = read_le32(&payload[0]);
+	start = read_le32(&payload[4]);
 	ASSERT_EQ(cnt, 6, "extent_cnt mismatch");
 	ASSERT_EQ(start, 5, "start_extent_idx mismatch");
 
@@ -11060,19 +11060,19 @@ static int test_payload_fmapi_initiate_dc_add(void)
 	/* Header (32 bytes) + 1 extent (40 bytes) */
 	ASSERT_EQ(payload_size, 32 + 40, "payload size mismatch");
 
-	host_id = le16_to_cpu(*(leint16_t *)&payload[0]);
+	host_id = read_le16(&payload[0]);
 	ASSERT_EQ(host_id, 0x1234, "host_id mismatch");
 	ASSERT_EQ(payload[2], 0x01, "selection_policy mismatch");
 	ASSERT_EQ(payload[3], 0x02, "region_num mismatch");
-	length = le64_to_cpu(*(leint64_t *)&payload[4]);
+	length = read_le64(&payload[4]);
 	ASSERT_TRUE(length == 0x0000000100000000ULL, "length mismatch");
 	ASSERT_EQ(payload[12], 0xEE, "tag[0] mismatch");
-	ext_count = le32_to_cpu(*(leint32_t *)&payload[28]);
+	ext_count = read_le32(&payload[28]);
 	ASSERT_EQ(ext_count, 1, "ext_count mismatch");
 
 	/* Check extent at offset 32 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[32]);
-	len = le64_to_cpu(*(leint64_t *)&payload[40]);
+	dpa = read_le64(&payload[32]);
+	len = read_le64(&payload[40]);
 	ASSERT_TRUE(dpa == 0x0000600000000000ULL, "extent dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000040000000ULL, "extent len mismatch");
 
@@ -11112,18 +11112,18 @@ static int test_payload_fmapi_initiate_dc_release(void)
 	/* Header (32 bytes) + 1 extent (40 bytes) */
 	ASSERT_EQ(payload_size, 32 + 40, "payload size mismatch");
 
-	host_id = le16_to_cpu(*(leint16_t *)&payload[0]);
+	host_id = read_le16(&payload[0]);
 	ASSERT_EQ(host_id, 0x5678, "host_id mismatch");
 	ASSERT_EQ(payload[2], 0x03, "flags mismatch");
-	length = le64_to_cpu(*(leint64_t *)&payload[4]);
+	length = read_le64(&payload[4]);
 	ASSERT_TRUE(length == 0x0000000200000000ULL, "length mismatch");
 	ASSERT_EQ(payload[12], 0xDD, "tag[0] mismatch");
-	ext_count = le32_to_cpu(*(leint32_t *)&payload[28]);
+	ext_count = read_le32(&payload[28]);
 	ASSERT_EQ(ext_count, 1, "ext_count mismatch");
 
 	/* Check extent at offset 32 */
-	dpa = le64_to_cpu(*(leint64_t *)&payload[32]);
-	len = le64_to_cpu(*(leint64_t *)&payload[40]);
+	dpa = read_le64(&payload[32]);
+	len = read_le64(&payload[40]);
 	ASSERT_TRUE(dpa == 0x0000700000000000ULL, "extent dpa mismatch");
 	ASSERT_TRUE(len == 0x0000000080000000ULL, "extent len mismatch");
 
@@ -11171,11 +11171,11 @@ static int test_payload_fmapi_send_ld_cxlio_mem_request(void)
 	/* Header (16 bytes, CXL r4.0 Table 7-43) + data (8 bytes) */
 	ASSERT_EQ(payload_size, 16 + 8, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x03, "port_id mismatch");
-	ld_id = le16_to_cpu(*(leint16_t *)&payload[4]);
+	ld_id = read_le16(&payload[4]);
 	ASSERT_EQ(ld_id, 0x0102, "ld_id mismatch");
-	trans_len = le16_to_cpu(*(leint16_t *)&payload[6]);
+	trans_len = read_le16(&payload[6]);
 	ASSERT_EQ(trans_len, 8, "transaction_len mismatch");
-	trans_addr = le64_to_cpu(*(leint64_t *)&payload[8]);
+	trans_addr = read_le64(&payload[8]);
 	ASSERT_EQ(trans_addr, 0x1000, "transaction_addr mismatch");
 	ASSERT_EQ(payload[16], 0x99, "data[0] mismatch");
 
@@ -11201,7 +11201,7 @@ static int test_payload_event_notification(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 2, "payload size mismatch");
-	event = le16_to_cpu(*(leint16_t *)&payload[0]);
+	event = read_le16(&payload[0]);
 	ASSERT_EQ(event, 0x0003, "event mismatch");
 
 	return 0;
@@ -11231,7 +11231,7 @@ static int test_payload_event_notification_reserved(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 2, "payload size mismatch");
-	event = le16_to_cpu(*(leint16_t *)&payload[0]);
+	event = read_le16(&payload[0]);
 	ASSERT_EQ(event, 0x801f, "reserved event bits sent");
 
 	return 0;
@@ -11256,7 +11256,7 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 2, "payload size mismatch");
-	settings = le16_to_cpu(*(leint16_t *)&payload[0]);
+	settings = read_le16(&payload[0]);
 	ASSERT_EQ(settings, 0x1234, "event_interrupt_settings mismatch");
 
 	return 0;
@@ -11285,8 +11285,8 @@ static int test_payload_get_log_cel(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 24, "payload size mismatch");
-	offset = le32_to_cpu(*(leint32_t *)&payload[16]);
-	length = le32_to_cpu(*(leint32_t *)&payload[20]);
+	offset = read_le32(&payload[16]);
+	length = read_le32(&payload[20]);
 	ASSERT_EQ(offset, 0, "offset mismatch");
 	ASSERT_EQ(length, 8, "length mismatch");
 
@@ -11322,8 +11322,8 @@ static int test_payload_get_supported_features(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
-	count = le32_to_cpu(*(leint32_t *)&payload[0]);
-	start_idx = le16_to_cpu(*(leint16_t *)&payload[4]);
+	count = read_le32(&payload[0]);
+	start_idx = read_le16(&payload[4]);
 	ASSERT_EQ(count, 4, "count mismatch");
 	ASSERT_EQ(start_idx, 0, "starting_feature_index mismatch");
 
@@ -11357,10 +11357,10 @@ static int test_payload_memdev_media_operations_discovery(void)
 	ASSERT_EQ(payload_size, 12, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x01, "media_operation_class mismatch");
 	ASSERT_EQ(payload[1], 0x02, "media_operation_subclass mismatch");
-	dpa_range_count = le32_to_cpu(*(leint32_t *)&payload[4]);
+	dpa_range_count = read_le32(&payload[4]);
 	ASSERT_EQ(dpa_range_count, 0, "dpa_range_count mismatch");
-	start_index = le16_to_cpu(*(leint16_t *)&payload[8]);
-	num_ops = le16_to_cpu(*(leint16_t *)&payload[10]);
+	start_index = read_le16(&payload[8]);
+	num_ops = read_le16(&payload[10]);
 	ASSERT_EQ(start_index, 0, "start_index mismatch");
 	ASSERT_EQ(num_ops, 4, "num_ops mismatch");
 
@@ -11391,7 +11391,7 @@ static int test_payload_memdev_security_receive(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0xef, "security_protocol mismatch");
-	sp_specific = le16_to_cpu(*(leint16_t *)&payload[1]);
+	sp_specific = read_le16(&payload[1]);
 	ASSERT_EQ(sp_specific, 0x0201, "sp_specific mismatch");
 	/* Table 8-341: bytes 03h-07h are Reserved */
 	for (i = 3; i < 8; i++)
@@ -11482,7 +11482,7 @@ static int test_payload_fmapi_send_ppb_cxlio_config_request(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x05, "ppb_id mismatch");
-	trans_data = le32_to_cpu(*(leint32_t *)&payload[4]);
+	trans_data = read_le32(&payload[4]);
 	ASSERT_EQ(trans_data, 0x12345678, "transaction_data mismatch");
 
 	return 0;
@@ -11512,9 +11512,9 @@ static int test_payload_fmapi_send_ld_cxlio_config_request(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 12, "payload size mismatch");
 	ASSERT_EQ(payload[0], 0x03, "ppb_id mismatch");
-	ld_id = le16_to_cpu(*(leint16_t *)&payload[4]);
+	ld_id = read_le16(&payload[4]);
 	ASSERT_EQ(ld_id, 0x0102, "ld_id mismatch");
-	trans_data = le32_to_cpu(*(leint32_t *)&payload[8]);
+	trans_data = read_le32(&payload[8]);
 	ASSERT_EQ(trans_data, 0xAABBCCDD, "transaction_data mismatch");
 
 	return 0;
@@ -11615,7 +11615,7 @@ static int test_payload_fmapi_get_host_dc_region_config(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 4, "payload size mismatch");
-	host_id = le16_to_cpu(*(leint16_t *)&payload[0]);
+	host_id = read_le16(&payload[0]);
 	ASSERT_EQ(host_id, 0x0102, "host_id mismatch");
 	ASSERT_EQ(payload[2], 4, "region_cnt mismatch");
 	ASSERT_EQ(payload[3], 1, "start_region_id mismatch");
@@ -11645,7 +11645,7 @@ static int test_payload_fmapi_set_dc_region_config(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 16, "payload size mismatch");
 	ASSERT_EQ(payload[0], 2, "region_id mismatch");
-	block_size = le64_to_cpu(*(leint64_t *)&payload[4]);
+	block_size = read_le64(&payload[4]);
 	ASSERT_EQ(block_size, 0x100000, "block_size mismatch");
 	ASSERT_EQ(payload[12], 1, "sanitize_on_release mismatch");
 
@@ -11675,11 +11675,11 @@ static int test_payload_fmapi_get_dc_region_ext_list(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 12, "payload size mismatch");
-	host_id = le16_to_cpu(*(leint16_t *)&payload[0]);
+	host_id = read_le16(&payload[0]);
 	ASSERT_EQ(host_id, 0x0203, "host_id mismatch");
-	extent_count = le32_to_cpu(*(leint32_t *)&payload[4]);
+	extent_count = read_le32(&payload[4]);
 	ASSERT_EQ(extent_count, 8, "extent_count mismatch");
-	start_ext_index = le32_to_cpu(*(leint32_t *)&payload[8]);
+	start_ext_index = read_le32(&payload[8]);
 	ASSERT_EQ(start_ext_index, 4, "start_ext_index mismatch");
 
 	return 0;
@@ -11754,8 +11754,8 @@ static int test_payload_fmapi_dc_list_tags(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(payload_size, 8, "payload size mismatch");
-	start_idx = le32_to_cpu(*(leint32_t *)&payload[0]);
-	tags_count = le32_to_cpu(*(leint32_t *)&payload[4]);
+	start_idx = read_le32(&payload[0]);
+	tags_count = read_le32(&payload[4]);
 	ASSERT_EQ(start_idx, 5, "start_idx mismatch");
 	ASSERT_EQ(tags_count, 10, "tags_count mismatch");
 
@@ -12405,26 +12405,26 @@ static int test_response_memdev_get_dc_config(void)
 	p += 8;   /* skip rsvd */
 
 	/* Region config 0 */
-	*(leint64_t *)p = cpu_to_le64(0x100000000ULL); p += 8; /* base */
-	*(leint64_t *)p = cpu_to_le64(0x80000000ULL); p += 8;  /* decode_len */
-	*(leint64_t *)p = cpu_to_le64(0x80000000ULL); p += 8;  /* region_len */
-	*(leint64_t *)p = cpu_to_le64(0x40); p += 8;           /* block_size */
-	*(leint32_t *)p = cpu_to_le32(0); p += 4;              /* dsmadhandle */
+	write_le64(p, 0x100000000ULL); p += 8; /* base */
+	write_le64(p, 0x80000000ULL); p += 8;  /* decode_len */
+	write_le64(p, 0x80000000ULL); p += 8;  /* region_len */
+	write_le64(p, 0x40); p += 8;           /* block_size */
+	write_le32(p, 0); p += 4;              /* dsmadhandle */
 	*p++ = 0; p += 3;                                       /* flags + rsvd */
 
 	/* Region config 1 */
-	*(leint64_t *)p = cpu_to_le64(0x200000000ULL); p += 8; /* base */
-	*(leint64_t *)p = cpu_to_le64(0x40000000ULL); p += 8;  /* decode_len */
-	*(leint64_t *)p = cpu_to_le64(0x40000000ULL); p += 8;  /* region_len */
-	*(leint64_t *)p = cpu_to_le64(0x80); p += 8;           /* block_size */
-	*(leint32_t *)p = cpu_to_le32(0); p += 4;              /* dsmadhandle */
+	write_le64(p, 0x200000000ULL); p += 8; /* base */
+	write_le64(p, 0x40000000ULL); p += 8;  /* decode_len */
+	write_le64(p, 0x40000000ULL); p += 8;  /* region_len */
+	write_le64(p, 0x80); p += 8;           /* block_size */
+	write_le32(p, 0); p += 4;              /* dsmadhandle */
 	*p++ = 0; p += 3;                                       /* flags + rsvd */
 
 	/* Extents/tags fields immediately after 2 regions */
-	*(leint32_t *)p = cpu_to_le32(1024); p += 4; /* num_extents_supported */
-	*(leint32_t *)p = cpu_to_le32(512); p += 4;  /* num_extents_available */
-	*(leint32_t *)p = cpu_to_le32(256); p += 4;  /* num_tags_supported */
-	*(leint32_t *)p = cpu_to_le32(128);          /* num_tags_available */
+	write_le32(p, 1024); p += 4; /* num_extents_supported */
+	write_le32(p, 512); p += 4;  /* num_extents_available */
+	write_le32(p, 256); p += 4;  /* num_tags_supported */
+	write_le32(p, 128);          /* num_tags_available */
 
 	req.region_cnt = 8;
 	req.start_region_id = 0;
@@ -13469,9 +13469,9 @@ static int test_response_memdev_media_operations_discovery(void)
 	req.discovery_osa.num_ops = 2;
 
 	/* Header */
-	*(leint64_t *)p = cpu_to_le64(0x10000); p += 8; /* dpa_range_granularity */
-	*(leint16_t *)p = cpu_to_le16(4); p += 2;       /* total_supported_ops */
-	*(leint16_t *)p = cpu_to_le16(2); p += 2;       /* num_supported_ops */
+	write_le64(p, 0x10000); p += 8; /* dpa_range_granularity */
+	write_le16(p, 4); p += 2;       /* total_supported_ops */
+	write_le16(p, 2); p += 2;       /* num_supported_ops */
 
 	/* Entries immediately after header */
 	*p++ = 0x01; /* entry[0].media_op_class */
