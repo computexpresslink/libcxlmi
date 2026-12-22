@@ -24607,6 +24607,130 @@ static int test_counts_memdev(void)
 	return check_count_cases(cases, ARRAY_SIZE(cases));
 }
 
+/* the caller's request, for commands that send a list */
+static uint8_t count_req[0x1000];
+
+static int count_call_phys_port_state(struct cxlmi_endpoint *ep, uint32_t n,
+				      uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_phys_port_state_req *req =
+		(void *)count_req;
+	struct cxlmi_cmd_fmapi_get_phys_port_state_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	memset(count_req, 0, sizeof(count_req));
+	req->num_ports = n;
+	for (uint32_t i = 0; i < n; i++)
+		req->ports[i] = i;
+	rc = cxlmi_cmd_fmapi_get_phys_port_state(ep, NULL, req, ret);
+	*got = ret->num_ports;
+	return rc;
+}
+
+static int count_call_set_ld_allocations(struct cxlmi_endpoint *ep,
+					 uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_set_ld_allocations_req *req =
+		(void *)count_req;
+	struct cxlmi_cmd_fmapi_set_ld_allocations_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	memset(count_req, 0, sizeof(count_req));
+	req->number_ld = n;
+	rc = cxlmi_cmd_fmapi_set_ld_allocations(ep, NULL, req, ret);
+	*got = ret->number_ld;
+	return rc;
+}
+
+static int count_call_get_qos_allocated_bw(struct cxlmi_endpoint *ep,
+					   uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_qos_allocated_bw_req req = {
+		.number_ld = n,
+	};
+	struct cxlmi_cmd_fmapi_get_qos_allocated_bw_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_qos_allocated_bw(ep, NULL, &req, ret);
+	*got = ret->number_ld;
+	return rc;
+}
+
+static int count_call_set_qos_allocated_bw(struct cxlmi_endpoint *ep,
+					   uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_set_qos_allocated_bw_req *req =
+		(void *)count_req;
+	struct cxlmi_cmd_fmapi_set_qos_allocated_bw_rsp *ret =
+		(void *)count_ret;
+	int rc;
+
+	memset(count_req, 0, sizeof(count_req));
+	req->number_ld = n;
+	rc = cxlmi_cmd_fmapi_set_qos_allocated_bw(ep, NULL, req, ret);
+	*got = ret->number_ld;
+	return rc;
+}
+
+static int count_call_get_qos_bw_limit(struct cxlmi_endpoint *ep,
+				       uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_get_qos_bw_limit_req req = { .number_ld = n };
+	struct cxlmi_cmd_fmapi_get_qos_bw_limit_rsp *ret = (void *)count_ret;
+	int rc;
+
+	rc = cxlmi_cmd_fmapi_get_qos_bw_limit(ep, NULL, &req, ret);
+	*got = ret->number_ld;
+	return rc;
+}
+
+static int count_call_set_qos_bw_limit(struct cxlmi_endpoint *ep,
+				       uint32_t n, uint32_t *got)
+{
+	struct cxlmi_cmd_fmapi_set_qos_bw_limit_req *req = (void *)count_req;
+	struct cxlmi_cmd_fmapi_set_qos_bw_limit_rsp *ret = (void *)count_ret;
+	int rc;
+
+	memset(count_req, 0, sizeof(count_req));
+	req->number_ld = n;
+	rc = cxlmi_cmd_fmapi_set_qos_bw_limit(ep, NULL, req, ret);
+	*got = ret->number_ld;
+	return rc;
+}
+
+/*
+ * The physical switch and MLD component command sets' lists: Get
+ * Physical Port State's Number of Ports, "Number of port information
+ * blocks returned", of 10h (CXL r4.0 Tables 7-20, 7-21); Set LD
+ * Allocations' Number of LDs blocks of 10h (Tables 7-51, 7-49); and the
+ * Number of LDs fractions, of a byte, of Get and Set QoS Allocated BW and
+ * QoS BW Limit (Tables 7-55, 7-56, 7-58, 7-59). The library asks for no
+ * fewer than it sends: over the strict mock, as over MCTP, a reply with
+ * fewer already failed.
+ */
+static int test_counts_fmapi_switch_mld(void)
+{
+	static const struct count_case cases[] = {
+		{ "5101h", 0x51, 0x01, 0x04, 0x10, 0, 0x00, 1, 2,
+		  count_call_phys_port_state },
+		{ "5402h", 0x54, 0x02, 0x04, 0x10, 0, 0x00, 1, 2,
+		  count_call_set_ld_allocations },
+		{ "5406h", 0x54, 0x06, 0x02, 0x01, 0, 0x00, 1, 2,
+		  count_call_get_qos_allocated_bw },
+		{ "5407h", 0x54, 0x07, 0x02, 0x01, 0, 0x00, 1, 2,
+		  count_call_set_qos_allocated_bw },
+		{ "5408h", 0x54, 0x08, 0x02, 0x01, 0, 0x00, 1, 2,
+		  count_call_get_qos_bw_limit },
+		{ "5409h", 0x54, 0x09, 0x02, 0x01, 0, 0x00, 1, 2,
+		  count_call_set_qos_bw_limit },
+	};
+
+	return check_count_cases(cases, ARRAY_SIZE(cases));
+}
+
 int main(void)
 {
 	printf("==========================================================\n");
@@ -25379,6 +25503,7 @@ int main(void)
 	TEST_SUITE("Entry Counts");
 	RUN_TEST(test_counts_generic);
 	RUN_TEST(test_counts_memdev);
+	RUN_TEST(test_counts_fmapi_switch_mld);
 
 	printf("\n==========================================================\n");
 	printf("Results: %d passed, %d failed, %d total\n",

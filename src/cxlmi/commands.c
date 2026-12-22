@@ -4166,6 +4166,10 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 
 	if (!cci_list_fits(ep, "ports", rsp_pl->num_ports, in->num_ports))
 		return -EOVERFLOW;
+	/* 4, then blocks of 10h (Tables 7-20, 7-21) */
+	if (!cci_list_held(ep, "ports", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->ports), rsp_pl->num_ports, 0))
+		return -EPROTO;
 
 	ret->num_ports = rsp_pl->num_ports;
 	for (i = 0; i < rsp_pl->num_ports; i++) {
@@ -4898,6 +4902,13 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 		ret->number_ld = 0;
 		return -EOVERFLOW;
 	}
+	/* 4, then blocks of 10h (Tables 7-51, 7-49) */
+	if (!cci_list_held(ep, "LD entries", rsp, sizeof(*rsp_pl),
+			   sizeof(*rsp_pl->ld_allocation_list), ret->number_ld,
+			   0)) {
+		ret->number_ld = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->number_ld; i++) {
 		ret->ld_allocation_list[i].range_1_allocation_mult =
@@ -5073,6 +5084,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_qos_allocated_bw(struct cxlmi_endpoint *ep,
 		ret->number_ld = 0;
 		return -EOVERFLOW;
 	}
+	/* 2, then a byte per LD (Table 7-55) */
+	if (!cci_list_held(ep, "LD entries", rsp, sizeof(*rsp_pl), 1,
+			   ret->number_ld, 0)) {
+		ret->number_ld = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->number_ld; i++)
 		ret->qos_allocation_fraction[i] = rsp_pl->qos_allocation_fraction[i];
@@ -5130,6 +5147,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_allocated_bw(struct cxlmi_endpoint *ep,
 		ret->number_ld = 0;
 		return -EOVERFLOW;
 	}
+	/* 2, then a byte per LD (Table 7-56) */
+	if (!cci_list_held(ep, "LD entries", rsp, sizeof(*rsp_pl), 1,
+			   ret->number_ld, 0)) {
+		ret->number_ld = 0;
+		return -EPROTO;
+	}
 
 	for (i = 0; i < ret->number_ld; i++)
 		ret->qos_allocation_fraction[i] = rsp_pl->qos_allocation_fraction[i];
@@ -5182,6 +5205,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_qos_bw_limit(struct cxlmi_endpoint *ep,
 			   in->number_ld)) {
 		ret->number_ld = 0;
 		return -EOVERFLOW;
+	}
+	/* 2, then a byte per LD (Table 7-58) */
+	if (!cci_list_held(ep, "LD entries", rsp, sizeof(*rsp_pl), 1,
+			   ret->number_ld, 0)) {
+		ret->number_ld = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->number_ld; i++)
@@ -5239,6 +5268,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 			   in->number_ld)) {
 		ret->number_ld = 0;
 		return -EOVERFLOW;
+	}
+	/* 2, then a byte per LD (Table 7-59) */
+	if (!cci_list_held(ep, "LD entries", rsp, sizeof(*rsp_pl), 1,
+			   ret->number_ld, 0)) {
+		ret->number_ld = 0;
+		return -EPROTO;
 	}
 
 	for (i = 0; i < ret->number_ld; i++)
