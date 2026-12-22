@@ -114,3 +114,32 @@ jobs:
             -p build \
             --checks='-*,clang-analyzer-*,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
             --warnings-as-errors='*' {} +
+
+  gcc-analyzer:
+    name: GCC Analyzer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # gcc-14, the newest GCC in noble's archive (its default gcc is
+      # 13): each release's -fanalyzer finds more. libdbus enabled so
+      # that the D-Bus scan code is analysed too.
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson gcc-14 libdbus-1-dev
+
+      # --werror makes every analyzer report fail the build. The tests
+      # and examples are analysed with the library: their reports have
+      # been real bugs too.
+      - name: Configure
+        run: >
+          meson setup build -Dlibdbus=enabled --werror
+          -Dc_args='-fanalyzer'
+        env:
+          CC: gcc-14
+
+      - name: Build
+        run: meson compile -C build
