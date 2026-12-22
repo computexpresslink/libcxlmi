@@ -4164,6 +4164,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_identify_sw_device_rsp *)rsp->payload;
 
+	memset(ret, 0, sizeof(*ret));
 	ret->ingress_port_id = rsp_pl->ingress_port_id;
 	ret->num_physical_ports = rsp_pl->num_physical_ports;
 	ret->num_vcs = rsp_pl->num_vcs;
@@ -4235,6 +4236,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 
 	ret->num_ports = rsp_pl->num_ports;
 	for (i = 0; i < rsp_pl->num_ports; i++) {
+		memset(&ret->ports[i], 0, sizeof(ret->ports[i]));
 		ret->ports[i].port_id = rsp_pl->ports[i].port_id;
 		ret->ports[i].config_state = rsp_pl->ports[i].config_state;
 		ret->ports[i].conn_dev_mode = rsp_pl->ports[i].conn_dev_mode;
