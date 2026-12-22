@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-/* CXL r3.1 Figure 7-19: CCI Message Format */
+/* CXL r4.0 Figure 7-19 and Table 7-16: CCI Message Format */
 struct cxlmi_cci_msg {
 	uint8_t category;
 	uint8_t tag;
@@ -21,7 +21,7 @@ struct cxlmi_cci_msg {
 	uint8_t payload[];
 } __attribute__ ((packed));
 
-/* CXL r3.1 Section 8.2.9.1.1: Identify (Opcode 0001h) */
+/* CXL r4.0 Section 8.2.10.1.1: Identify (Opcode 0001h) */
 struct cxlmi_cmd_identify_rsp {
 	uint16_t vendor_id;
 	uint16_t device_id;
@@ -32,7 +32,7 @@ struct cxlmi_cmd_identify_rsp {
 	uint8_t component_type;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.1.2: Background Operation Status (Opcode 0002h) */
+/* CXL r4.0 Section 8.2.10.1.2: Background Operation Status (Opcode 0002h) */
 struct cxlmi_cmd_bg_op_status_rsp {
 	uint8_t status;
 	uint8_t rsvd;
@@ -41,12 +41,12 @@ struct cxlmi_cmd_bg_op_status_rsp {
 	uint16_t vendor_ext_status;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.1.3: Get Response Message Limit (Opcode 0003h) */
+/* CXL r4.0 Section 8.2.10.1.3: Get Response Message Limit (Opcode 0003h) */
 struct cxlmi_cmd_get_response_msg_limit_rsp {
 	uint8_t limit;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.1.4: Set Response Message Limit (Opcode 0004h) */
+/* CXL r4.0 Section 8.2.10.1.4: Set Response Message Limit (Opcode 0004h) */
 struct cxlmi_cmd_set_response_msg_limit_req {
 	uint8_t limit;
 } __attribute__((packed));
@@ -57,7 +57,7 @@ struct cxlmi_cmd_set_response_msg_limit_rsp {
 
 /*
  * Common Event Record Format
- * CXL r3.2 Section 8.2.10.2.1: Event Records; Table 8-55
+ * CXL r4.0 Section 8.2.10.2.1: Event Records; Table 8-221
  */
 struct cxlmi_event_record {
 	uint8_t uuid[0x10];
@@ -150,7 +150,7 @@ struct cxlmi_event_record {
 	{ 0xca, 0x95, 0xaf, 0xa7, 0xf1, 0x83, 0x40, 0x18, \
 	  0x8c, 0x2f, 0x95, 0x26, 0x8e, 0x10, 0x1a, 0x2a }
 
-/* CXL r3.1 Section 8.2.9.2.2: Get Event Records (Opcode 0100h) */
+/* CXL r4.0 Section 8.2.10.2.2: Get Event Records (Opcode 0100h) */
 struct cxlmi_cmd_get_event_records_req {
 	uint8_t event_log;
 } __attribute__((packed));
@@ -166,7 +166,7 @@ struct cxlmi_cmd_get_event_records_rsp {
 	struct cxlmi_event_record records[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.3: Clear Event Records (Opcode 0101h) */
+/* CXL r4.0 Section 8.2.10.2.3: Clear Event Records (Opcode 0101h) */
 struct cxlmi_cmd_clear_event_records_req {
 	uint8_t event_log;
 	uint8_t clear_flags;
@@ -175,7 +175,7 @@ struct cxlmi_cmd_clear_event_records_req {
 	uint16_t handles[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.4: Get Event Interrupt Policy (Opcode 0102h) */
+/* CXL r4.0 Section 8.2.10.2.4: Get Event Interrupt Policy (Opcode 0102h) */
 struct cxlmi_cmd_get_event_interrupt_policy_rsp {
 	uint8_t informational_settings;
 	uint8_t warning_settings;
@@ -184,7 +184,7 @@ struct cxlmi_cmd_get_event_interrupt_policy_rsp {
 	uint8_t dcd_settings;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.5: Set Event Interrupt Policy (Opcode 0103h) */
+/* CXL r4.0 Section 8.2.10.2.5: Set Event Interrupt Policy (Opcode 0103h) */
 struct cxlmi_cmd_set_event_interrupt_policy_req {
 	uint8_t informational_settings;
 	uint8_t warning_settings;
@@ -214,7 +214,7 @@ struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp {
 	uint16_t event_interrupt_settings;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.2.8: Event Notification (Opcode 0106h) */
+/* CXL r4.0 Section 8.2.10.2.8: Event Notification (Opcode 0106h) */
 struct cxlmi_cmd_event_notification_req {
 	uint16_t event;
 } __attribute__((packed));
@@ -283,7 +283,7 @@ struct cxlmi_cmd_set_gam_buffer_req {
 	uint64_t gam_buffer;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.3.1: Get FW Info (Opcode 0200h) */
+/* CXL r4.0 Section 8.2.10.3.1: Get FW Info (Opcode 0200h) */
 struct cxlmi_cmd_get_fw_info_rsp {
 	uint8_t slots_supported;
 	uint8_t slot_info;
@@ -295,7 +295,7 @@ struct cxlmi_cmd_get_fw_info_rsp {
 	char fw_rev4[0x10];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.3.2: Transfer FW (Opcode 0201) */
+/* CXL r4.0 Section 8.2.10.3.2: Transfer FW (Opcode 0201h) */
 struct cxlmi_cmd_transfer_fw_req {
 	uint8_t action;
 	uint8_t slot;
@@ -305,23 +305,23 @@ struct cxlmi_cmd_transfer_fw_req {
 	uint8_t data[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.3.3: Activate FW (Opcode 0202h) */
+/* CXL r4.0 Section 8.2.10.3.3: Activate FW (Opcode 0202h) */
 struct cxlmi_cmd_activate_fw_req {
 	uint8_t action;
 	uint8_t slot;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.4.1: Get Timestamp (Opcode 0300h) */
+/* CXL r4.0 Section 8.2.10.4.1: Get Timestamp (Opcode 0300h) */
 struct cxlmi_cmd_get_timestamp_rsp {
 	uint64_t timestamp;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.4.2: Set Timestamp (Opcode 0301h) */
+/* CXL r4.0 Section 8.2.10.4.2: Set Timestamp (Opcode 0301h) */
 struct cxlmi_cmd_set_timestamp_req {
 	uint64_t timestamp;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.1: Get Supported Logs (Opcode 0400h) */
+/* CXL r4.0 Section 8.2.10.5.1: Get Supported Logs (Opcode 0400h) */
 struct cxlmi_supported_log_entry {
 	uint8_t uuid[0x10];
 	uint32_t log_size;
@@ -396,7 +396,7 @@ struct cxlmi_cmd_get_supported_logs_rsp {
 	struct cxlmi_supported_log_entry entries[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.2: Get Log (Opcode 0401h) */
+/* CXL r4.0 Section 8.2.10.5.2: Get Log (Opcode 0401h) */
 struct cxlmi_cmd_get_log_req {
 	uint8_t uuid[0x10];
 	uint32_t offset;
@@ -413,7 +413,7 @@ struct cxlmi_cmd_get_log_cel_rsp {
 	uint16_t command_effect;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.3: Get Log Capabilities (Opcode 0402h) */
+/* CXL r4.0 Section 8.2.10.5.3: Get Log Capabilities (Opcode 0402h) */
 struct cxlmi_cmd_get_log_capabilities_req {
 	uint8_t uuid[0x10];
 } __attribute__((packed));
@@ -422,17 +422,17 @@ struct cxlmi_cmd_get_log_capabilities_rsp {
 	uint32_t parameter_flags;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.4: Clear Log (Opcode 0403h) */
+/* CXL r4.0 Section 8.2.10.5.4: Clear Log (Opcode 0403h) */
 struct cxlmi_cmd_clear_log_req {
 	uint8_t uuid[0x10];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.4: Populate Log (Opcode 0404h) */
+/* CXL r4.0 Section 8.2.10.5.5: Populate Log (Opcode 0404h) */
 struct cxlmi_cmd_populate_log_req {
 	uint8_t uuid[0x10];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.5.5: Get Supported Logs Sub-List (Opcode 0405h) */
+/* CXL r4.0 Section 8.2.10.5.6: Get Supported Logs Sub-List (Opcode 0405h) */
 struct cxlmi_cmd_get_supported_logs_sublist_req {
 	uint8_t max_supported_log_entries;
 	uint8_t start_log_entry_index;
@@ -447,7 +447,7 @@ struct cxlmi_cmd_get_supported_logs_sublist_rsp {
 	struct cxlmi_supported_log_entry entries[];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 8.2.10.6.1 Get Supported Features (Opcode 0500h) */
+/* CXL r4.0 Section 8.2.10.6.1 Get Supported Features (Opcode 0500h) */
 struct cxlmi_cmd_get_supported_features_req {
 	uint32_t count;
 	uint16_t starting_feature_index;
@@ -562,7 +562,7 @@ struct cxlmi_cmd_get_supported_features_rsp {
 	{ 0x14, 0x78, 0xad, 0x9d, 0xce, 0x00, 0x47, 0x33, \
 	  0x9d, 0xb8, 0xf3, 0x92, 0xa4, 0xc2, 0xd0, 0xcc }
 
-/* CXL r3.2 Section 8.2.10.6.2: Get Feature (Opcode 0501h) */
+/* CXL r4.0 Section 8.2.10.6.2: Get Feature (Opcode 0501h) */
 struct cxlmi_cmd_get_feature_req {
 	uint8_t feature_id[0x10];
 	uint16_t offset;
@@ -584,7 +584,7 @@ struct cxlmi_cmd_get_feature_rsp {
 	uint8_t feature_data[CXLMI_MAX_FEATURE_DATA_SIZE];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 8.2.10.6.3 Set Feature (Opcode 0502h) */
+/* CXL r4.0 Section 8.2.10.6.3 Set Feature (Opcode 0502h) */
 struct cxlmi_cmd_set_feature_req {
 	uint8_t feature_id[0x10];
 	uint32_t set_feature_flags;
@@ -663,7 +663,7 @@ struct cxlmi_cmd_memdev_identify_rsp {
 	uint16_t dc_event_log_size;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.2.1: Get Partition Info (Opcode 4100h) */
+/* CXL r4.0 Section 8.2.10.9.2.1: Get Partition Info (Opcode 4100h) */
 struct cxlmi_cmd_memdev_get_partition_info_rsp {
 	uint64_t active_vmem;
 	uint64_t active_pmem;
@@ -671,19 +671,19 @@ struct cxlmi_cmd_memdev_get_partition_info_rsp {
 	uint64_t next_pmem;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.2.2: Set Partition Info (Opcode 4101h) */
+/* CXL r4.0 Section 8.2.10.9.2.2: Set Partition Info (Opcode 4101h) */
 struct cxlmi_cmd_memdev_set_partition_info_req {
 	uint64_t volatile_capacity;
 	uint8_t flags;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.2.3: Get LSA (Opcode 4102h) */
+/* CXL r4.0 Section 8.2.10.9.2.3: Get LSA (Opcode 4102h) */
 struct cxlmi_cmd_memdev_get_lsa_req {
 	uint32_t offset;
 	uint32_t length;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.2.4: Set LSA (Opcode 4103h) */
+/* CXL r4.0 Section 8.2.10.9.2.4: Set LSA (Opcode 4103h) */
 struct cxlmi_cmd_memdev_set_lsa_req {
 	uint32_t offset;
 	uint32_t rsvd;
@@ -696,7 +696,7 @@ struct cxlmi_cmd_memdev_set_lsa_req {
  */
 #define CXLMI_DEVICE_TEMPERATURE_NOT_IMPLEMENTED 0x7FFF
 
-/* CXL r3.1 Section 8.2.9.9.3.1: Get Health Info (Opcode 4200h) */
+/* CXL r4.0 Section 8.2.10.9.3.1: Get Health Info (Opcode 4200h) */
 struct cxlmi_cmd_memdev_get_health_info_rsp {
 	uint8_t health_status;
 	uint8_t media_status;
@@ -709,7 +709,7 @@ struct cxlmi_cmd_memdev_get_health_info_rsp {
 } __attribute__((packed));
 
 /*
- * CXL r3.1 Section 8.2.9.9.3.2: Get Alert Config (Opcode 4201h)
+ * CXL r4.0 Section 8.2.10.9.3.2: Get Alert Configuration (Opcode 4201h)
  * The temperature thresholds are in degrees Celsius, as 2's complement
  * values (CXL r4.0 Table 8-316).
  */
@@ -727,7 +727,7 @@ struct cxlmi_cmd_memdev_get_alert_config_rsp {
 } __attribute__((packed));
 
 /*
- * CXL r3.1 Section 8.2.9.9.3.3: Set Alert Config (Opcode 4202h)
+ * CXL r4.0 Section 8.2.10.9.3.3: Set Alert Configuration (Opcode 4202h)
  * The temperature thresholds (CXL r4.0 Table 8-317) are those Get Alert
  * Config reports: degrees Celsius, as 2's complement values (Table 8-316).
  */
@@ -742,12 +742,12 @@ struct cxlmi_cmd_memdev_set_alert_config_req {
 	uint16_t corrected_persistent_mem_error_programmable_warning_threshold;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.3.4: Get Shutdown State (Opcode 4203h) */
+/* CXL r4.0 Section 8.2.10.9.3.4: Get Shutdown State (Opcode 4203h) */
 struct cxlmi_cmd_memdev_get_shutdown_state_rsp {
 	uint8_t state;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.3.5: Set Shutdown State (Opcode 4204h) */
+/* CXL r4.0 Section 8.2.10.9.3.5: Set Shutdown State (Opcode 4204h) */
 struct cxlmi_cmd_memdev_set_shutdown_state_req {
 	uint8_t state;
 } __attribute__((packed));
@@ -862,7 +862,7 @@ struct cxlmi_cmd_memdev_get_scan_media_results_rsp {
 #define CXLMI_SCAN_MEDIA_MORE_RECORDS		(1 << 0)
 #define CXLMI_SCAN_MEDIA_STOPPED_PREMATURELY	(1 << 1)
 
-/* CXL r3.2 Section 8.2.10.9.5.3 Media Operations (Opcode 4402h) */
+/* CXL r4.0 Section 8.2.10.9.5.3: Media Operation (Opcode 4402h) */
 struct cxlmi_cmd_memdev_media_operations_discovery_req {
 	uint8_t media_operation_class;
 	uint8_t media_operation_subclass;
@@ -899,12 +899,12 @@ struct cxlmi_cmd_memdev_media_operations_sanitize_req {
 	struct cxlmi_cmd_memdev_media_ops_dpa_range_list_entry dpa_range_list[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.6.1: Get Security State (Opcode 4500h) */
+/* CXL r4.0 Section 8.2.10.9.6.1: Get Security State (Opcode 4500h) */
 struct cxlmi_cmd_memdev_get_security_state_rsp {
 	uint32_t security_state;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.6.2: Set Passphrase (Opcode 4501h) */
+/* CXL r4.0 Section 8.2.10.9.6.2: Set Passphrase (Opcode 4501h) */
 struct cxlmi_cmd_memdev_set_passphrase_req {
 	uint8_t passphrase_type;
 	uint8_t rsvd[0x1F];
@@ -912,26 +912,26 @@ struct cxlmi_cmd_memdev_set_passphrase_req {
 	uint8_t new_passphrase[0x20];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.6.3: Disable Passphrase (Opcode 4502h) */
+/* CXL r4.0 Section 8.2.10.9.6.3: Disable Passphrase (Opcode 4502h) */
 struct cxlmi_cmd_memdev_disable_passphrase_req {
 	uint8_t passphrase_type;
 	uint8_t rsvd[0x1F];
 	uint8_t passphrase[0x20];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.6.4: Unlock (Opcode 4503h) */
+/* CXL r4.0 Section 8.2.10.9.6.4: Unlock (Opcode 4503h) */
 struct cxlmi_cmd_memdev_unlock_req {
 	uint8_t current_passphrase[0x20];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.6.6: Passphrase Secure Erase (Opcode 4505h) */
+/* CXL r4.0 Section 8.2.10.9.6.6: Passphrase Secure Erase (Opcode 4505h) */
 struct cxlmi_cmd_memdev_passphrase_secure_erase_req {
 	uint8_t passphrase_type;
 	uint8_t rsvd[0x1F];
 	uint8_t passphrase[0x20];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 8.2.10.9.7.1: Security Send Input Payload (Opcode 4600h) */
+/* CXL r4.0 Section 8.2.10.9.7.1: Security Send (Opcode 4600h) */
 struct cxlmi_cmd_memdev_security_send_req {
        uint8_t security_protocol;
        uint16_t sp_specific;
@@ -939,14 +939,14 @@ struct cxlmi_cmd_memdev_security_send_req {
        uint8_t data[];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 8.2.10.9.7.2: Security Receive Input Payload (Opcode 4601h) */
+/* CXL r4.0 Section 8.2.10.9.7.2: Security Receive (Opcode 4601h) */
 struct cxlmi_cmd_memdev_security_receive_req {
        uint8_t security_protocol;
        uint16_t sp_specific;
        uint8_t rsvd[0x5];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.8.1: Get SLD QoS Control (Opcode 4700h) */
+/* CXL r4.0 Section 8.2.10.9.8.1: Get SLD QoS Control (Opcode 4700h) */
 struct cxlmi_cmd_memdev_get_sld_qos_control_rsp {
 	uint8_t qos_telemetry_control;
 	uint8_t egress_moderate_percentage;
@@ -954,7 +954,7 @@ struct cxlmi_cmd_memdev_get_sld_qos_control_rsp {
 	uint8_t backpressure_sample_interval;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.8.2: Set SLD QoS Control (Opcode 4701h) */
+/* CXL r4.0 Section 8.2.10.9.8.2: Set SLD QoS Control (Opcode 4701h) */
 struct cxlmi_cmd_memdev_set_sld_qos_control_req {
 	uint8_t qos_telemetry_control;
 	uint8_t egress_moderate_percentage;
@@ -962,7 +962,7 @@ struct cxlmi_cmd_memdev_set_sld_qos_control_req {
 	uint8_t backpressure_sample_interval;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.8.3: Get SLD QoS Status (Opcode 4702h) */
+/* CXL r4.0 Section 8.2.10.9.8.3: Get SLD QoS Status (Opcode 4702h) */
 struct cxlmi_cmd_memdev_get_sld_qos_status_rsp {
 	uint8_t backpressure_avg_percentage;
 } __attribute__((packed));
@@ -1006,7 +1006,7 @@ struct cxlmi_cmd_memdev_get_dc_config_rsp {
  */
 #define CXLMI_DC_REGION_SANITIZE_ON_RELEASE	(1 << 0)
 
-/* CXL r3.1 Section 8.2.9.9.9.2 Get Dynamic Capacity Extent List (Opcode 4801h) */
+/* CXL r4.0 Section 8.2.10.9.9.2 Get Dynamic Capacity Extent List (Opcode 4801h) */
 struct cxlmi_cmd_memdev_get_dc_extent_list_req {
        uint32_t extent_count;
        uint32_t start_extent_index;
@@ -1026,7 +1026,7 @@ struct cxlmi_cmd_memdev_get_dc_extent_list_rsp {
        } __attribute__((packed)) extents[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.9.3 Add Dynamic Capacity Response (Opcode 4802h) */
+/* CXL r4.0 Section 8.2.10.9.9.3 Add Dynamic Capacity Response (Opcode 4802h) */
 struct cxlmi_cmd_memdev_add_dc_response_req {
 	uint32_t updated_extent_list_size;
 	uint8_t flags;
@@ -1038,7 +1038,7 @@ struct cxlmi_cmd_memdev_add_dc_response_req {
 	} __attribute__((packed)) extents[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 8.2.9.9.9.4 Release Dynamic Capacity (Opcode 4803h) */
+/* CXL r4.0 Section 8.2.10.9.9.4 Release Dynamic Capacity (Opcode 4803h) */
 struct cxlmi_cmd_memdev_release_dc_req {
 	uint32_t updated_extent_list_size;
 	uint8_t flags;
@@ -1531,7 +1531,7 @@ struct cxlmi_cmd_memdev_set_gdt_config_req {
 	struct cxlmi_cmd_memdev_gdt_entry entries[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
+/* CXL r4.0 Section 7.6.7.1.1: Identify Switch Device (Opcode 5100h) */
 struct cxlmi_cmd_fmapi_identify_sw_device_rsp {
 	uint8_t ingress_port_id;
 	uint8_t rsv1;
@@ -1596,7 +1596,7 @@ struct cxlmi_cmd_fmapi_get_phys_port_state_rsp {
 	struct cxlmi_cmd_fmapi_port_state_info_block ports[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.3: Physical Port Control (Opcode 5102h) */
+/* CXL r4.0 Section 7.6.7.1.3: Physical Port Control (Opcode 5102h) */
 struct cxlmi_cmd_fmapi_phys_port_control_req {
 	uint8_t ppb_id;
 	uint8_t port_opcode;
@@ -1649,17 +1649,17 @@ struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_rsp {
 	uint32_t return_data;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.5: Get Domain Validation SV State (Opcode 5104h) */
+/* CXL r4.0 Section 7.6.7.1.5: Get Domain Validation SV State (Opcode 5104h) */
 struct cxlmi_cmd_fmapi_get_domain_validation_sv_state_rsp {
 	uint8_t secret_value_state;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.6: Set Domain Validation SV (Opcode 5105h) */
+/* CXL r4.0 Section 7.6.7.1.6: Set Domain Validation SV (Opcode 5105h) */
 struct cxlmi_cmd_fmapi_set_domain_validation_sv_req {
 	uint8_t secret_value_uuid[0x10];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.7: Get VCS Domain Validation SV State (Opcode 5106h) */
+/* CXL r4.0 Section 7.6.7.1.7: Get VCS Domain Validation SV State (Opcode 5106h) */
 struct cxlmi_cmd_fmapi_get_vcs_domain_validation_sv_state_req {
 	uint8_t vcs_id;
 } __attribute__((packed));
@@ -1668,7 +1668,7 @@ struct cxlmi_cmd_fmapi_get_vcs_domain_validation_sv_state_rsp {
 	uint8_t secret_value_state;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.1.8: Get Domain Validation SV (Opcode 5107h) */
+/* CXL r4.0 Section 7.6.7.1.8: Get Domain Validation SV (Opcode 5107h) */
 struct cxlmi_cmd_fmapi_get_domain_validation_sv_req {
 	uint8_t vcs_id;
 } __attribute__((packed));
@@ -1725,7 +1725,7 @@ struct cxlmi_cmd_fmapi_get_vcs_info_rsp {
 	uint8_t vcs_info_list[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.2.2: BindvPPB (Opcode 5201h) */
+/* CXL r4.0 Section 7.6.7.2.2: Bind vPPB (Opcode 5201h) */
 struct cxlmi_cmd_fmapi_bind_vppb_req {
 	uint8_t vcs_id;
 	uint8_t vppb_id;
@@ -1734,7 +1734,7 @@ struct cxlmi_cmd_fmapi_bind_vppb_req {
 	uint16_t ld_id;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.2.3: UnbindvPPB (Opcode 5202h) */
+/* CXL r4.0 Section 7.6.7.2.3: Unbind vPPB (Opcode 5202h) */
 struct cxlmi_cmd_fmapi_unbind_vppb_req {
 	uint8_t vcs_id;
 	uint8_t vppb_id;
@@ -1786,14 +1786,14 @@ struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp {
 	uint8_t return_data[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.1: Get LD Info (Opcode 5400h) */
+/* CXL r4.0 Section 7.6.7.4.1: Get LD Info (Opcode 5400h) */
 struct cxlmi_cmd_fmapi_get_ld_info_rsp {
 	uint64_t memory_size;
 	uint16_t ld_count;
 	uint8_t qos_telemetry_capability;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.2: Get LD Allocations (Opcode 5401h) */
+/* CXL r4.0 Section 7.6.7.4.2: Get LD Allocations (Opcode 5401h) */
 struct cxlmi_cmd_fmapi_get_ld_allocations_req {
 	uint8_t start_ld_id;
 	uint8_t ld_allocation_list_limit;
@@ -1812,7 +1812,7 @@ struct cxlmi_cmd_fmapi_get_ld_allocations_rsp {
 	struct cxlmi_cmd_fmapi_ld_allocations_list ld_allocation_list[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.3: Set LD Allocations (Opcode 5402h) */
+/* CXL r4.0 Section 7.6.7.4.3: Set LD Allocations (Opcode 5402h) */
 struct cxlmi_cmd_fmapi_set_ld_allocations_req {
 	uint8_t number_ld;
 	uint8_t start_ld_id;
@@ -1827,7 +1827,7 @@ struct cxlmi_cmd_fmapi_set_ld_allocations_rsp {
 	struct cxlmi_cmd_fmapi_ld_allocations_list ld_allocation_list[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.4: Get QoS Control (Opcode 5403h) */
+/* CXL r4.0 Section 7.6.7.4.4: Get QoS Control (Opcode 5403h) */
 struct cxlmi_cmd_fmapi_get_qos_control_rsp {
 	uint8_t qos_telemetry_control;
 	uint8_t egress_moderate_percentage;
@@ -1837,7 +1837,7 @@ struct cxlmi_cmd_fmapi_get_qos_control_rsp {
 	uint8_t completion_collection_interval;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.5: Set QoS Control (Opcode 5404h) */
+/* CXL r4.0 Section 7.6.7.4.5: Set QoS Control (Opcode 5404h) */
 struct cxlmi_cmd_fmapi_set_qos_control_req {
 	uint8_t qos_telemetry_control;
 	uint8_t egress_moderate_percentage;
@@ -1856,12 +1856,12 @@ struct cxlmi_cmd_fmapi_set_qos_control_rsp {
 	uint8_t completion_collection_interval;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.6: Get QoS Status (Opcode 5405h) */
+/* CXL r4.0 Section 7.6.7.4.6: Get QoS Status (Opcode 5405h) */
 struct cxlmi_cmd_fmapi_get_qos_status_rsp {
 	uint8_t backpressure_avg_percentage;
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.7: Get QoS Allocated BW (Opcode 5406h) */
+/* CXL r4.0 Section 7.6.7.4.7: Get QoS Allocated BW (Opcode 5406h) */
 struct cxlmi_cmd_fmapi_get_qos_allocated_bw_req {
 	uint8_t number_ld;
 	uint8_t start_ld_id;
@@ -1873,7 +1873,7 @@ struct cxlmi_cmd_fmapi_get_qos_allocated_bw_rsp {
 	uint8_t qos_allocation_fraction[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.8: Set QoS Allocated BW (Opcode 5407h) */
+/* CXL r4.0 Section 7.6.7.4.8: Set QoS Allocated BW (Opcode 5407h) */
 struct cxlmi_cmd_fmapi_set_qos_allocated_bw_req {
 	uint8_t number_ld;
 	uint8_t start_ld_id;
@@ -1886,7 +1886,7 @@ struct cxlmi_cmd_fmapi_set_qos_allocated_bw_rsp {
 	uint8_t qos_allocation_fraction[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.9: Get QoS BW Limit (Opcode 5408h) */
+/* CXL r4.0 Section 7.6.7.4.9: Get QoS BW Limit (Opcode 5408h) */
 struct cxlmi_cmd_fmapi_get_qos_bw_limit_req {
 	uint8_t number_ld;
 	uint8_t start_ld_id;
@@ -1898,7 +1898,7 @@ struct cxlmi_cmd_fmapi_get_qos_bw_limit_rsp {
 	uint8_t qos_limit_fraction[];
 } __attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.4.10: Set QoS BW Limit (Opcode 5409h) */
+/* CXL r4.0 Section 7.6.7.4.10: Set QoS BW Limit (Opcode 5409h) */
 struct cxlmi_cmd_fmapi_set_qos_bw_limit_req {
 	uint8_t number_ld;
 	uint8_t start_ld_id;
@@ -1911,7 +1911,7 @@ struct cxlmi_cmd_fmapi_set_qos_bw_limit_rsp {
 	uint8_t qos_limit_fraction[];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.5.1: Get Multi-Headed Info (Opcode 5500h) */
+/* CXL r4.0 Section 7.6.7.5.1: Get Multi-Headed Info (Opcode 5500h) */
 struct cxlmi_cmd_fmapi_get_multiheaded_info_req {
 	uint8_t start_ld_id;
 	uint8_t ld_map_list_limit;
@@ -1952,7 +1952,7 @@ struct cxlmi_cmd_fmapi_get_head_info_rsp {
 	struct cxlmi_cmd_fmapi_get_head_info_blkfmt head_info_list[];
 } __attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.1: Get DCD Info (Opcode 5600h) */
+/* CXL r4.0 Section 7.6.7.6.1: Get DCD Info (Opcode 5600h) */
 struct cxlmi_cmd_fmapi_get_dcd_info_rsp {
 	uint8_t num_hosts;
 	uint8_t num_supported_dc_regions;
@@ -2042,7 +2042,7 @@ struct cxlmi_cmd_fmapi_set_dc_region_config_rsp {
 	uint8_t rsvd2[3];
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.4 Get DC Region Extent Lists (Opcode 5603h) */
+/* CXL r4.0 Section 7.6.7.6.4 Get DC Region Extent Lists (Opcode 5603h) */
 struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req {
 	uint16_t host_id;
 	uint8_t rsvd[2];
@@ -2067,7 +2067,7 @@ struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp {
        } __attribute__((packed)) extents[];
 }__attribute__((packed));
 
-/* CXL r3.1 Section 7.6.7.6.5 Initiate Dynamic Capacity Add (Opcode 5604h) */
+/* CXL r4.0 Section 7.6.7.6.5 Initiate Dynamic Capacity Add (Opcode 5604h) */
 struct cxlmi_cmd_fmapi_initiate_dc_add_req {
 	uint16_t host_id;
 	uint8_t selection_policy;
@@ -2084,7 +2084,7 @@ struct cxlmi_cmd_fmapi_initiate_dc_add_req {
        } __attribute__((packed)) extents[];
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.6 Initiate Dynamic Capacity Release (Opcode 5605h) */
+/* CXL r4.0 Section 7.6.7.6.6 Initiate Dynamic Capacity Release (Opcode 5605h) */
 struct cxlmi_cmd_fmapi_initiate_dc_release_req {
 	uint16_t host_id;
 	uint8_t flags;
@@ -2117,7 +2117,7 @@ struct cxlmi_cmd_fmapi_dc_remove_reference_req {
 	uint8_t tag[0x10];
 }__attribute__((packed));
 
-/* CXL r3.2 Section 7.6.7.6.9 Dynamic Capacity List Tags (Opcode 5608h) */
+/* CXL r4.0 Section 7.6.7.6.9 Dynamic Capacity List Tags (Opcode 5608h) */
 struct cxlmi_cmd_fmapi_dc_list_tags_req {
 	uint32_t start_idx;
 	uint32_t tags_count;

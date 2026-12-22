@@ -223,7 +223,7 @@ def main():
 Fixed-size byte-strings are not automatically 0-padded. For example, take the
 set_passphrase request struct:
 ```C
-/* CXL r3.1 Section 8.2.9.9.6.2: Set Passphrase (Opcode 4501h) */
+/* CXL r4.0 Section 8.2.10.9.6.2: Set Passphrase (Opcode 4501h) */
 struct cxlmi_cmd_memdev_set_passphrase_req {
 	uint8_t passphrase_type;
 	uint8_t rsvd[0x1F];
