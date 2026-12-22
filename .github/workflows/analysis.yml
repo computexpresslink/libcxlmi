@@ -55,17 +55,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # scan-build 19, not the runner's default clang-tools (18 on
+      # ubuntu-24.04): 18 missed unix.Errno reports that 19 makes, and
+      # the job should find what a developer's scan-build-19 finds.
+      # clang-tools-19 is in ubuntu-24.04's own archive (universe).
+      # Moving to a newer one is a deliberate bump, after checking that
+      # the code is clean with it.
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y meson clang clang-tools libdbus-1-dev
+          sudo apt-get install -y meson clang-19 clang-tools-19 libdbus-1-dev
 
       - name: Run Clang Static Analyzer
         run: |
           # Exclude meson-private to avoid false positives from meson's test files
-          scan-build --status-bugs --exclude build/meson-private \
+          scan-build-19 --status-bugs --exclude build/meson-private \
             meson setup build -Dlibdbus=enabled
-          scan-build --status-bugs --exclude build/meson-private \
+          scan-build-19 --status-bugs --exclude build/meson-private \
             -o scan-results meson compile -C build 2>&1 || {
             echo "=== Static Analysis Errors Found ==="
             echo ""
