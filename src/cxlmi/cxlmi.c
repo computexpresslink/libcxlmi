@@ -49,19 +49,6 @@
 #define MCTP_DEFAULT_TIMEOUT 3000
 #define MCTP_MAX_TIMEOUT 6000
 
-static bool cxlmi_probe_enabled_default(void)
-{
-	char *val;
-
-	val = getenv("LIBCXLMI_PROBE_ENABLED");
-	if (!val)
-		return true;
-
-	return strcmp(val, "0") &&
-		strcasecmp(val, "false") &&
-		strncasecmp(val, "disable", 7);
-}
-
 CXLMI_EXPORT struct cxlmi_ctx *cxlmi_new_ctx(FILE *fp, int log_level)
 {
 	struct cxlmi_ctx *ctx;
@@ -72,7 +59,7 @@ CXLMI_EXPORT struct cxlmi_ctx *cxlmi_new_ctx(FILE *fp, int log_level)
 
 	ctx->fp = fp ? fp : stderr;
 	ctx->log_level = log_level;
-	ctx->probe_enabled = cxlmi_probe_enabled_default();
+	ctx->probe_enabled = true;
 	list_head_init(&ctx->endpoints);
 
 	return ctx;

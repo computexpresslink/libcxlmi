@@ -128,9 +128,8 @@ one). For example, the same MCTP endpoint cannot be opened twice:
 
 By default, opening an MCTP endpoint also probes it, to learn which CXL
 component it belongs to: a Switch or a Type 3 device. Probing can be
-disabled with `cxlmi_set_probe_enabled()` or the `$LIBCXLMI_PROBE_ENABLED`
-environment variable, for example to avoid the Identify command it sends,
-or to keep FM-API disabled.
+disabled with `cxlmi_set_probe_enabled()`, for example to avoid the
+Identify command it sends, or to keep FM-API disabled.
 
 A probe that fails does not fail the open: the endpoint is opened with
 FM-API off. That is the case when the component answers Identify with

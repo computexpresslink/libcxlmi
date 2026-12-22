@@ -2829,6 +2829,52 @@ static void test_probe_gfd(void)
 }
 
 /*
+ * Only cxlmi_set_probe_enabled() turns the probe off: a new context
+ * probes whatever the environment says.
+ */
+static void test_probe_env(void)
+{
+	static const char *const values[] = { "0", "false", "disabled" };
+	const char *was = getenv("LIBCXLMI_PROBE_ENABLED");
+	char *saved = was ? strdup(was) : NULL;
+	struct cxlmi_endpoint *ep;
+	struct cxlmi_ctx *ctx;
+	size_t i;
+
+	if (was && !saved) {
+		check(false, "cannot save LIBCXLMI_PROBE_ENABLED");
+		return;
+	}
+
+	for (i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+		if (setenv("LIBCXLMI_PROBE_ENABLED", values[i], 1)) {
+			check(false, "cannot set LIBCXLMI_PROBE_ENABLED");
+			break;
+		}
+		ctx = cxlmi_new_ctx(stderr, LOG_ERR);
+		if (!ctx) {
+			check(false, "cannot create a context");
+			break;
+		}
+		fake_reset();
+		fake.inner_pl = identify_pl(0x03);
+		ep = cxlmi_open_mctp(ctx, 1, 44);
+		check(ep && fake.inner_opcode == 0x0001 &&
+		      cxlmi_endpoint_has_fmapi(ep),
+		      "open, LIBCXLMI_PROBE_ENABLED=%s: %s, opcode %04x, FM-API %s",
+		      values[i], ep ? "opened" : "not opened",
+		      fake.inner_opcode & 0xffff, ep ? onoff(ep) : "-");
+		cxlmi_free_ctx(ctx);
+	}
+
+	if (saved)
+		setenv("LIBCXLMI_PROBE_ENABLED", saved, 1);
+	else
+		unsetenv("LIBCXLMI_PROBE_ENABLED");
+	free(saved);
+}
+
+/*
  * The proxy hop, CXLMI_TUNNEL_HOP_GAE_PROXY: a command to a GFD sent from a
  * host through its GAE in Proxy GFD Management Command (5809h), CXL r4.0
  * Section 7.7.14.10, its completion polled with Get Proxy Thread Status
@@ -3436,6 +3482,7 @@ int main(void)
 	test_probe_open_failed();
 	test_probe(&e);
 	test_probe_gfd();
+	test_probe_env();
 	test_logging(&e);
 	test_cxl_test_options(&e);
 	test_endpoint_getters(&e);
