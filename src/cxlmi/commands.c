@@ -5860,6 +5860,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoin
 	return rc;
 }
 
+/*
+ * CXL r4.0 Tables 7-72 and 7-73 2h: the Selection or Removal Policy is
+ * bits 3:0; Forced Removal and Sanitize on Release are bits 4 and 5 of
+ * 5605h's Flags. Bits 7:4 of 5604h's byte, and bits 7:6 of 5605h's, are
+ * reserved.
+ */
+#define DC_POLICY_MASK			0x0f
+#define DC_RELEASE_FLAGS_DEFINED	0x3f
+
 CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_fmapi_initiate_dc_add_req *in)
@@ -5888,14 +5897,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, req_pl_size, DCD_MANAGEMENT, INITIATE_DC_ADD);
 	req_pl = (struct cxlmi_cmd_fmapi_initiate_dc_add_req *)req->payload;
 	req_pl->host_id = cpu_to_le16(in->host_id);
-	req_pl->selection_policy = in->selection_policy;
+	req_pl->selection_policy = in->selection_policy & DC_POLICY_MASK;
 	req_pl->region_num = in->region_num;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
 	req_pl->extent_count = cpu_to_le32(in->extent_count);
 
 	for (i = 0; i < in->extent_count; i++) {
-		req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
+		req_pl->extents[i].start_dpa =
+			cpu_to_le64(in->extents[i].start_dpa & DC_EXTENT_DPA_MASK);
 		req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
 		memcpy(req_pl->extents[i].tag, in->extents[i].tag, 0x10);
 		req_pl->extents[i].shared_seq = cpu_to_le16(in->extents[i].shared_seq);
@@ -5936,13 +5946,14 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, req_pl_size, DCD_MANAGEMENT, INITIATE_DC_RELEASE);
 	req_pl = (struct cxlmi_cmd_fmapi_initiate_dc_release_req *)req->payload;
 	req_pl->host_id = cpu_to_le16(in->host_id);
-	req_pl->flags = in->flags;
+	req_pl->flags = in->flags & DC_RELEASE_FLAGS_DEFINED;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
 	req_pl->extent_count = cpu_to_le32(in->extent_count);
 
 	for (i = 0; i < in->extent_count; i++) {
-		req_pl->extents[i].start_dpa = cpu_to_le64(in->extents[i].start_dpa);
+		req_pl->extents[i].start_dpa =
+			cpu_to_le64(in->extents[i].start_dpa & DC_EXTENT_DPA_MASK);
 		req_pl->extents[i].len = cpu_to_le64(in->extents[i].len);
 		memcpy(req_pl->extents[i].tag, in->extents[i].tag, 0x10);
 		req_pl->extents[i].shared_seq = cpu_to_le16(in->extents[i].shared_seq);

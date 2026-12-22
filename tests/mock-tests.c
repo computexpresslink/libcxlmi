@@ -16868,7 +16868,7 @@ static int test_endian_fmapi_initiate_dc_add_request(void)
 	req->length = 0x123456789ABCDEF0ULL;
 	req->extent_count = 1;
 
-	req->extents[0].start_dpa = 0xFEDCBA9876543210ULL;
+	req->extents[0].start_dpa = 0xFEDCBA9876543240ULL;
 	req->extents[0].len = 0x1122334455667788ULL;
 	req->extents[0].shared_seq = 0xBEEF;
 
@@ -16908,7 +16908,7 @@ static int test_endian_fmapi_initiate_dc_add_request(void)
 	ASSERT_EQ(payload[31], 0x00, "extent_count byte 3 wrong");
 
 	/* Check extent[0].start_dpa (64-bit LE at offset 32) */
-	ASSERT_EQ(payload[32], 0x10, "extent[0].start_dpa byte 0 wrong");
+	ASSERT_EQ(payload[32], 0x40, "extent[0].start_dpa byte 0 wrong");
 	ASSERT_EQ(payload[33], 0x32, "extent[0].start_dpa byte 1 wrong");
 	ASSERT_EQ(payload[34], 0x54, "extent[0].start_dpa byte 2 wrong");
 	ASSERT_EQ(payload[35], 0x76, "extent[0].start_dpa byte 3 wrong");
@@ -16953,7 +16953,7 @@ static int test_endian_fmapi_initiate_dc_release_request(void)
 	req->length = 0xCAFEBABE12345678ULL;
 	req->extent_count = 1;
 
-	req->extents[0].start_dpa = 0xABCDEF0123456789ULL;
+	req->extents[0].start_dpa = 0xABCDEF01234567C0ULL;
 	req->extents[0].len = 0x9876543210FEDCBAULL;
 	req->extents[0].shared_seq = 0xF00D;
 
@@ -16988,7 +16988,7 @@ static int test_endian_fmapi_initiate_dc_release_request(void)
 	ASSERT_EQ(payload[29], 0x00, "extent_count byte 1 wrong");
 
 	/* Check extent[0].start_dpa (64-bit LE at offset 32) */
-	ASSERT_EQ(payload[32], 0x89, "extent[0].start_dpa byte 0 wrong");
+	ASSERT_EQ(payload[32], 0xC0, "extent[0].start_dpa byte 0 wrong");
 	ASSERT_EQ(payload[33], 0x67, "extent[0].start_dpa byte 1 wrong");
 	ASSERT_EQ(payload[34], 0x45, "extent[0].start_dpa byte 2 wrong");
 	ASSERT_EQ(payload[35], 0x23, "extent[0].start_dpa byte 3 wrong");

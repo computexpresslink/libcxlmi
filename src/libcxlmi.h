@@ -2650,6 +2650,14 @@ int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret);
+/*
+ * Initiate Dynamic Capacity Add (5604h) and Initiate Dynamic Capacity
+ * Release (5605h) send bits 7:4 of the Selection Policy byte, bits 7:6 of
+ * the release Flags, and bits 5:0 of each extent's Starting DPA, which are
+ * reserved, as 0 (CXL r4.0 Tables 7-72, 7-73 and 8-230). The rest is sent
+ * as given, whatever the policy: Extent Count and the extents too, which
+ * the specification has present only for Prescriptive.
+ */
 int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_initiate_dc_add_req *in);
