@@ -11088,6 +11088,78 @@ static int test_payload_send_ld_cxlio_mem_request_write(void)
 	return 0;
 }
 
+/*
+ * Transaction Length is "up to a maximum of 4 KB (1000h)" (CXL r4.0 Table
+ * 7-43), for the device to enforce: a longer one is sent as given, with
+ * as many bytes of a write's Transaction Data, and a read has room for as
+ * many bytes of Return Data. Nothing is cut to 4 KB behind the caller.
+ */
+static int test_payload_send_ld_cxlio_mem_request_past_4k(void)
+{
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *req;
+	struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_rsp *ret;
+	const size_t len = 0x1001;
+	size_t req_buf_sz = sizeof(*req) + len, ret_buf_sz = sizeof(*ret) + len;
+	size_t payload_size = 0x10 + len + 1, reply_sz = 4 + len;
+	uint8_t *payload, *reply;
+	int rc_wr, rc_rd;
+	uint16_t trans_len = 0, rd_size;
+	uint8_t last_wr = 0, last_rd;
+
+	req = calloc(1, req_buf_sz);
+	ret = calloc(1, ret_buf_sz);
+	payload = calloc(1, payload_size);
+	reply = calloc(1, reply_sz);
+	if (!req || !ret || !payload || !reply || setup()) {
+		free(req);
+		free(ret);
+		free(payload);
+		free(reply);
+		ASSERT_TRUE(0, "setup failed");
+	}
+
+	/* a write of 1001h bytes */
+	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields,
+			       CXLMI_CXLIO_TRANSACTION_WRITE);
+	req->transaction_len = len;
+	memset(req->transaction_data, 0x77, len);
+	write_le16(reply, len);
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, 4);
+	rc_wr = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req,
+							  ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+				    &payload_size);
+	if (payload_size == 0x10 + len) {
+		trans_len = read_le16(&payload[6]);
+		last_wr = payload[0x10 + len - 1];
+	}
+
+	/* a read of 1001h bytes, all returned */
+	CXLMI_CXLIO_FIELDS_SET(req->transaction_fields, 0);
+	memset(&reply[4], 0x66, len);
+	cxlmi_mock_set_response(test_ep, 0x53, 0x02, CXLMI_RET_SUCCESS,
+				reply, reply_sz);
+	rc_rd = cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(test_ep, NULL, req,
+							  ret);
+	teardown();
+	rd_size = ret->return_size;
+	last_rd = ret->return_data[len - 1];
+	free(req);
+	free(ret);
+	free(payload);
+	free(reply);
+
+	ASSERT_EQ(rc_wr, CXLMI_RET_SUCCESS, "write failed");
+	ASSERT_EQ(payload_size, 0x10 + len, "write payload size");
+	ASSERT_EQ(trans_len, len, "Transaction Length");
+	ASSERT_EQ(last_wr, 0x77, "last byte of Transaction Data");
+	ASSERT_EQ(rc_rd, CXLMI_RET_SUCCESS, "read failed");
+	ASSERT_EQ(rd_size, len, "Return Size");
+	ASSERT_EQ(last_rd, 0x66, "last byte of Return Data");
+	return 0;
+}
+
 /* Get DC Configuration reports each region's Flags (CXL r4.0 Table 8-347). */
 static int test_payload_memdev_get_dc_config_flags(void)
 {
@@ -25874,6 +25946,7 @@ int main(void)
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_read);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_bad_return_size);
 	RUN_TEST(test_payload_send_ld_cxlio_mem_request_write);
+	RUN_TEST(test_payload_send_ld_cxlio_mem_request_past_4k);
 	RUN_TEST(test_payload_memdev_get_dc_config_flags);
 	RUN_TEST(test_payload_dc_response_max_extents);
 	RUN_TEST(test_payload_dc_response_too_many_extents);
