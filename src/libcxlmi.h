@@ -749,8 +749,8 @@ const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
  * enum cxlmi_tunnel_hop_type - How one hop of a tunnel reaches its target
  * @CXLMI_TUNNEL_HOP_NONE: no hop: the path ends here
  * @CXLMI_TUNNEL_HOP_PORT: Tunnel Management Command (5300h), Target Type
- *	0h, to the egress port @id (0-255) of a switch: the FM-owned LD of
- *	the MLD on that port, or the device there
+ *	0h, to the egress port @id (0-255) of a switch, an MLD Port: the
+ *	FM-owned LD of the MLD on that port
  * @CXLMI_TUNNEL_HOP_LD: Tunnel Management Command (5300h), Target Type 0h,
  *	to LD-ID @id (0-255) of an MLD
  * @CXLMI_TUNNEL_HOP_LD_POOL: Tunnel Management Command (5300h), Target
