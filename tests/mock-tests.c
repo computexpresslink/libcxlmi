@@ -10101,7 +10101,7 @@ static int test_payload_clear_poison(void)
 	uint64_t addr;
 	int rc;
 
-	req.clear_poison_phy_addr = 0xDEADBEEF12345678ULL;
+	req.clear_poison_phy_addr = 0xDEADBEEF12345640ULL;
 	memset(req.clear_poison_write_data, 0x55, 64);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -10115,7 +10115,7 @@ static int test_payload_clear_poison(void)
 	ASSERT_EQ(payload_size, 72, "payload size should be 72 bytes");
 
 	addr = read_le64(&payload[0]);
-	ASSERT_TRUE(addr == 0xDEADBEEF12345678ULL, "phy_addr mismatch");
+	ASSERT_TRUE(addr == 0xDEADBEEF12345640ULL, "phy_addr mismatch");
 	ASSERT_EQ(payload[8], 0x55, "write_data[0] mismatch");
 	ASSERT_EQ(payload[71], 0x55, "write_data[63] mismatch");
 
@@ -15116,7 +15116,7 @@ static int test_endian_inject_poison_request(void)
 	int rc;
 
 	/* Physical address with distinct bytes */
-	req.inject_poison_phy_addr = 0xFEDCBA9876543210ULL;
+	req.inject_poison_phy_addr = 0xFEDCBA9876543240ULL;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
@@ -15128,7 +15128,7 @@ static int test_endian_inject_poison_request(void)
 
 	ASSERT_EQ(payload_size, 8, "payload size wrong");
 	/* Verify LE wire format */
-	ASSERT_EQ(payload[0], 0x10, "addr byte 0 wrong");
+	ASSERT_EQ(payload[0], 0x40, "addr byte 0 wrong");
 	ASSERT_EQ(payload[1], 0x32, "addr byte 1 wrong");
 	ASSERT_EQ(payload[2], 0x54, "addr byte 2 wrong");
 	ASSERT_EQ(payload[3], 0x76, "addr byte 3 wrong");
@@ -15670,7 +15670,7 @@ static int test_endian_get_poison_list_request(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	req.get_poison_list_phy_addr = 0x123456789ABCDEF0ULL;
+	req.get_poison_list_phy_addr = 0x123456789ABCDEC0ULL;
 	req.get_poison_list_phy_addr_len = 0xFEDCBA9876543210ULL;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -15686,8 +15686,8 @@ static int test_endian_get_poison_list_request(void)
 	ASSERT_EQ(cmd_set, 0x43, "wrong command set");
 	ASSERT_EQ(cmd, 0x00, "wrong command");
 
-	/* get_poison_list_phy_addr: 0x123456789ABCDEF0 -> F0 DE BC 9A 78 56 34 12 */
-	ASSERT_EQ(cmd_payload[0], 0xF0, "phy_addr byte 0 wrong");
+	/* get_poison_list_phy_addr: 0x123456789ABCDEC0 -> C0 DE BC 9A 78 56 34 12 */
+	ASSERT_EQ(cmd_payload[0], 0xC0, "phy_addr byte 0 wrong");
 	ASSERT_EQ(cmd_payload[1], 0xDE, "phy_addr byte 1 wrong");
 	ASSERT_EQ(cmd_payload[2], 0xBC, "phy_addr byte 2 wrong");
 	ASSERT_EQ(cmd_payload[3], 0x9A, "phy_addr byte 3 wrong");
@@ -15780,9 +15780,9 @@ static int test_endian_scan_media_request(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	req.scan_media_physaddr = 0x123456789ABCDEF0ULL;
+	req.scan_media_physaddr = 0x123456789ABCDEC0ULL;
 	req.scan_media_physaddr_length = 0xFEDCBA9876543210ULL;
-	req.scan_media_flags = 0x03;
+	req.scan_media_flags = 0x01;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x43, 0x04, CXLMI_RET_SUCCESS, NULL, 0);
@@ -15794,8 +15794,8 @@ static int test_endian_scan_media_request(void)
 	ASSERT_EQ(cmd_set, 0x43, "wrong command set");
 	ASSERT_EQ(cmd, 0x04, "wrong command");
 
-	/* scan_media_physaddr: 0x123456789ABCDEF0 -> F0 DE BC 9A 78 56 34 12 */
-	ASSERT_EQ(cmd_payload[0], 0xF0, "physaddr byte 0 wrong");
+	/* scan_media_physaddr: 0x123456789ABCDEC0 -> C0 DE BC 9A 78 56 34 12 */
+	ASSERT_EQ(cmd_payload[0], 0xC0, "physaddr byte 0 wrong");
 	ASSERT_EQ(cmd_payload[1], 0xDE, "physaddr byte 1 wrong");
 	ASSERT_EQ(cmd_payload[2], 0xBC, "physaddr byte 2 wrong");
 	ASSERT_EQ(cmd_payload[3], 0x9A, "physaddr byte 3 wrong");
@@ -15814,8 +15814,8 @@ static int test_endian_scan_media_request(void)
 	ASSERT_EQ(cmd_payload[14], 0xDC, "physaddr_length byte 6 wrong");
 	ASSERT_EQ(cmd_payload[15], 0xFE, "physaddr_length byte 7 wrong");
 
-	/* scan_media_flags: low byte should be 0x03 (library writes 16-bit LE) */
-	ASSERT_EQ(cmd_payload[16], 0x03, "flags low byte wrong");
+	/* scan_media_flags: low byte should be 0x01 (library writes 16-bit LE) */
+	ASSERT_EQ(cmd_payload[16], 0x01, "flags low byte wrong");
 
 	return 0;
 }
@@ -16907,7 +16907,7 @@ static int test_endian_get_scan_media_capabilities_request(void)
 	size_t payload_size = sizeof(payload);
 	int rc;
 
-	req.get_scan_media_capabilities_start_physaddr = 0x123456789ABCDEF0ULL;
+	req.get_scan_media_capabilities_start_physaddr = 0x123456789ABCDEC0ULL;
 	req.get_scan_media_capabilities_physaddr_length = 0xFEDCBA9876543210ULL;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -16924,7 +16924,7 @@ static int test_endian_get_scan_media_capabilities_request(void)
 	ASSERT_EQ(cmd, 0x03, "wrong command");
 
 	/* Check start_physaddr encoding (64-bit LE at offset 0) */
-	ASSERT_EQ(payload[0], 0xF0, "start_physaddr byte 0 wrong");
+	ASSERT_EQ(payload[0], 0xC0, "start_physaddr byte 0 wrong");
 	ASSERT_EQ(payload[1], 0xDE, "start_physaddr byte 1 wrong");
 	ASSERT_EQ(payload[2], 0xBC, "start_physaddr byte 2 wrong");
 	ASSERT_EQ(payload[3], 0x9A, "start_physaddr byte 3 wrong");

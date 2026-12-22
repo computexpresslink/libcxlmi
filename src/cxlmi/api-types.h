@@ -757,9 +757,9 @@ struct cxlmi_cmd_memdev_set_shutdown_state_req {
  * Tables 8-320 to 8-328), give a DPA in Bits[63:6] of a qword, "Bits[7:6]:
  * DPA[7:6] ... Bits[63:56]: DPA[63:56]", so 64-byte aligned, with flags or
  * Reserved bits in Bits[5:0]; and a length "in units of 64 bytes". libcxlmi
- * sends and returns both as they are on the wire: CXLMI_MEDIA_DPA_MASK takes
- * the DPA out of the qword, and a length of n is n * CXLMI_MEDIA_LEN_UNIT
- * bytes.
+ * sends and returns both as they are on the wire, but for the reserved bits
+ * of a qword it sends, which go out as 0: CXLMI_MEDIA_DPA_MASK takes the DPA
+ * out of the qword, and a length of n is n * CXLMI_MEDIA_LEN_UNIT bytes.
  */
 #define CXLMI_MEDIA_DPA_MASK	((uint64_t)~0x3fULL)
 #define CXLMI_MEDIA_LEN_UNIT	64

@@ -1715,7 +1715,8 @@ int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: Poison List Flags and Get Poison List Physical Address, and its
- *	Length, the range to read the Poison List of.
+ *	Length, the range to read the Poison List of. Bits 5:1 of the
+ *	first qword are reserved, and sent as 0.
  * @ret: the output payload, with room for @max_records Media Error
  *	 Records.
  * @max_records: the number of records @ret has room for; 0 for none.
@@ -1737,6 +1738,12 @@ int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 					struct cxlmi_cmd_memdev_get_poison_list_req *in,
 					struct cxlmi_cmd_memdev_get_poison_list_rsp *ret,
 					size_t max_records);
+/*
+ * Inject Poison (4301h), Clear Poison (4302h), Get Scan Media
+ * Capabilities (4303h) and Scan Media (4304h) send the DPA of @in with
+ * bits 5:0, which are reserved, as 0; Scan Media sends bits 7:1 of Scan
+ * Media Flags as 0 too.
+ */
 int cxlmi_cmd_memdev_inject_poison(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_inject_poison_req *in);
@@ -1795,6 +1802,10 @@ int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_media_operations_discovery_req *in,
 			struct cxlmi_cmd_memdev_media_operations_discovery_rsp *ret);
+/*
+ * The Starting DPA of each DPA Range of @in goes out with bits 5:0, which
+ * are reserved, as 0.
+ */
 int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti,
 			       struct cxlmi_cmd_memdev_media_operations_sanitize_req *in);

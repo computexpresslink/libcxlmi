@@ -2042,7 +2042,10 @@ cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, sizeof(*req_pl), MEDIA_AND_POISON, GET_POISON_LIST);
 	req_pl = (struct cxlmi_cmd_memdev_get_poison_list_req *)req->payload;
 
-	req_pl->get_poison_list_phy_addr = cpu_to_le64(in->get_poison_list_phy_addr);
+	/* Restart Request is bit 0; bits 5:1 are reserved (Table 8-320) */
+	req_pl->get_poison_list_phy_addr =
+		cpu_to_le64(in->get_poison_list_phy_addr &
+			    (CXLMI_MEDIA_DPA_MASK | CXLMI_POISON_LIST_RESTART_REQUEST));
 	req_pl->get_poison_list_phy_addr_len = cpu_to_le64(in->get_poison_list_phy_addr_len);
 
 	/* the request limits the range, not the count (Table 8-320) */
@@ -2111,7 +2114,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_inject_poison(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_memdev_inject_poison_req *)req->payload;
 
-	req_pl->inject_poison_phy_addr = cpu_to_le64(in->inject_poison_phy_addr);
+	req_pl->inject_poison_phy_addr =
+		cpu_to_le64(in->inject_poison_phy_addr & CXLMI_MEDIA_DPA_MASK);
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
@@ -2136,7 +2140,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_clear_poison(struct cxlmi_endpoint *ep,
 
 	req_pl = (struct cxlmi_cmd_memdev_clear_poison_req *)req->payload;
 
-	req_pl->clear_poison_phy_addr = cpu_to_le64(in->clear_poison_phy_addr);
+	req_pl->clear_poison_phy_addr =
+		cpu_to_le64(in->clear_poison_phy_addr & CXLMI_MEDIA_DPA_MASK);
 	memcpy(req_pl->clear_poison_write_data, in->clear_poison_write_data,
 	       sizeof(in->clear_poison_write_data));
 
@@ -2167,7 +2172,8 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_scan_media_capabilities(struct cxlmi_endpo
 
 	req_pl = (struct cxlmi_cmd_memdev_get_scan_media_capabilities_req *)req->payload;
 	req_pl->get_scan_media_capabilities_start_physaddr =
-		cpu_to_le64(in->get_scan_media_capabilities_start_physaddr);
+		cpu_to_le64(in->get_scan_media_capabilities_start_physaddr &
+			    CXLMI_MEDIA_DPA_MASK);
 	req_pl->get_scan_media_capabilities_physaddr_length =
 		cpu_to_le64(in->get_scan_media_capabilities_physaddr_length);
 
@@ -2205,10 +2211,12 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 	arm_cci_request(ep, req, sizeof(*in), MEDIA_AND_POISON, SCAN_MEDIA);
 
 	req_pl = (struct cxlmi_cmd_memdev_scan_media_req *)req->payload;
-	req_pl->scan_media_physaddr = cpu_to_le64(in->scan_media_physaddr);
+	req_pl->scan_media_physaddr =
+		cpu_to_le64(in->scan_media_physaddr & CXLMI_MEDIA_DPA_MASK);
 	req_pl->scan_media_physaddr_length = cpu_to_le64(in->scan_media_physaddr_length);
 	/* a byte (Table 8-327): no byte order */
-	req_pl->scan_media_flags = in->scan_media_flags;
+	req_pl->scan_media_flags = in->scan_media_flags &
+				  CXLMI_SCAN_MEDIA_NO_EVENT_LOG;
 
 	return send_cmd_cci(ep, ti, req, req_sz, &rsp, sizeof(rsp), sizeof(rsp));
 }
@@ -2409,8 +2417,10 @@ int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 	req_pl->dpa_range_count = cpu_to_le32(in->dpa_range_count);
 
 	for (i = 0; i < in->dpa_range_count; i++) {
+		/* Bits[5:0] of Starting DPA are reserved (Table 8-330) */
 		req_pl->dpa_range_list[i].starting_dpa =
-			cpu_to_le64(in->dpa_range_list[i].starting_dpa);
+			cpu_to_le64(in->dpa_range_list[i].starting_dpa &
+				    CXLMI_MEDIA_DPA_MASK);
 		req_pl->dpa_range_list[i].length =
 			cpu_to_le64(in->dpa_range_list[i].length);
 	}
