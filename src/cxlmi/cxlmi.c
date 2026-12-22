@@ -694,6 +694,25 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 }
 
 /*
+ * A new Message Tag for a request sent on @ep: one an MCTP endpoint's
+ * socket has not had since it wrapped, for the request it sends; another
+ * of the endpoint's own for a message a tunnel carries, and for any over
+ * the ioctl or to the mock. "New Message Tags shall be used every time
+ * that a request is retransmitted" (CXL r4.0 Section 9.20.2): a caller
+ * that sends a command again after it timed out retransmits it, and each
+ * message of it, every hop's included, has a new tag.
+ */
+static uint8_t cci_next_tag(struct cxlmi_endpoint *ep, bool on_socket)
+{
+	if (on_socket && ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
+		struct cxlmi_transport_mctp *mctp = ep->transport_data;
+
+		return mctp->tag++;
+	}
+	return ep->tag++;
+}
+
+/*
  * Tunneling: CXL r4.0 Tunnel Management Command (5300h, Section 7.6.7.3.1,
  * Tables 7-39 and 7-40) and Fabric Crawl Out (5701h, Section 7.7.13.2,
  * Tables 7-115 and 7-116). Each hop of a struct cxlmi_tunnel_info is one
@@ -818,7 +837,6 @@ static int tunnel_wrap(struct cxlmi_endpoint *ep,
 		       struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 		       struct tunnel_msgs *t)
 {
-	struct cxlmi_transport_mctp *mctp = ep->transport_data;
 	uint8_t *buf;
 	size_t off, sz;
 	int i;
@@ -862,8 +880,7 @@ static int tunnel_wrap(struct cxlmi_endpoint *ep,
 		*req = (struct cxlmi_cci_msg) {
 			.category = CXL_MCTP_CATEGORY_REQ,
 			/* the outermost tag must be unique on the socket */
-			.tag = mctp && !cxlmi_is_mock_endpoint(ep) && !i ?
-				mctp->tag++ : 0x10 + i,
+			.tag = cci_next_tag(ep, !i),
 		};
 		cci_msg_set_pl_length(req, pl_sz);
 
@@ -2532,26 +2549,16 @@ void arm_cci_request(struct cxlmi_endpoint *ep, struct cxlmi_cci_msg *req,
 	/* the CCI message header, Table 7-16: the payload starts at 0Ch */
 	CXLMI_BUILD_BUG_ON(sizeof(*req) != 0xc);
 
-	if (ep->transport_data && !cxlmi_is_mock_endpoint(ep)) {
-		struct cxlmi_transport_mctp *mctp = ep->transport_data;
-
-		*req = (struct cxlmi_cci_msg) {
-			.category = CXL_MCTP_CATEGORY_REQ,
-			.tag = mctp->tag++,
-			.command = cmd,
-			.command_set = cmdset,
-		};
-
-		if (req_pl_sz)
-			cci_msg_set_pl_length(req, req_pl_sz);
-	} else {
-		/* ioctl and mock: add general info */
-		*req = (struct cxlmi_cci_msg) {
-			.command = cmd,
-			.command_set = cmdset,
-		};
-
-		if (req_pl_sz)
-			cci_msg_set_pl_length(req, req_pl_sz);
-	}
+	/*
+	 * Over the ioctl the kernel sends the payload in a message of its
+	 * own, but a tunnel carries this one whole
+	 */
+	*req = (struct cxlmi_cci_msg) {
+		.category = CXL_MCTP_CATEGORY_REQ,
+		.tag = cci_next_tag(ep, true),
+		.command = cmd,
+		.command_set = cmdset,
+	};
+	if (req_pl_sz)
+		cci_msg_set_pl_length(req, req_pl_sz);
 }

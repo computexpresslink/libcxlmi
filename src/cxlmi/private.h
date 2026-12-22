@@ -548,6 +548,12 @@ struct cxlmi_endpoint {
 	uint64_t proxy_bus_addr;
 	size_t proxy_len;
 
+	/*
+	 * the next Message Tag of a request sent other than directly over
+	 * MCTP, which has its own: one through a tunnel, or to the mock
+	 */
+	uint8_t tag;
+
 	/* the last reply's status, for cxlmi_endpoint_get_last_status() */
 	struct cxlmi_reply_status last_status;
 };
