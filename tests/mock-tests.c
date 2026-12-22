@@ -61,6 +61,30 @@ static const char *current_suite = NULL;
 static struct cxlmi_ctx *test_ctx;
 static struct cxlmi_endpoint *test_ep;
 
+/*
+ * The Identify Memory Device output payload (CXL r4.0 Table 8-309), as it
+ * is on the wire: what the library returns is in CPU order, its 3-byte
+ * Poison List Maximum Media Error Records too.
+ */
+struct memdev_identify_pl {
+	char fw_revision[0x10];
+	uint64_t total_capacity;
+	uint64_t volatile_capacity;
+	uint64_t persistent_capacity;
+	uint64_t partition_align;
+	uint16_t info_event_log_size;
+	uint16_t warning_event_log_size;
+	uint16_t failure_event_log_size;
+	uint16_t fatal_event_log_size;
+	uint32_t lsa_size;
+	uint8_t poison_list_max_mer[3];
+	uint16_t inject_poison_limit;
+	uint8_t poison_caps;
+	uint8_t qos_telemetry_caps;
+	uint16_t dc_event_log_size;
+} __attribute__((packed));
+_Static_assert(sizeof(struct memdev_identify_pl) == 0x45, "Table 8-309");
+
 /* Helper to write little-endian values to potentially unaligned buffer */
 static void write_le16(uint8_t *p, uint16_t v)
 {
@@ -1064,7 +1088,8 @@ static int test_cmd_populate_log(void)
 
 static int test_cmd_memdev_identify(void)
 {
-	struct cxlmi_cmd_memdev_identify_rsp rsp = {0}, ret;
+	struct memdev_identify_pl rsp = {0};
+	struct cxlmi_cmd_memdev_identify_rsp ret;
 	int rc;
 
 	rsp.total_capacity = 0x1000;
@@ -9452,7 +9477,8 @@ static int test_edge_health_info_critical(void)
 /* Test memdev identify with max capacity */
 static int test_edge_memdev_identify_max_capacity(void)
 {
-	struct cxlmi_cmd_memdev_identify_rsp rsp = {0}, ret;
+	struct memdev_identify_pl rsp = {0};
+	struct cxlmi_cmd_memdev_identify_rsp ret;
 	int rc;
 
 	rsp.total_capacity = cpu_to_le64(0xFFFFFFFFFFFFFFFFULL);
@@ -12596,7 +12622,8 @@ static int test_response_get_timestamp(void)
 
 static int test_response_memdev_identify(void)
 {
-	struct cxlmi_cmd_memdev_identify_rsp rsp = {0}, ret = {0};
+	struct memdev_identify_pl rsp = {0};
+	struct cxlmi_cmd_memdev_identify_rsp ret = {0};
 	int rc;
 
 	memcpy(rsp.fw_revision, "TestFW-1.2.3    ", 16);
@@ -13411,7 +13438,8 @@ static int test_cxl20_set_event_interrupt_policy(void)
  */
 static int test_cxl20_memdev_identify(void)
 {
-	struct cxlmi_cmd_memdev_identify_rsp rsp = {0}, ret;
+	struct memdev_identify_pl rsp = {0};
+	struct cxlmi_cmd_memdev_identify_rsp ret;
 	int rc;
 
 	rsp.lsa_size = cpu_to_le32(65536);
@@ -14735,8 +14763,8 @@ static int test_endian_memdev_identify_capacity(void)
 	 *   uint64_t total_capacity - offset 16
 	 *   uint64_t volatile_capacity - offset 24
 	 */
-	/* 45h bytes (Table 8-309), as the struct is */
-	uint8_t wire_rsp[sizeof(struct cxlmi_cmd_memdev_identify_rsp)] = {0};
+	/* 45h bytes (Table 8-309) */
+	uint8_t wire_rsp[sizeof(struct memdev_identify_pl)] = {0};
 	struct cxlmi_cmd_memdev_identify_rsp ret = {0};
 	int rc;
 
