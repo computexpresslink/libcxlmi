@@ -6145,10 +6145,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 		target = in->target & CXLMI_PBR_PID_MASK;
 		break;
 	default:
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Fabric Crawl Out: Target Type %xh is reserved\n",
-			  target_type);
-		return -EINVAL;
+		/*
+		 * A reserved Target Type, for the switch to answer: Target has
+		 * no layout then, and is sent as given
+		 */
+		target = in->target;
+		break;
 	}
 
 	/* the management command is a CCI message, header and all */
@@ -6398,10 +6400,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
 
 /*
  * CXL r4.0 Tables 7-123 and 7-127: Operation is bits 2:0, 0h or 1h, the
- * other encodings reserved
+ * other encodings reserved; bits 7:3 are reserved
  */
 #define CXLMI_PID_OPERATION_MASK	0x07
-#define CXLMI_PID_OPERATION_MAX		0x01
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -6420,13 +6421,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->pid_assignment_list[0]) >
 			   CCI_MAX_PAYLOAD);
 
+	/* a reserved Operation too, for the switch to answer */
 	operation = in->operation & CXLMI_PID_OPERATION_MASK;
-	if (operation > CXLMI_PID_OPERATION_MAX) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Configure PID Assignment: Operation %xh is reserved\n",
-			  operation);
-		return -EINVAL;
-	}
 
 	list_sz = (size_t)in->num_targets * sizeof(in->pid_assignment_list[0]);
 	req_sz = sizeof(*req) + sizeof(*req_pl) + list_sz;
@@ -6510,13 +6506,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x1c);
 
+	/* a reserved Operation too, for the switch to answer */
 	operation = in->operation & CXLMI_PID_OPERATION_MASK;
-	if (operation > CXLMI_PID_OPERATION_MAX) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Configure PID Binding: Operation %xh is reserved\n",
-			  operation);
-		return -EINVAL;
-	}
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -6544,7 +6535,6 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep
 /* CXL r4.0 Tables 7-130 and 7-133: Table Type and Entry Type are bits 1:0 */
 #define CXLMI_TABLE_TYPE_MASK		0x03
 #define CXLMI_DRT_ENTRY_TYPE_MASK	0x03
-#define CXLMI_DRT_ENTRY_TYPE_RSVD	0x03
 /*
  * CXL r4.0 Table 7-137: bytes 8h and 9h each carry two 3-bit fields in
  * bits 5:0
@@ -6720,7 +6710,6 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *req = NULL;
 	struct cxlmi_cci_msg rsp;
 	size_t req_sz, list_sz;
-	uint8_t entry_type;
 	uint32_t i;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 6);
@@ -6728,17 +6717,6 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
 	/* a 16-bit Number of Entries always fits under CCI_MAX_PAYLOAD */
 	CXLMI_BUILD_BUG_ON(sizeof(*in) + 0xffff * sizeof(in->drt_entry_list[0]) >
 			   CCI_MAX_PAYLOAD);
-
-	for (i = 0; i < in->num_entries; i++) {
-		entry_type = in->drt_entry_list[i].entry_type &
-			     CXLMI_DRT_ENTRY_TYPE_MASK;
-		if (entry_type == CXLMI_DRT_ENTRY_TYPE_RSVD) {
-			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Set DRT: entry %u Entry Type %xh is reserved\n",
-				  i, entry_type);
-			return -EINVAL;
-		}
-	}
 
 	list_sz = (size_t)in->num_entries * sizeof(in->drt_entry_list[0]);
 	req_sz = sizeof(*req) + sizeof(*req_pl) + list_sz;
@@ -7453,11 +7431,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoin
 
 /*
  * CXL r4.0 Table 7-157: the PID is bits 11:0 and the Operation bits 14:12,
- * 0h (enable) or 1h (disable), the other encodings reserved
+ * 0h (enable) or 1h (disable), the other encodings reserved; bit 15 is
+ * reserved
  */
 #define CXLMI_LDST_ACCESS_OP_SHIFT	12
 #define CXLMI_LDST_ACCESS_OP_MASK	0x07
-#define CXLMI_LDST_ACCESS_OP_MAX	0x01
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -7471,14 +7449,9 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 4);
 
+	/* a reserved Operation too, for the switch to answer */
 	operation = (in->pid_operation >> CXLMI_LDST_ACCESS_OP_SHIFT) &
 		    CXLMI_LDST_ACCESS_OP_MASK;
-	if (operation > CXLMI_LDST_ACCESS_OP_MAX) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Configure VCS LDST Access: Operation %xh is reserved\n",
-			  operation);
-		return -EINVAL;
-	}
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);

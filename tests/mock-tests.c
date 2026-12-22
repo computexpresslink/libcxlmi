@@ -4940,26 +4940,21 @@ static int test_cmd_fmapi_fabric_crawl_out_error(void)
 }
 
 /*
- * Requests refused before sending: a reserved Target Type, a management
- * command shorter than a CCI message header, and a response buffer larger
- * than a response.
+ * Requests refused before sending: a management command shorter than a
+ * CCI message header, and a response buffer larger than a response.
  */
 static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
 {
 	CRAWL_OUT_REQ(req);
 	CRAWL_OUT_RET(ret);
 	unsigned int sent, returned;
-	int rc_type, rc_size, rc_ret;
+	int rc_size, rc_ret;
 
 	req->target = 0x0001;
-	req->command_size = 0x0c;
+	req->target_type = 0x01;
 	crawl_out_identify_req(req->management_command);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	req->target_type = 0x02;
-	rc_type = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
-
-	req->target_type = 0x01;
 	req->command_size = 0x0b;
 	rc_size = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret, 0x20);
 
@@ -4969,10 +4964,50 @@ static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
-	ASSERT_EQ(rc_type, -EINVAL, "reserved Target Type must fail");
 	ASSERT_EQ(rc_size, -EINVAL, "a command shorter than a header must fail");
 	ASSERT_EQ(rc_ret, -EINVAL, "a response larger than a message must fail");
 	ASSERT_EQ(sent, 0, "nothing should be sent");
+	return 0;
+}
+
+/*
+ * A reserved Target Type, 2h-Fh, is sent as given, for the switch to
+ * answer, with Type bits 7:4 as 0; as the layout of Target is then
+ * unknown, Target is sent as given too
+ */
+static int test_cmd_fmapi_fabric_crawl_out_reserved_type(void)
+{
+	CRAWL_OUT_REQ(req);
+	CRAWL_OUT_RET(ret);
+	uint8_t payload[0x40];
+	size_t payload_size;
+	unsigned int sent;
+	int type, rc;
+
+	req->target = 0xf123;
+	req->command_size = 0x0c;
+	crawl_out_identify_req(req->management_command);
+
+	for (type = 2; type <= 15; type++) {
+		req->target_type = 0xf0 | type;
+		payload_size = sizeof(payload);
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_INPUT,
+					NULL, 0);
+		rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
+						      0x20);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the switch's answer");
+		ASSERT_EQ(sent, 1, "a reserved Target Type sent");
+		ASSERT_EQ(payload_size, 6 + 0x0c, "the request");
+		ASSERT_EQ(read_le16(&payload[0]), 0xf123, "Target as given");
+		ASSERT_EQ(payload[2], type, "Target Type as given, bits 7:4 0");
+	}
 	return 0;
 }
 
@@ -5519,24 +5554,38 @@ static int test_cmd_fmapi_configure_pid_assignment_error(void)
 	return 0;
 }
 
-/* A reserved Operation is refused before sending */
-static int test_cmd_fmapi_configure_pid_assignment_bad_op(void)
+/*
+ * A reserved Operation, 2h-7h, is sent as given, for the switch to answer;
+ * bits 7:3 still go out as 0
+ */
+static int test_cmd_fmapi_configure_pid_assignment_reserved_op(void)
 {
 	PID_ASSIGN_REQ(req, 1);
-	unsigned int sent, returned;
-	int rc;
+	uint8_t payload[16];
+	size_t payload_size;
+	unsigned int sent;
+	int op, rc;
 
-	req->operation = 0x02;
-	req->num_targets = 1;
-	req->pid_assignment_list[0].pid = 0x0010;
+	for (op = 2; op <= 7; op++) {
+		req->operation = 0xf8 | op;
+		req->num_targets = 1;
+		req->pid_assignment_list[0].pid = 0x0010;
+		payload_size = sizeof(payload);
 
-	ASSERT_EQ(setup(), 0, "setup failed");
-	rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
-	cxlmi_mock_get_stats(test_ep, &sent, &returned);
-	teardown();
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x57, 0x04, CXLMI_RET_INPUT,
+					NULL, 0);
+		rc = cxlmi_cmd_fmapi_configure_pid_assignment(test_ep, NULL, req);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
 
-	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
-	ASSERT_EQ(sent, 0, "nothing should be sent");
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the switch's answer");
+		ASSERT_EQ(sent, 1, "a reserved Operation sent");
+		ASSERT_EQ(payload_size, 4 + 5, "the request");
+		ASSERT_EQ(payload[0], op, "the Operation as given, bits 7:3 0");
+	}
 	return 0;
 }
 
@@ -5716,22 +5765,36 @@ static int test_cmd_fmapi_configure_pid_binding_background(void)
 	return 0;
 }
 
-/* A reserved Operation is refused before sending */
-static int test_cmd_fmapi_configure_pid_binding_bad_op(void)
+/*
+ * A reserved Operation, 2h-7h, is sent as given, for the switch to answer;
+ * bits 7:3 still go out as 0
+ */
+static int test_cmd_fmapi_configure_pid_binding_reserved_op(void)
 {
 	struct cxlmi_cmd_fmapi_configure_pid_binding_req req = {0};
-	unsigned int sent, returned;
-	int rc;
+	uint8_t payload[0x40];
+	size_t payload_size;
+	unsigned int sent;
+	int op, rc;
 
-	req.operation = 0x07;
+	for (op = 2; op <= 7; op++) {
+		req.operation = 0xf8 | op;
+		payload_size = sizeof(payload);
 
-	ASSERT_EQ(setup(), 0, "setup failed");
-	rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
-	cxlmi_mock_get_stats(test_ep, &sent, &returned);
-	teardown();
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x57, 0x06, CXLMI_RET_INPUT,
+					NULL, 0);
+		rc = cxlmi_cmd_fmapi_configure_pid_binding(test_ep, NULL, &req);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
 
-	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
-	ASSERT_EQ(sent, 0, "nothing should be sent");
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the switch's answer");
+		ASSERT_EQ(sent, 1, "a reserved Operation sent");
+		ASSERT_EQ(payload_size, 0x1c, "the request");
+		ASSERT_EQ(payload[0], op, "the Operation as given, bits 7:3 0");
+	}
 	return 0;
 }
 
@@ -6187,24 +6250,34 @@ static int test_cmd_fmapi_set_drt_error(void)
 	return 0;
 }
 
-/* A reserved Entry Type is refused before sending */
-static int test_cmd_fmapi_set_drt_bad_type(void)
+/*
+ * The reserved Entry Type, 3h, is sent as given, for the switch to
+ * answer; bits 7:2 still go out as 0
+ */
+static int test_cmd_fmapi_set_drt_reserved_type(void)
 {
 	SET_DRT_REQ(req, 2);
-	unsigned int sent, returned;
+	uint8_t payload[32];
+	size_t payload_size = sizeof(payload);
+	unsigned int sent;
 	int rc;
 
 	req->num_entries = 2;
 	req->drt_entry_list[0].entry_type = 0x01;
-	req->drt_entry_list[1].entry_type = 0x03;
+	req->drt_entry_list[1].entry_type = 0xff;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x57, 0x09, CXLMI_RET_INPUT, NULL, 0);
 	rc = cxlmi_cmd_fmapi_set_drt(test_ep, NULL, req);
-	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 
-	ASSERT_EQ(rc, -EINVAL, "reserved Entry Type must fail");
-	ASSERT_EQ(sent, 0, "nothing should be sent");
+	ASSERT_EQ(rc, CXLMI_RET_INPUT, "the switch's answer");
+	ASSERT_EQ(sent, 1, "a reserved Entry Type sent");
+	ASSERT_EQ(payload_size, 6 + 2 * 2, "the request");
+	ASSERT_EQ(payload[6], 0x01, "entry 0 Entry Type");
+	ASSERT_EQ(payload[8], 0x03, "entry 1 Entry Type as given, bits 7:2 0");
 	return 0;
 }
 
@@ -7596,22 +7669,38 @@ static int test_cmd_fmapi_configure_vcs_ldst_access_error(void)
 	return 0;
 }
 
-/* A reserved Operation (010b) is refused before anything is sent */
-static int test_cmd_fmapi_configure_vcs_ldst_access_bad_op(void)
+/*
+ * A reserved Operation, 010b-111b, is sent as given, for the switch to
+ * answer; bit 15 still goes out as 0
+ */
+static int test_cmd_fmapi_configure_vcs_ldst_access_reserved_op(void)
 {
 	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req req = {0};
-	unsigned int sent, returned;
-	int rc;
+	uint8_t payload[16];
+	size_t payload_size;
+	unsigned int sent;
+	int op, rc;
 
-	req.pid_operation = (2 << 12) | 0x0001;
+	for (op = 2; op <= 7; op++) {
+		req.pid_operation = 0x8000 | (op << 12) | 0x0001;
+		payload_size = sizeof(payload);
 
-	ASSERT_EQ(setup(), 0, "setup failed");
-	rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL, &req);
-	cxlmi_mock_get_stats(test_ep, &sent, &returned);
-	teardown();
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x57, 0x16, CXLMI_RET_INPUT,
+					NULL, 0);
+		rc = cxlmi_cmd_fmapi_configure_vcs_ldst_access(test_ep, NULL,
+							       &req);
+		cxlmi_mock_get_stats(test_ep, &sent, NULL);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
 
-	ASSERT_EQ(rc, -EINVAL, "reserved Operation must fail");
-	ASSERT_EQ(sent, 0, "nothing should be sent");
+		ASSERT_EQ(rc, CXLMI_RET_INPUT, "the switch's answer");
+		ASSERT_EQ(sent, 1, "a reserved Operation sent");
+		ASSERT_EQ(payload_size, 4, "the request");
+		ASSERT_EQ(read_le16(&payload[2]), (op << 12) | 0x0001,
+			  "PID and the Operation as given, bit 15 0");
+	}
 	return 0;
 }
 
@@ -26362,6 +26451,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_port);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_error);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_bad_args);
+	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_reserved_type);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_max);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_too_long);
 	RUN_TEST(test_cmd_fmapi_fabric_crawl_out_no_header);
@@ -26376,14 +26466,14 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_pid_target_list_short);
 	RUN_TEST(test_cmd_fmapi_configure_pid_assignment);
 	RUN_TEST(test_cmd_fmapi_configure_pid_assignment_error);
-	RUN_TEST(test_cmd_fmapi_configure_pid_assignment_bad_op);
+	RUN_TEST(test_cmd_fmapi_configure_pid_assignment_reserved_op);
 	RUN_TEST(test_cmd_fmapi_get_pid_binding);
 	RUN_TEST(test_cmd_fmapi_get_pid_binding_error);
 	RUN_TEST(test_cmd_fmapi_get_pid_binding_background);
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding);
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding_error);
 	RUN_TEST(test_cmd_fmapi_configure_pid_binding_background);
-	RUN_TEST(test_cmd_fmapi_configure_pid_binding_bad_op);
+	RUN_TEST(test_cmd_fmapi_configure_pid_binding_reserved_op);
 	RUN_TEST(test_cmd_fmapi_get_table_descriptors);
 	RUN_TEST(test_cmd_fmapi_get_table_descriptors_error);
 	RUN_TEST(test_cmd_fmapi_get_table_descriptors_too_many);
@@ -26397,7 +26487,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_drt_no_header);
 	RUN_TEST(test_cmd_fmapi_set_drt);
 	RUN_TEST(test_cmd_fmapi_set_drt_error);
-	RUN_TEST(test_cmd_fmapi_set_drt_bad_type);
+	RUN_TEST(test_cmd_fmapi_set_drt_reserved_type);
 	RUN_TEST(test_cmd_fmapi_get_rgt);
 	RUN_TEST(test_cmd_fmapi_get_rgt_error);
 	RUN_TEST(test_cmd_fmapi_get_rgt_too_many);
@@ -26437,7 +26527,7 @@ int main(void)
 	RUN_TEST(test_cmd_fmapi_get_vcs_ldst_access_vector_too_many);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access);
 	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_error);
-	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_bad_op);
+	RUN_TEST(test_cmd_fmapi_configure_vcs_ldst_access_reserved_op);
 
 	TEST_SUITE("FM-API GAE Commands");
 	RUN_TEST(test_cmd_fmapi_identify_gae);

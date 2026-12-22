@@ -2699,7 +2699,8 @@ int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
  * @ti: tunnel information, or NULL
  * @in: Target Type (0h Port Number, 1h PBR-ID), Target (the egress port
  *	number in bits 7:0 for Target Type 0h, the target PID in bits 11:0
- *	for Target Type 1h; the other bits are sent as 0), Command Size, and
+ *	for Target Type 1h; the other bits are sent as 0; a reserved Target
+ *	Type, and Target with it, are sent as given), Command Size, and
  *	the Management Command: Command Size bytes of a complete request
  *	message in the CCI Message Format, header included, built by the
  *	caller.
@@ -2715,8 +2716,8 @@ int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
  *
  * Return: 0 on success; a CXL return code, Invalid Input if the target is
  * a nonexistent switch port or a PID with no valid DRT entry; or a
- * negative errno: -EINVAL if Target Type is reserved, Command Size is less
- * than a CCI message header or @ret_msg_size does not fit in a response,
+ * negative errno: -EINVAL if Command Size is less than a CCI message
+ * header or @ret_msg_size does not fit in a response,
  * -EOVERFLOW if the Response Length is more than @ret_msg_size, or -EPROTO
  * if it is more than the switch returned or less than a CCI message header
  * (0Ch bytes).
@@ -2782,14 +2783,15 @@ int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
  * @in: Operation (bits 2:0: 0h Assign PID, 1h Clear PID), Number of
  *	Targets, and a PID Assignment List of that many entries: the PID
  *	(bits 11:0), the Target ID as reported by Get PID Target List, and
- *	the Instance ID. Reserved bits are sent as 0.
+ *	the Instance ID. Reserved bits are sent as 0; a reserved Operation
+ *	is sent as given.
  *
  * The switch does not update its DRT entries for the PIDs assigned or
  * cleared: use Set DRT for that.
  *
  * Return: 0 on success; a CXL return code, Invalid Input if a target is
  * invalid or a PID is already assigned to another target in the switch;
- * or a negative errno: -EINVAL if Operation is reserved.
+ * or a negative errno.
  */
 int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2827,12 +2829,11 @@ int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
  *	between host and target device, as in the ACPI HMAT System Locality
  *	Latency and Bandwidth Information Structure (reserved when the
  *	binding target is a Host ES VCS). Reserved bits and bytes are sent
- *	as 0; Target vPPB and the latency and bandwidth fields are sent as
- *	given.
+ *	as 0; a reserved Operation, Target vPPB and the latency and
+ *	bandwidth fields are sent as given.
  *
  * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
- * command in the background; another CXL return code; or a negative errno:
- * -EINVAL if Operation is reserved.
+ * command in the background; another CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -2888,10 +2889,10 @@ int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
  * @ti: tunnel information, or NULL
  * @in: DRT Index of the DPID Routing Table to configure, Number of
  *	Entries, Start Entry, and a DRT Entry List of that many entries, in
- *	the format of Get DRT. Reserved bits and bytes are sent as 0.
+ *	the format of Get DRT. Reserved bits and bytes are sent as 0; the
+ *	reserved Entry Type, 3h, is sent as given.
  *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if an
- * Entry Type is reserved (3h).
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
@@ -3141,10 +3142,10 @@ int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
  * @in: VCS ID of the VCS to configure, and pid_operation: the PID of the
  *	LDST or Completer ID-Based Re-Router target (bits 11:0) and the
  *	Operation (bits 14:12: 0h enables, 1h disables access to the PID in
- *	the LAV). Reserved bits and bytes are sent as 0.
+ *	the LAV). Reserved bits and bytes are sent as 0; a reserved
+ *	Operation is sent as given.
  *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if the
- * Operation is reserved.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
