@@ -114,11 +114,15 @@ cxlmi_free_ctx(ctx);
 
 ### One endpoint per CCI
 
-A context can track both an MCTP endpoint and an ioctl endpoint of the same
-CXL component, but not two of the same type. This matches the component's
-requirement of 1:1 MCTP and a primary Mailbox (Linux ignores the secondary
-one). For example, the same MCTP endpoint cannot be opened twice:
-`cxlmi_open_mctp()` and `cxlmi_open()` fail with `errno` set to `EEXIST`.
+A component can have several CCIs: up to two Mailboxes for every instance
+of its CXL Device registers, and up to one MCTP-based CCI per MCTP-capable
+interconnect (CXL r4.0 Section 9.20). Linux drives only the primary
+Mailbox, through `/dev/cxl/memN`. A context opens each CCI once, as one
+endpoint: an MCTP endpoint already open, by `nid:eid`, or an ioctl one, by
+device name, cannot be opened again, and `cxlmi_open_mctp()` and
+`cxlmi_open()` fail with `errno` set to `EEXIST`. The library does not
+tell which component a CCI belongs to, so it opens the MCTP-based CCI and
+the Mailbox of the same component as two endpoints.
 
 ## Component discovery
 
@@ -443,14 +447,16 @@ The library's internal logging is set up when the context is created, to
   keep the pieces.
 - Commands started on MCTP-based CCIs are not tracked across component
   state changes, such as Conventional Resets.
-- CXL r4.0 says that the message type field of an MCTP message indicates
-  the command set, and that "Generic CXL Device commands can be sent to
-  devices and to switches as long as the devices and switches advertise
-  support for those commands" (Section 8.2.10), but not which message type
-  carries those, and the DMTF binding specifications are not clear on it
-  either. libcxlmi sends them as CXL CCI (08h) messages, on the assumption
-  that either type is fine, and FM-API commands, and every tunnel, as
-  FM-API (07h) ones.
+- Over MCTP, "the DMTF-defined message type field indicates the command
+  set" (CXL r4.0 Section 8.2.10): commands from the FM API command sets
+  are transported as DSP0234 defines, and "All other CCI commands ... as
+  defined by the respective binding specification, such as" DSP0281
+  (Section 7.6.3). libcxlmi sends the FM API command sets, 51h to 59h,
+  every tunnel among them, as FM-API (07h) messages, and every other
+  command, the generic, Memory Device and vendor-specific (C000h and up)
+  ones, as CXL CCI (08h) messages. `cxlmi_scan_mctp()` opens only the
+  endpoints that advertise the CXL CCI message type, so it skips one
+  that advertises FM-API alone.
 
 ## Documentation
 
