@@ -633,8 +633,11 @@ static void test_every_named(void)
 static void test_linux_6_4(void)
 {
 	static const uint16_t raw[] = { 0x4301, 0x4302, 0x4304, 0x0300 };
-	/* raw, these ask for more output than the payload size: EINVAL */
-	static const uint16_t raw_einval[] = { 0x4300, 0x4305 };
+	/*
+	 * raw, these have room for more output than the payload size: they
+	 * ask for no more, which the kernel takes
+	 */
+	static const uint16_t raw_big[] = { 0x4300, 0x4305 };
 	struct cxlmi_endpoint *ep;
 	unsigned int i;
 	int rc;
@@ -648,16 +651,93 @@ static void test_linux_6_4(void)
 		send_opcode(ep, raw[i]);
 		check_sent("6.4 deprecated or later", RAW, raw[i]);
 	}
-	for (i = 0; i < sizeof(raw_einval) / sizeof(raw_einval[0]); i++) {
+	for (i = 0; i < sizeof(raw_big) / sizeof(raw_big[0]); i++) {
 		fake.send_id = 0;
-		rc = send_opcode(ep, raw_einval[i]);
-		check(rc == -EINVAL && fake.send_id == RAW,
-		      "6.4 %04x: rc %d, sent as %u", raw_einval[i], rc,
-		      fake.send_id);
+		rc = send_opcode(ep, raw_big[i]);
+		check(rc == CXLMI_RET_UNSUPPORTED && fake.send_id == RAW &&
+		      fake.send_out_size == FAKE_PAYLOAD_SIZE,
+		      "6.4 %04x: rc %d, sent as %u, out %u", raw_big[i], rc,
+		      fake.send_id, fake.send_out_size);
 	}
 	send_opcode(ep, 0x4303);
 	check_sent("6.4 Get Scan Media Capabilities", 18, 0x4303);
 	fake.inner_rc = 0;
+	cxlmi_close(ep);
+}
+
+/*
+ * A raw command asks for no more output than the mailbox payload size,
+ * the memdev's payload_max: the kernel refuses a raw out.size above it
+ * (drivers/cxl/core/mbox.c), and copies no more than that of any command
+ * (drivers/cxl/pci.c). payload_max is read once, and only for a raw
+ * command with room for more than 256 bytes, the least Linux takes; if
+ * it cannot be read, nothing is sent. A named command is left as it is.
+ */
+static void test_raw_payload_max(void)
+{
+	static uint8_t big[2 * FAKE_PAYLOAD_SIZE];
+	struct cxlmi_cmd_get_supported_logs_rsp *logs;
+	struct cxlmi_endpoint *ep;
+	uint8_t small[255];
+	size_t size;
+	int rc, hits;
+
+	script_kernel(LINUX_7_4, true);
+	ep = open_ep("mem0");
+
+	/* less than 256 bytes of room: payload_max is not read */
+	fake.inner_pl_len = sizeof(small);
+	size = sizeof(small);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, small, 0,
+				       &size);
+	check(rc == 0 && fake.payload_max_hits == 0,
+	      "raw, 255 byte buffer: rc %d, payload_max read %d times", rc,
+	      fake.payload_max_hits);
+
+	/* unreadable: its errno, and nothing sent */
+	fake.payload_max_errno = EACCES;
+	hits = fake.ioctl_hits;
+	size = sizeof(big);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, big, 0,
+				       &size);
+	check(rc == -EACCES && fake.ioctl_hits == hits &&
+	      size == sizeof(big),
+	      "raw, payload_max unreadable: rc %d after %d ioctls", rc,
+	      fake.ioctl_hits - hits);
+	fake.payload_max_errno = 0;
+
+	/* a reply that fills the mailbox, into room for more */
+	fake.payload_max_hits = 0;
+	fake.inner_pl_len = FAKE_PAYLOAD_SIZE;
+	size = sizeof(big);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, big, 0,
+				       &size);
+	check(rc == 0 && size == FAKE_PAYLOAD_SIZE &&
+	      fake.send_out_size == FAKE_PAYLOAD_SIZE,
+	      "raw, room past the mailbox: rc %d size %zu out %u", rc, size,
+	      fake.send_out_size);
+	size = sizeof(big);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, big, 0,
+				       &size);
+	check(rc == 0 && fake.payload_max_hits == 1,
+	      "raw, again: rc %d, payload_max read %d times", rc,
+	      fake.payload_max_hits);
+
+	/* a named command: as it was, payload_max not read */
+	fake.payload_max_hits = 0;
+	logs = calloc(1, sizeof(*logs) + CXLMI_MAX_SUPPORTED_LOGS *
+		      sizeof(logs->entries[0]));
+	if (!logs)
+		exit(1);
+	fake.inner_pl_len = 8;
+	fake.inner_pl = (const uint8_t[8]) { 0 };
+	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs);
+	check(rc == 0 && fake.payload_max_hits == 0,
+	      "named: rc %d, payload_max read %d times", rc,
+	      fake.payload_max_hits);
+	fake.inner_pl = NULL;
+	free(logs);
+
 	cxlmi_close(ep);
 }
 
@@ -683,6 +763,7 @@ int main(void)
 	test_errors();
 	test_every_named();
 	test_linux_6_4();
+	test_raw_payload_max();
 
 	cxlmi_free_ctx(ctx);
 	fclose(logf);

@@ -509,6 +509,8 @@ struct cxlmi_endpoint {
 	 * that ID, any other as a raw command
 	 */
 	struct cxlmi_ioctl_named ioctl_named[CXLMI_IOCTL_ID_NR];
+	/* the memdev's payload_max, once read; 0 until then */
+	size_t ioctl_payload_max;
 
 	bool has_fmapi;
 

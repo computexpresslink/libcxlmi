@@ -1135,6 +1135,65 @@ static int ioctl_cmd_init(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
+
+/* the smallest mailbox payload size Linux takes (drivers/cxl/pci.c) */
+#define IOCTL_PAYLOAD_MIN	256
+
+/*
+ * The mailbox payload size of the memdev @ep has open, which the kernel
+ * gives in /sys/bus/cxl/devices/memX/payload_max (Linux 5.12, b39cb1052a5c):
+ * read at the first call, and kept. 0, -errno, or -EINVAL for a value that
+ * is not a payload size, such as the empty line of a memdev without a
+ * mailbox.
+ */
+static int ioctl_payload_max(struct cxlmi_endpoint *ep, size_t *size)
+{
+	char path[PATH_MAX], buf[32], *end;
+	size_t v;
+	ssize_t n;
+	int fd, rc;
+
+	if (ep->ioctl_payload_max) {
+		*size = ep->ioctl_payload_max;
+		return 0;
+	}
+
+	snprintf(path, sizeof(path), "/sys/bus/cxl/devices/%s/payload_max",
+		 ep->devname);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		rc = -errno;
+		cxlmi_msg(ep->ctx, LOG_ERR, "cannot open %s: %s\n", path,
+			  strerror(-rc));
+		return rc;
+	}
+	n = read(fd, buf, sizeof(buf) - 1);
+	rc = n < 0 ? -errno : 0;
+	close(fd);
+	if (rc) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "cannot read %s: %s\n", path,
+			  strerror(-rc));
+		return rc;
+	}
+	buf[n] = '\0';
+
+	/* no payload is longer than its 21-bit length (CXL r4.0 Table 7-16) */
+	for (end = buf, v = 0; *end >= '0' && *end <= '9'; end++) {
+		v = v * 10 + (*end - '0');
+		if (v > CXLMI_CCI_PL_LENGTH_MAX)
+			break;
+	}
+	if (end == buf || (*end && strcmp(end, "\n")) || !v ||
+	    v > CXLMI_CCI_PL_LENGTH_MAX) {
+		cxlmi_msg(ep->ctx, LOG_ERR, "%s is not a payload size: '%s'\n",
+			  path, buf);
+		return -EINVAL;
+	}
+	ep->ioctl_payload_max = v;
+	*size = v;
+	return 0;
+}
+
 static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 		      struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 		      struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
@@ -1152,6 +1211,27 @@ static int send_ioctl_direct(struct cxlmi_endpoint *ep,
 			    rsp_msg_sz - sizeof(*rsp_msg), &pad);
 	if (rc)
 		return rc;
+
+	/*
+	 * The kernel refuses a raw command whose out.size is more than the
+	 * mailbox payload size (drivers/cxl/core/mbox.c), and copies out no
+	 * more than that of any command (drivers/cxl/pci.c): a raw command
+	 * asks for no more. Linux refuses a mailbox of less than
+	 * IOCTL_PAYLOAD_MIN bytes (drivers/cxl/pci.c), so payload_max is
+	 * read only for a command that asks for more than that.
+	 */
+	if (cmd.id == CXL_MEM_COMMAND_ID_RAW &&
+	    cmd.out.size > IOCTL_PAYLOAD_MIN) {
+		size_t max;
+
+		rc = ioctl_payload_max(ep, &max);
+		if (rc) {
+			free(pad);
+			return rc;
+		}
+		if (cmd.out.size > max)
+			cmd.out.size = max;
+	}
 
 	rc = ioctl(ep->fd, CXL_MEM_SEND_COMMAND, &cmd);
 	if (rc < 0) {

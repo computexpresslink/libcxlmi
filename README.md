@@ -301,7 +301,7 @@ A command function returns:
 | `-ETIMEDOUT` | Over MCTP, no reply came within the endpoint's timeout; or, through a GAE on any transport, the proxy thread was still in progress at the timeout. |
 | `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; its length does not match the command's or its own payload length field; or it does not hold the list entries or bytes it says it holds. Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply that fails the check of a hop's Response Length against the reply it carries; or, through a GAE, a response longer than the room for it. |
 | `-EOVERFLOW` | The reply says it holds more list entries, or bytes, than were asked for or than the result has room for, whether or not it carries that many. It is not taken for a malformed reply, but there is no room for what it lists, and the same request is answered the same way again. |
-| `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer. Over the ioctl, the kernel also refuses some sizes with it: see the FAQ below. |
+| `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
 | `-E2BIG` | Refused before anything is sent: a message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request is larger than `CXLMI_GAE_PROXY_MAX_MSG` (1024 bytes), or the command's shortest response does not fit the proxy buffer. |
 | `-EOPNOTSUPP` | Refused before anything is sent: the endpoint does not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`), and the command is an FM-API command; or, over MCTP, it is sent through a tunnel (each hop of a tunnel is a Tunnel Management Command or a Fabric Crawl Out, both FM-API commands); or, on any transport, it goes through a GAE (Proxy GFD Management Command is an FM-API command). |
 | other `< 0` | A negative errno from the library, such as `-ENOMEM`, or from the transport, such as the kernel's for a command it refuses over the ioctl: see [Which commands can an ioctl endpoint send?](#which-commands-can-an-ioctl-endpoint-send) |
@@ -529,12 +529,19 @@ none of this applies.
 | A named command the device does not list in its Command Effects Log; sent raw instead, the device would answer Unsupported | `-ENOTTY` |
 | A named command the kernel keeps to itself, or whose input it does not allow: Set LSA and Set Shutdown State while its NVDIMM bridge (`CONFIG_CXL_PMEM`) has the device, Clear Log for any log but the Vendor Debug Log, and Set Partition Info with Immediate set | `-EBUSY` |
 | A size the kernel does not take | `-ENOMEM` |
-| An input larger than the mailbox payload, or, raw, an output larger than it | `-EINVAL` |
+| An input larger than the mailbox payload, or, for the first hop of a tunnel, sent raw, an output larger than it | `-EINVAL` |
 | Get Poison List, Inject Poison, Clear Poison, Scan Media and Get Scan Media Results, from Linux 6.4: no longer named commands, and refused raw, as Scan Media and Get Scan Media Results already were, because the kernel keeps poison and media scanning to itself | `-EPERM` |
-| Get Poison List and Get Scan Media Results, from Linux 6.4, when the mailbox payload is smaller than the output the library asks for, which the kernel checks first | `-EINVAL` |
 | Activate FW, and the Sanitize and security command sets (`44h`-`46h`), which have no named commands, raw, unless the kernel's `raw_allow_all` debugfs switch is set | `-EPERM` |
 | Set Partition Info, Set LSA and Set Shutdown State, which the kernel refuses raw, and which go named, so get the named commands' checks even with `raw_allow_all` set | `-EBUSY`, `-ENOTTY` |
 | Get Supported Features, Get Feature and Set Feature, from Linux 7.3 (see below) | `-EPERM` |
+
+A raw command sent directly asks for no more output than the mailbox
+payload size: the kernel refuses a raw command that asks for more, and
+copies out no more than that of any command. For a raw command with room
+for more than 256 bytes, the least payload size the kernel takes, the
+library reads the memdev's `/sys/bus/cxl/devices/memX/payload_max`, once;
+if it cannot, the command fails with that negative errno, or `-EINVAL`
+for a value that is not a payload size, and nothing is sent.
 
 Set Partition Info is sent with 10 bytes of input: the kernel takes no
 other size, though Table 8-311 has 9, so the library pads it with a zero

@@ -1153,18 +1153,23 @@ static void test_security_receive_length(struct env *e)
 		      "ioctl direct, Security Receive, %zu byte reply in %zu: rc=%d size=%zu",
 		      sizeof(pl), sizeof(pl) - r, rc, size);
 	}
-	/* a buffer the size of the mailbox payload leaves no room for more */
+	/*
+	 * a buffer the size of the mailbox payload: the byte past it is
+	 * not asked for, as the kernel refuses more than the payload size
+	 * of a raw command and copies no more of any
+	 */
 	{
-		static uint8_t mbox[4096];
+		static uint8_t mbox[FAKE_PAYLOAD_SIZE];
 
 		fake_reset();
 		fake.inner_pl = pl;
 		fake.inner_pl_len = sizeof(pl);
 		size = sizeof(mbox);
 		rc = security_receive(ep, NULL, 0, mbox, &size);
-		check(rc == -EINVAL && size == sizeof(mbox),
-		      "ioctl direct, Security Receive, buffer of the mailbox payload size: rc=%d size=%zu",
-		      rc, size);
+		check(rc == 0 && size == sizeof(pl) &&
+		      fake.send_out_size == FAKE_PAYLOAD_SIZE,
+		      "ioctl direct, Security Receive, buffer of the mailbox payload size: rc=%d size=%zu out=%u",
+		      rc, size, fake.send_out_size);
 	}
 }
 

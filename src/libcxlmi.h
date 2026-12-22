@@ -1536,10 +1536,13 @@ int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
  *
  * The reply is received into room for one byte more than *@ret_size, to
  * tell Data that fills @ret from Data that does not fit, on every
- * transport. Over the Linux mailbox ioctl, that room (and that of the
- * tunnel responses carrying it) may not exceed the mailbox payload size,
- * which /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails
- * the ioctl, and the command, with -EINVAL. The kernel also refuses
+ * transport. Sent directly over the Linux mailbox ioctl, no more is asked
+ * for than the mailbox payload size, the most the kernel copies out: a
+ * reply that fills it is taken in a buffer of that size. Through a
+ * tunnel over the ioctl, the room of the tunnel responses carrying it may
+ * not exceed the mailbox payload size, which
+ * /sys/bus/cxl/devices/memX/payload_max gives, or the kernel fails the
+ * ioctl, and the command, with -EINVAL. The kernel also refuses
  * Security Passthrough (46h) sent directly as a raw command, with -EPERM,
  * unless its raw_allow_all debugfs option is set.
  *

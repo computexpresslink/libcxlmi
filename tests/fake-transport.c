@@ -13,6 +13,7 @@
  * (and __stat64_time64() on 32-bit glibc).
  * libcxlmi calls them through its PLT (or directly, linked
  * statically), so these definitions win. Only /dev/cxl and its paths,
+ * the memdevs' /sys/bus/cxl/devices/<name>/payload_max,
  * CXL_MEM_SEND_COMMAND on the fds handed out for them, and AF_MCTP
  * sockets are faked; everything else goes to the next definition (libc,
  * or a sanitizer's interceptor).
@@ -115,7 +116,6 @@ struct sockaddr_mctp {
 #define CCI_HDR 12
 #define TUNNEL_HDR 4	/* 5300h request, and 5300h and 5701h response */
 #define CRAWL_HDR 6	/* 5701h request */
-#define FAKE_PAYLOAD_SIZE 4096	/* the mailbox payload size */
 #define FAKE_BUF (1 << 16)
 
 struct fake_cxl fake;
@@ -736,6 +736,48 @@ static int open_fake(void)
 	return fd;
 }
 
+/*
+ * The memdev's payload_max attribute (drivers/cxl/core/memdev.c): the
+ * read end of a pipe that holds its text
+ */
+static int open_payload_max(void)
+{
+	char text[32];
+	const char *t = fake.payload_max;
+	int p[2];
+
+	fake.payload_max_hits++;
+	if (fake.payload_max_errno) {
+		errno = fake.payload_max_errno;
+		return -1;
+	}
+	if (!t) {
+		snprintf(text, sizeof(text), "%d\n", FAKE_PAYLOAD_SIZE);
+		t = text;
+	}
+	if (pipe(p))
+		return -1;
+	if (write(p[1], t, strlen(t)) != (ssize_t)strlen(t)) {
+		close(p[0]);
+		close(p[1]);
+		errno = EIO;
+		return -1;
+	}
+	close(p[1]);
+	return p[0];
+}
+
+static int is_payload_max(const char *path)
+{
+	static const char dir[] = "/sys/bus/cxl/devices/";
+	static const char attr[] = "/payload_max";
+	size_t n = strlen(path);
+
+	return !strncmp(path, dir, sizeof(dir) - 1) &&
+		n > sizeof(dir) - 1 + sizeof(attr) - 1 &&
+		!strcmp(path + n - (sizeof(attr) - 1), attr);
+}
+
 #define FAKE_OPEN(sym)							\
 int sym(const char *path, int flags, ...);				\
 int sym(const char *path, int flags, ...)				\
@@ -752,6 +794,8 @@ int sym(const char *path, int flags, ...)				\
 	}								\
 	if (!strncmp(path, "/dev/cxl/", 9))				\
 		return open_fake();					\
+	if (is_payload_max(path))					\
+		return open_payload_max();				\
 	if (!real)							\
 		real = (int (*)(const char *, int, ...))		\
 			dlsym(RTLD_NEXT, #sym);				\

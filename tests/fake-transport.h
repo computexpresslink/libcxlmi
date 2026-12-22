@@ -11,6 +11,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* the mailbox payload size, and payload_max by default */
+#define FAKE_PAYLOAD_SIZE 4096
+
 /* an AF_MCTP address, as a fake MCTP socket was given or gives one */
 struct fake_addr {
 	int set;
@@ -73,6 +76,14 @@ struct fake_cxl {
 
 	/* script, cleared by fake_reset() */
 	int open_errno;		/* open() of a /dev/cxl/ node fails with this */
+	/*
+	 * /sys/bus/cxl/devices/<name>/payload_max reads as this text (NULL:
+	 * that of the fake's payload size), or its open() fails with
+	 * payload_max_errno; payload_max_hits counts the opens
+	 */
+	const char *payload_max;
+	int payload_max_errno;
+	int payload_max_hits;
 	int ioctl_errno;	/* the ioctl fails with this errno */
 	/*
 	 * The kernel's named commands: CXL_MEM_QUERY_COMMANDS lists the
