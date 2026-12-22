@@ -662,6 +662,65 @@ class TestVendorSpecific(unittest.TestCase):
 
 
 
+class TestListCapacity(unittest.TestCase):
+    """cxlmi_cmd_get_event_records() through the generated bindings, against
+    a mock endpoint: the room for the records is the last argument.
+    """
+
+    HDR = 0x20
+    REC = 0x80
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+        self.req = cxlmi.struct_cxlmi_cmd_get_event_records_req()
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def reply(self, count):
+        data = bytearray(self.HDR + count * self.REC)
+        data[0x14] = count & 0xff          # Event Record Count
+        data[0x15] = count >> 8
+        for i in range(count):
+            data[self.HDR + i * self.REC + 0x14] = i + 1   # Event Record Handle
+        buf = (ctypes.c_uint8 * len(data)).from_buffer(data)
+        rc = cxlmi.cxlmi_mock_set_response(self.ep, 0x01, 0x00,
+                                           cxlmi.CXLMI_RET_SUCCESS,
+                                           buf, len(data))
+        self.assertEqual(rc, 0)
+
+    def get(self, room):
+        size = ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_event_records_rsp) + \
+            room * ctypes.sizeof(cxlmi.struct_cxlmi_event_record)
+        buf = ctypes.create_string_buffer(size)
+        rsp = cxlmi.struct_cxlmi_cmd_get_event_records_rsp.from_buffer(buf)
+        rc = cxlmi.cxlmi_cmd_get_event_records(self.ep, None,
+                                               ctypes.byref(self.req), rsp,
+                                               room)
+        return rc, rsp, buf
+
+    def test_more_than_twenty(self):
+        """21 records, for room for 21, are all returned"""
+        self.reply(21)
+        rc, rsp, buf = self.get(21)
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(rsp.record_count, 21)
+        records = (cxlmi.struct_cxlmi_event_record * 21).from_buffer(
+            buf, ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_event_records_rsp))
+        self.assertEqual(records[20].handle, 21)
+
+    def test_too_many(self):
+        """More records than the room fail with EOVERFLOW"""
+        self.reply(21)
+        rc, rsp, _ = self.get(20)
+        self.assertEqual(rc, -errno.EOVERFLOW)
+        self.assertEqual(rsp.record_count, 0)
+
+
 class TestSecurityReceive(unittest.TestCase):
     """cxlmi_cmd_memdev_security_receive() through the generated bindings,
     against a mock endpoint: the buffer's size is passed by reference.
@@ -855,6 +914,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestFlexibleArrayStructures))
     suite.addTests(loader.loadTestsFromTestCase(TestNestedStructs))
     suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
+    suite.addTests(loader.loadTestsFromTestCase(TestListCapacity))
     suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
 
     runner = unittest.TextTestRunner(verbosity=2)
