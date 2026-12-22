@@ -3086,6 +3086,72 @@ static int test_cmd_fmapi_get_multiheaded_info_too_many(void)
 	return 0;
 }
 
+/*
+ * A Start LD ID of Number of LDs: LD Map Length = Min (LD Map List Limit,
+ * (Number of LDs - Start LD ID)) is 0 (Table 7-61), and Section 7.6.7.5.1
+ * does not make it Invalid Input, so the 8 bytes before the LD Map are a
+ * whole reply, strict or not.
+ */
+static int test_cmd_fmapi_get_multiheaded_info_empty(void)
+{
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {
+		.start_ld_id = 4, .ld_map_list_limit = 2,
+	};
+	uint8_t rsp[8] = { 4, 2, 0, 0, 4, 0, 0, 0 };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 2];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
+	int rc, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		ASSERT_EQ(cxlmi_mock_set_strict(test_ep, strict), 0,
+			  "set strict");
+		cxlmi_mock_set_response(test_ep, 0x55, 0x00,
+					CXLMI_RET_SUCCESS, rsp, sizeof(rsp));
+		rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req,
+							  ret);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "empty LD Map refused");
+		ASSERT_EQ(ret->num_lds, 4, "Number of LDs");
+		ASSERT_EQ(ret->start_ld_id, 4, "Start LD ID");
+		ASSERT_EQ(ret->ld_map_len, 0, "LD Map Length");
+	}
+	return 0;
+}
+
+/*
+ * An LD Map Length of entries, in a reply of no LD Map: -EPROTO, strict
+ * or not, with none of the map reported
+ */
+static int test_cmd_fmapi_get_multiheaded_info_cut_short(void)
+{
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_req req = {
+		.start_ld_id = 0, .ld_map_list_limit = 2,
+	};
+	uint8_t rsp[8] = { 4, 2, 0, 0, 0, 2, 0, 0 };
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp) + 2];
+	struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret = (void *)ret_buf;
+	int rc, strict;
+
+	for (strict = 0; strict <= 1; strict++) {
+		memset(ret_buf, 0x5a, sizeof(ret_buf));
+		ASSERT_EQ(setup(), 0, "setup failed");
+		ASSERT_EQ(cxlmi_mock_set_strict(test_ep, strict), 0,
+			  "set strict");
+		cxlmi_mock_set_response(test_ep, 0x55, 0x00, CXLMI_RET_SUCCESS,
+					rsp, sizeof(rsp));
+		rc = cxlmi_cmd_fmapi_get_multiheaded_info(test_ep, NULL, &req,
+							  ret);
+		teardown();
+
+		ASSERT_EQ(rc, -EPROTO, "2 LD Map entries taken from none");
+		ASSERT_EQ(ret->ld_map_len, 0, "LD Map Length");
+	}
+	return 0;
+}
+
 static int test_cmd_fmapi_get_head_info(void)
 {
 	struct cxlmi_cmd_fmapi_get_head_info_req req = {0};
@@ -24198,6 +24264,8 @@ int main(void)
 	TEST_SUITE("FM-API Multi-Headed Commands");
 	RUN_TEST(test_cmd_fmapi_get_multiheaded_info);
 	RUN_TEST(test_cmd_fmapi_get_multiheaded_info_too_many);
+	RUN_TEST(test_cmd_fmapi_get_multiheaded_info_empty);
+	RUN_TEST(test_cmd_fmapi_get_multiheaded_info_cut_short);
 	RUN_TEST(test_cmd_fmapi_get_head_info);
 
 	TEST_SUITE("FM-API DCD Management Commands");

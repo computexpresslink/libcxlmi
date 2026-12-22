@@ -5192,8 +5192,12 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 	if (!rsp)
 		return -ENOMEM;
 
-	/* ld_map_list_limit only sets max returned. Min returned should be 1 */
-	min_rsp_sz = sizeof(*rsp_pl) + sizeof(*rsp) + sizeof(*rsp_pl->ld_map);
+	/*
+	 * LD Map Length = Min (LD Map List Limit, (Number of LDs - Start LD
+	 * ID)) (CXL r4.0 Table 7-61): none, for a Start LD ID of Number of
+	 * LDs, which Section 7.6.7.5.1 does not make Invalid Input
+	 */
+	min_rsp_sz = sizeof(*rsp_pl) + sizeof(*rsp);
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, min_rsp_sz);
 	if (rc)
 		return rc;
@@ -5208,6 +5212,15 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 			   in->ld_map_list_limit)) {
 		ret->ld_map_len = 0;
 		return -EOVERFLOW;
+	}
+	/* only an empty LD Map may be absent: the minimum allows for it */
+	if (ret->ld_map_len &&
+	    cci_msg_pl_length(rsp) < sizeof(*rsp_pl) + sizeof(*rsp_pl->ld_map)) {
+		cxlmi_msg(ep->ctx, LOG_ERR,
+			  "%u LD map entries in a %u byte reply\n",
+			  ret->ld_map_len, cci_msg_pl_length(rsp));
+		ret->ld_map_len = 0;
+		return -EPROTO;
 	}
 
 	memcpy(ret->ld_map, rsp_pl->ld_map,
