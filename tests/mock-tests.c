@@ -1412,6 +1412,8 @@ static int test_cmd_memdev_get_sld_qos_control(void)
 
 	rsp.qos_telemetry_control = 0x01;
 	rsp.egress_moderate_percentage = 50;
+	rsp.egress_severe_percentage = 80;
+	rsp.backpressure_sample_interval = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x47, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -1429,6 +1431,9 @@ static int test_cmd_memdev_set_sld_qos_control(void)
 	int rc;
 
 	req.qos_telemetry_control = CXLMI_SLD_QOS_EGRESS_PORT_CONGESTION;
+	req.egress_moderate_percentage = 10;
+	req.egress_severe_percentage = 25;
+	req.backpressure_sample_interval = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x47, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
@@ -1835,6 +1840,9 @@ static int test_cmd_fmapi_get_qos_control(void)
 
 	rsp.qos_telemetry_control = 0x01;
 	rsp.egress_moderate_percentage = 50;
+	rsp.egress_severe_percentage = 80;
+	rsp.backpressure_sample_interval = 8;
+	rsp.completion_collection_interval = 64;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x54, 0x03, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -10364,7 +10372,7 @@ static int test_payload_set_sld_qos_control(void)
 	req.qos_telemetry_control = 0x01;
 	req.egress_moderate_percentage = 50;
 	req.egress_severe_percentage = 80;
-	req.backpressure_sample_interval = 100;
+	req.backpressure_sample_interval = 15;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x47, 0x01, CXLMI_RET_SUCCESS, NULL, 0);
@@ -10378,7 +10386,7 @@ static int test_payload_set_sld_qos_control(void)
 	ASSERT_EQ(payload[0], 0x01, "qos_telemetry_control mismatch");
 	ASSERT_EQ(payload[1], 50, "egress_moderate_percentage mismatch");
 	ASSERT_EQ(payload[2], 80, "egress_severe_percentage mismatch");
-	ASSERT_EQ(payload[3], 100, "backpressure_sample_interval mismatch");
+	ASSERT_EQ(payload[3], 15, "backpressure_sample_interval mismatch");
 
 	return 0;
 }
@@ -10590,9 +10598,12 @@ static int test_payload_fmapi_set_qos_control(void)
 	req.qos_telemetry_control = 0x03;
 	req.egress_moderate_percentage = 45;
 	req.egress_severe_percentage = 75;
-	req.backpressure_sample_interval = 200;
+	req.backpressure_sample_interval = 12;
 	req.recmpbasis = 300;
-	req.completion_collection_interval = 50;
+	req.completion_collection_interval = 200;
+	/* the response is the settings as set (Table 7-52) */
+	memcpy(&ret, &req, sizeof(ret));
+	ret.recmpbasis = cpu_to_le16(300);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x54, 0x04, CXLMI_RET_SUCCESS, &ret, sizeof(ret));
@@ -10606,11 +10617,11 @@ static int test_payload_fmapi_set_qos_control(void)
 	ASSERT_EQ(payload[0], 0x03, "qos_telemetry_control mismatch");
 	ASSERT_EQ(payload[1], 45, "egress_moderate_percentage mismatch");
 	ASSERT_EQ(payload[2], 75, "egress_severe_percentage mismatch");
-	ASSERT_EQ(payload[3], 200, "backpressure_sample_interval mismatch");
+	ASSERT_EQ(payload[3], 12, "backpressure_sample_interval mismatch");
 
 	recmpbasis = read_le16(&payload[4]);
 	ASSERT_EQ(recmpbasis, 300, "recmpbasis mismatch");
-	ASSERT_EQ(payload[6], 50, "completion_collection_interval mismatch");
+	ASSERT_EQ(payload[6], 200, "completion_collection_interval mismatch");
 
 	return 0;
 }
@@ -13678,7 +13689,7 @@ static int test_response_memdev_get_sld_qos_control(void)
 	rsp.qos_telemetry_control = 0x03;
 	rsp.egress_moderate_percentage = 50;
 	rsp.egress_severe_percentage = 80;
-	rsp.backpressure_sample_interval = 100;
+	rsp.backpressure_sample_interval = 15;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x47, 0x00, CXLMI_RET_SUCCESS,
@@ -13690,7 +13701,7 @@ static int test_response_memdev_get_sld_qos_control(void)
 	ASSERT_EQ(ret.qos_telemetry_control, 0x03, "qos_telemetry_control mismatch");
 	ASSERT_EQ(ret.egress_moderate_percentage, 50, "egress_moderate_percentage mismatch");
 	ASSERT_EQ(ret.egress_severe_percentage, 80, "egress_severe_percentage mismatch");
-	ASSERT_EQ(ret.backpressure_sample_interval, 100, "backpressure_sample_interval mismatch");
+	ASSERT_EQ(ret.backpressure_sample_interval, 15, "backpressure_sample_interval mismatch");
 
 	return 0;
 }
@@ -13719,10 +13730,10 @@ static int test_response_fmapi_get_qos_control(void)
 	struct cxlmi_cmd_fmapi_get_qos_control_rsp rsp = {0}, ret = {0};
 	int rc;
 
-	rsp.qos_telemetry_control = 0x07;
+	rsp.qos_telemetry_control = 0x03;
 	rsp.egress_moderate_percentage = 40;
 	rsp.egress_severe_percentage = 70;
-	rsp.backpressure_sample_interval = 50;
+	rsp.backpressure_sample_interval = 5;
 	rsp.recmpbasis = cpu_to_le16(1000);
 	rsp.completion_collection_interval = 5;
 
@@ -13733,7 +13744,7 @@ static int test_response_fmapi_get_qos_control(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.qos_telemetry_control, 0x07, "qos_telemetry_control mismatch");
+	ASSERT_EQ(ret.qos_telemetry_control, 0x03, "qos_telemetry_control mismatch");
 	ASSERT_EQ(ret.egress_moderate_percentage, 40, "egress_moderate_percentage mismatch");
 	ASSERT_EQ(ret.recmpbasis, 1000, "recmpbasis mismatch");
 	ASSERT_EQ(ret.completion_collection_interval, 5, "completion_collection_interval mismatch");
@@ -15120,6 +15131,9 @@ static int test_response_fmapi_set_qos_control(void)
 	struct cxlmi_cmd_fmapi_set_qos_control_rsp rsp = {0}, ret = {0};
 	int rc;
 
+	req.qos_telemetry_control = 0x03;
+	req.egress_moderate_percentage = 45;
+	req.egress_severe_percentage = 75;
 	rsp.qos_telemetry_control = 0x03;
 	rsp.egress_moderate_percentage = 45;
 	rsp.egress_severe_percentage = 75;
