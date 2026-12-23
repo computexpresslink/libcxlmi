@@ -1607,7 +1607,11 @@ static void vcs_rsp_start(uint8_t num_vcs)
 	vcs_rsp_len = 4;
 }
 
-/* Append a block with @entries vPPB entries: status i, port 0x10 + i, LD 0x20 + i */
+/*
+ * Append a block with @entries vPPB entries: entry i of Binding Status
+ * i % 5, port 0x10 + i, and LD 0x20 + i when the status is 03h, Bound LD,
+ * FFh otherwise (CXL r4.0 Table 7-34); for 04h, Bound PID, PID 0x210 + i.
+ */
 static void vcs_rsp_block(uint8_t vcs_id, uint8_t state, uint8_t usp_id,
 			  uint8_t num_vppbs, int entries)
 {
@@ -1620,7 +1624,9 @@ static void vcs_rsp_block(uint8_t vcs_id, uint8_t state, uint8_t usp_id,
 	for (int i = 0; i < entries; i++) {
 		b[4 + 4 * i] = i % 5;
 		b[5 + 4 * i] = 0x10 + i;
-		b[6 + 4 * i] = 0x20 + i;
+		b[6 + 4 * i] = i % 5 == 3 ? 0x20 + i : 0xff;
+		if (i % 5 == 4)
+			b[6 + 4 * i] = 0x02;
 	}
 	vcs_rsp_len += 4 + 4 * entries;
 }
@@ -1703,7 +1709,7 @@ static int test_cmd_fmapi_get_vcs_info_blocks(void)
 		  "block 1 entries");
 	ASSERT_EQ(b->vppbs[1].binding_status, 1, "block 1 vPPB 1 status");
 	ASSERT_EQ(b->vppbs[1].bound_port_id, 0x11, "block 1 vPPB 1 port");
-	ASSERT_EQ(b->vppbs[1].bound_ld_id, 0x21, "block 1 vPPB 1 LD");
+	ASSERT_EQ(b->vppbs[1].bound_ld_id, 0xff, "block 1 vPPB 1 LD, not bound");
 	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 2);
 	ASSERT_TRUE(b && b->vcs_id == 7 && b->usp_id == 9, "block 2");
 	ASSERT_TRUE(!cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 3),
@@ -1736,12 +1742,15 @@ static int test_cmd_fmapi_get_vcs_info_invalid_vcs(void)
 	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 0);
 	ASSERT_TRUE(b && b->vcs_state == 0xff, "block 0 invalid");
 	b = cxlmi_fmapi_vcs_info_block(ret, req->vppb_list_limit, 1);
-	ASSERT_TRUE(b && b->vcs_id == 1 && b->vppbs[2].bound_ld_id == 0x22,
-		    "block 1");
+	ASSERT_TRUE(b && b->vcs_id == 1 && b->vppbs[2].bound_port_id == 0x12 &&
+		    b->vppbs[2].bound_ld_id == 0xff, "block 1");
 	return 0;
 }
 
-/* Bits 11:0 of the 2-byte field at 5h are the Bound PID for status 04h */
+/*
+ * Bits 11:0 of the 2-byte field at 5h are the Bound PID for status 04h;
+ * bits 15:12, reserved, are set on purpose, to show they are left out
+ */
 static int test_cmd_fmapi_get_vcs_info_bound_pid(void)
 {
 	struct cxlmi_cmd_fmapi_vppb_info v = {
@@ -4557,7 +4566,7 @@ static int test_cmd_fmapi_get_vcs_domain_validation_sv_state(void)
 	int rc;
 
 	req.vcs_id = 0x01;
-	rsp.secret_value_state = 0x02;
+	rsp.secret_value_state = 0x00;	/* Not set (Table 7-28) */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x51, 0x06, CXLMI_RET_SUCCESS,
@@ -4566,7 +4575,7 @@ static int test_cmd_fmapi_get_vcs_domain_validation_sv_state(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.secret_value_state, 0x02, "state mismatch");
+	ASSERT_EQ(ret.secret_value_state, 0x00, "state mismatch");
 	return 0;
 }
 
@@ -15121,7 +15130,7 @@ static int test_response_fmapi_get_domain_validation_sv_state(void)
 	struct cxlmi_cmd_fmapi_get_domain_validation_sv_state_rsp rsp = {0}, ret = {0};
 	int rc;
 
-	rsp.secret_value_state = 0x02;
+	rsp.secret_value_state = 0x01;	/* Set (Table 7-25) */
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x51, 0x04, CXLMI_RET_SUCCESS,
@@ -15130,7 +15139,7 @@ static int test_response_fmapi_get_domain_validation_sv_state(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.secret_value_state, 0x02, "secret_value_state mismatch");
+	ASSERT_EQ(ret.secret_value_state, 0x01, "secret_value_state mismatch");
 
 	return 0;
 }
