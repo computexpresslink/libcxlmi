@@ -3722,6 +3722,57 @@ static void test_reply_status(struct env *e)
 	check(rc == 0, "last status, no pointers: rc=%d", rc);
 }
 
+/*
+ * "Only one proxy request may be outstanding per target PID regardless of
+ * the number of available proxy threads", and the GAE tracks the Command
+ * Sequence Number "on a per-Target PID basis" (CXL r4.0 Section
+ * 7.7.14.10): a second PID starts its own thread while the first's is
+ * outstanding, with a thread fewer available; the first again is Invalid
+ * Input, until its thread is cancelled.
+ */
+static void test_gae_proxy_per_pid(struct env *e)
+{
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req req = {
+		.request_addr = (uintptr_t)proxy_buf + FAKE_GAE_BUS_OFFSET,
+		.request_size = 12,
+		.response_addr = (uintptr_t)proxy_buf + FAKE_GAE_BUS_OFFSET +
+				 CXLMI_PROXY_BUFFER_RSP_OFFSET,
+		.max_response_size = CXLMI_GAE_PROXY_MAX_MSG,
+	};
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req cancel;
+	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp cancelled;
+	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp a, b, again;
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	int rc_a, rc_b, rc_again, rc_cancel, rc_after;
+
+	/* an Identify GFD (4900h) request, as the GFD would get it */
+	memset(proxy_buf, 0, 12);
+	proxy_buf[4] = 0x49;
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = -1;
+	cxlmi_endpoint_enable_fmapi(ep);
+	req.pbr_id = 0x45;
+	rc_a = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(ep, NULL, &req, &a);
+	req.pbr_id = 0x46;
+	rc_b = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(ep, NULL, &req, &b);
+	req.pbr_id = 0x45;
+	rc_again = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(ep, NULL, &req, &again);
+	cancel.thread = CXLMI_GAE_PROXY_THREAD(0x45, a.csn);
+	rc_cancel = cxlmi_cmd_fmapi_cancel_proxy_thread(ep, NULL, &cancel,
+							&cancelled);
+	rc_after = cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(ep, NULL, &req, &again);
+	check(rc_a == 0 && rc_b == 0 && a.csn == b.csn &&
+	      a.available_threads == 7 && b.available_threads == 6 &&
+	      rc_again == CXLMI_RET_INPUT && rc_cancel == 0 &&
+	      cancelled.available_threads == 7 && rc_after == 0 &&
+	      again.csn == ((a.csn + 1) & 7) && again.available_threads == 6,
+	      "proxy per PID: rc %d %d, again %d, cancel %d, after %d; CSN %u %u %u; available %u %u %u",
+	      rc_a, rc_b, rc_again, rc_cancel, rc_after, a.csn, b.csn,
+	      again.csn, a.available_threads, b.available_threads,
+	      again.available_threads);
+}
+
 static void test_gae_proxy(struct env *e)
 {
 	test_gae_proxy_args(e);
@@ -3730,6 +3781,7 @@ static void test_gae_proxy(struct env *e)
 	test_gae_proxy_timeout(e);
 	test_gae_proxy_malformed(e);
 	test_gae_proxy_sizes(e);
+	test_gae_proxy_per_pid(e);
 }
 
 int main(void)

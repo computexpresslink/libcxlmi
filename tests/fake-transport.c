@@ -146,11 +146,23 @@ static int held_peer = -1;
 
 static pid_t stream_pid = -1;
 
-/* GAE mode: the proxy thread outstanding, and its response */
-static int gae_pending, gae_busy_left;
-static uint8_t gae_csn;
-static uint8_t gae_rsp[FAKE_BUF];
-static size_t gae_rsp_len;
+/*
+ * GAE mode: the proxy threads outstanding, at most one per target PID,
+ * each with its response and where to write it; and the last Command
+ * Sequence Number of each PID
+ */
+#define GAE_THREADS 8
+static struct {
+	int used;
+	uint16_t pid;
+	uint8_t csn;
+	int busy_left;
+	uint64_t response_addr;
+	uint16_t max_response_size;
+	size_t rsp_len;
+	uint8_t rsp[FAKE_BUF];
+} gae_threads[GAE_THREADS];
+static uint8_t gae_csn[0x1000];
 
 void fake_wait(void)
 {
@@ -203,7 +215,8 @@ void fake_reset(void)
 	fake.inner_pl_len = 18;	/* Identify (0001h) */
 	fake.gae_write_len = -1;
 	fake.gae_wrote = -1;
-	gae_pending = 0;
+	memset(gae_threads, 0, sizeof(gae_threads));
+	memset(gae_csn, 0, sizeof(gae_csn));
 }
 
 static void trace(const char *fmt, ...)
@@ -296,22 +309,42 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 /* the number of proxy threads the fake GAE has free */
 static uint16_t gae_available(void)
 {
-	return gae_pending ? 7 : 8;
+	uint16_t n = GAE_THREADS;
+	int i;
+
+	for (i = 0; i < GAE_THREADS; i++)
+		n -= gae_threads[i].used;
+	return n;
 }
 
-/* write the outstanding thread's response, as fake.gae_* says */
-static void gae_complete(void)
+/* the outstanding thread of @pid, or of handle @thread if @pid < 0 */
+static int gae_find(int pid, uint16_t thread)
 {
-	size_t n = gae_rsp_len;
+	int i;
 
-	if (n > fake.gae_max_response_size)
-		n = fake.gae_max_response_size;
+	for (i = 0; i < GAE_THREADS; i++) {
+		if (!gae_threads[i].used)
+			continue;
+		if (pid >= 0 ? gae_threads[i].pid == pid :
+		    (gae_threads[i].pid | gae_threads[i].csn << 12) == thread)
+			return i;
+	}
+	return -1;
+}
+
+/* write thread @t's response, as fake.gae_* says, and end it */
+static void gae_complete(int t)
+{
+	size_t n = gae_threads[t].rsp_len;
+
+	if (n > gae_threads[t].max_response_size)
+		n = gae_threads[t].max_response_size;
 	if (fake.gae_write_len >= 0 && n > (size_t)fake.gae_write_len)
 		n = fake.gae_write_len;
-	memcpy((void *)(uintptr_t)(fake.gae_response_addr -
-				   FAKE_GAE_BUS_OFFSET), gae_rsp, n);
+	memcpy((void *)(uintptr_t)(gae_threads[t].response_addr -
+				   FAKE_GAE_BUS_OFFSET), gae_threads[t].rsp, n);
 	fake.gae_wrote = n;
-	gae_pending = 0;
+	gae_threads[t].used = 0;
 }
 
 /*
@@ -325,6 +358,9 @@ static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
 	const uint8_t *p = req + CCI_HDR;
 	uint8_t *pl = rsp + CCI_HDR;
 	uint32_t len = get_pl_len(req);
+	uint16_t pid;
+	uint8_t *g;
+	int t;
 
 	*n = 0;
 	switch (req[3]) {
@@ -343,29 +379,41 @@ static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
 			fake.bad_request++;
 		if (fake.gae_rc)
 			return fake.gae_rc;
-		if (gae_pending)
+		/* one thread per target PID (Section 7.7.14.10) */
+		pid = fake.gae_pbr_id & 0xfff;
+		if (gae_find(pid, 0) >= 0)
 			return CXLMI_RET_INPUT;
+		for (t = 0; t < GAE_THREADS && gae_threads[t].used; t++)
+			;
+		if (t == GAE_THREADS)
+			return CXLMI_RET_RESOURCEEXHAUSTED;
 		/* not a bus address: a pointer, say, sent as one */
 		if (fake.gae_request_addr < FAKE_GAE_BUS_OFFSET ||
 		    fake.gae_response_addr < FAKE_GAE_BUS_OFFSET) {
 			fake.bad_request++;
 			return CXLMI_RET_INPUT;
 		}
-		gae_rsp_len = respond((const uint8_t *)(uintptr_t)
-				      (fake.gae_request_addr -
-				       FAKE_GAE_BUS_OFFSET),
-				      fake.gae_request_size, gae_rsp,
-				      depth + 1);
-		gae_rsp[0] = fake.gae_as_request ? 0 : gae_rsp[0];
-		gae_rsp[1] ^= fake.gae_tag_xor;
-		gae_rsp[3] ^= fake.gae_cmd_xor;
-		set_pl_len(gae_rsp, get_pl_len(gae_rsp) + fake.gae_pl_skew);
-		gae_pending = 1;
-		gae_busy_left = fake.gae_busy;
-		gae_csn = (gae_csn + 1) & 7;
-		fake.gae_thread = (fake.gae_pbr_id & 0xfff) | gae_csn << 12;
+		gae_threads[t].rsp_len =
+			respond((const uint8_t *)(uintptr_t)
+				(fake.gae_request_addr - FAKE_GAE_BUS_OFFSET),
+				fake.gae_request_size, gae_threads[t].rsp,
+				depth + 1);
+		g = gae_threads[t].rsp;
+		g[0] = fake.gae_as_request ? 0 : g[0];
+		g[1] ^= fake.gae_tag_xor;
+		g[3] ^= fake.gae_cmd_xor;
+		set_pl_len(g, get_pl_len(g) + fake.gae_pl_skew);
+		gae_threads[t].used = 1;
+		gae_threads[t].pid = pid;
+		gae_threads[t].busy_left = fake.gae_busy;
+		gae_threads[t].response_addr = fake.gae_response_addr;
+		gae_threads[t].max_response_size = fake.gae_max_response_size;
+		/* the Command Sequence Number is the PID's (7.7.14.10) */
+		gae_csn[pid] = (gae_csn[pid] + 1) & 7;
+		gae_threads[t].csn = gae_csn[pid];
+		fake.gae_thread = pid | gae_csn[pid] << 12;
 		/* Table 7-179 */
-		pl[0] = gae_csn;
+		pl[0] = gae_csn[pid];
 		put16(pl + 1, gae_available());
 		*n = 3;
 		return CXLMI_RET_SUCCESS;
@@ -379,13 +427,14 @@ static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
 		if (fake.gae_poll_rc)
 			return fake.gae_poll_rc;
 		pl[0] = 0;
-		if (gae_pending && fake.gae_polled == fake.gae_thread) {
-			if (gae_busy_left) {
+		t = gae_find(-1, fake.gae_polled);
+		if (t >= 0) {
+			if (gae_threads[t].busy_left) {
 				pl[0] = 1;
-				if (gae_busy_left > 0)
-					gae_busy_left--;
+				if (gae_threads[t].busy_left > 0)
+					gae_threads[t].busy_left--;
 			} else {
-				gae_complete();
+				gae_complete(t);
 			}
 		}
 		pl[1] = 0;
@@ -401,8 +450,9 @@ static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
 		fake.gae_cancelled = get16(p);
 		if (fake.gae_cancel_rc)
 			return fake.gae_cancel_rc;
-		if (fake.gae_cancelled == fake.gae_thread)
-			gae_pending = 0;	/* its response discarded */
+		t = gae_find(-1, fake.gae_cancelled);
+		if (t >= 0)
+			gae_threads[t].used = 0;	/* its response discarded */
 		put16(pl, gae_available());
 		*n = 2;
 		return CXLMI_RET_SUCCESS;

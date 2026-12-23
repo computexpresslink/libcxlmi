@@ -177,8 +177,10 @@ struct fake_cxl {
 	 * below FAKE_GAE_BUS_OFFSET is a bad request, refused with Invalid
 	 * Input); that response is written at the Response
 	 * Address, at most Maximum Response Size bytes of it, when 580Ah first
-	 * reports the thread done, and is dropped by 580Bh. One thread is
-	 * outstanding at a time: a 5809h while it is fails with Invalid Input.
+	 * reports the thread done, and is dropped by 580Bh. Of its 8 threads,
+	 * one is outstanding per target PID: a 5809h to a PID while its
+	 * thread is fails with Invalid Input, and one when all 8 are with
+	 * Resources Exhausted. The Command Sequence Number counts per PID.
 	 */
 	int gae;
 	int gae_busy;		/* 580Ah reports In Progress this often; < 0 always */
