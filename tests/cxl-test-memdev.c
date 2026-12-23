@@ -1042,8 +1042,8 @@ static void test_set_passphrase(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_memdev_set_passphrase_req req = {0};
 	int rc;
 
-	/* Try to set user passphrase with null values - typically requires existing passphrase */
-	req.passphrase_type = 0; /* User passphrase */
+	/* Try to set the master passphrase with null values - typically requires existing passphrase */
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_MASTER;
 
 	rc = cxlmi_cmd_memdev_set_passphrase(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {
@@ -1063,7 +1063,7 @@ static void test_disable_passphrase(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_memdev_disable_passphrase_req req = {0};
 	int rc;
 
-	req.passphrase_type = 0; /* User passphrase */
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_MASTER;
 
 	rc = cxlmi_cmd_memdev_disable_passphrase(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {
@@ -1102,7 +1102,7 @@ static void test_passphrase_secure_erase(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_memdev_passphrase_secure_erase_req req = {0};
 	int rc;
 
-	req.passphrase_type = 0; /* User passphrase */
+	req.passphrase_type = CXLMI_PASSPHRASE_TYPE_MASTER;
 
 	rc = cxlmi_cmd_memdev_passphrase_secure_erase(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {
