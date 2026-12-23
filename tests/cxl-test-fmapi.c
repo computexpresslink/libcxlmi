@@ -954,14 +954,39 @@ static void test_get_host_dc_region_config(struct cxlmi_endpoint *ep)
 	}
 }
 
+/*
+ * Set region 0 to the configuration it has: a Region Block Size of 0 is
+ * not one of those the device supports (CXL r4.0 Table 7-69), and any
+ * other may be refused while the region holds extents.
+ */
 static void test_set_dc_region_config(struct cxlmi_endpoint *ep)
 {
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req get = {0};
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp cur = {0};
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {0};
 	int rc;
 
+	get.host_id = 0;
+	get.region_cnt = 1;
+	get.start_region_id = 0;
+	rc = cxlmi_cmd_fmapi_get_host_dc_region_config(ep, get_tunnel_info(),
+						       &get, &cur);
+	if (is_unsupported(rc)) {
+		TEST_SKIP("set_dc_region_config",
+			  "get_host_dc_region_config not supported");
+		return;
+	}
+	if (rc || cur.regions_returned == 0 ||
+	    cur.region_configs[0].block_size == 0) {
+		TEST_SKIP("set_dc_region_config",
+			  rc ? rc_str(rc) : "no region 0 to set");
+		return;
+	}
+
 	req.region_id = 0;
-	req.block_size = 0; /* Use default block size */
-	req.sanitize_on_release = 0;
+	req.block_size = cur.region_configs[0].block_size;
+	req.sanitize_on_release = cur.region_configs[0].attributes2 &
+				  CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
 
 	rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, get_tunnel_info(), &req,
 						  NULL);
