@@ -4990,11 +4990,16 @@ static void crawl_out_identify_req(uint8_t *msg)
 }
 
 /*
- * A Fabric Crawl Out response: Response Length of @len, and a response
- * message of @msg_len bytes, numbered from 1.
+ * A Fabric Crawl Out response: Response Length of @len, and a Response
+ * Message of @msg_len bytes, a CCI message (CXL r4.0 Table 7-116, Figure
+ * 7-19) answering crawl_out_identify_req(): a response header with its
+ * tag and opcode, of a payload of the bytes past it, numbered from 0Dh;
+ * a header alone answers Unsupported. One of less than a header, which
+ * a component does not send, is numbered from 1 throughout, on purpose.
  */
 static size_t crawl_out_rsp(uint8_t *buf, uint16_t len, size_t msg_len)
 {
+	struct cxlmi_cci_msg *msg = (void *)&buf[4];
 	size_t i;
 
 	write_le16(&buf[0], len);
@@ -5002,6 +5007,18 @@ static size_t crawl_out_rsp(uint8_t *buf, uint16_t len, size_t msg_len)
 	buf[3] = 0;
 	for (i = 0; i < msg_len; i++)
 		buf[4 + i] = (uint8_t)(i + 1);
+	if (msg_len < sizeof(*msg))
+		return 4 + msg_len;
+	memset(msg, 0, sizeof(*msg));
+	msg->category = 1;		/* Response */
+	msg->tag = 0x42;
+	msg->command = 0x01;		/* Identify */
+	msg->command_set = 0x00;
+	msg->pl_length[0] = (msg_len - sizeof(*msg)) & 0xff;
+	msg->pl_length[1] = ((msg_len - sizeof(*msg)) >> 8) & 0xff;
+	msg->pl_length[2] = ((msg_len - sizeof(*msg)) >> 16) & 0x1f;
+	if (msg_len == sizeof(*msg))
+		write_le16((uint8_t *)&msg->return_code, CXLMI_RET_UNSUPPORTED);
 	return 4 + msg_len;
 }
 
@@ -5050,8 +5067,12 @@ static int test_cmd_fmapi_fabric_crawl_out(void)
 
 	ASSERT_EQ(ret->response_length, 0x1e, "Response Length mismatch");
 	for (i = 0; i < 0x1e; i++)
-		ASSERT_EQ(ret->response_message[i], i + 1,
+		ASSERT_EQ(ret->response_message[i], rsp[4 + i],
 			  "response message mismatch");
+	ASSERT_EQ(ret->response_message[1], 0x42, "the response's tag");
+	ASSERT_EQ(ret->response_message[5], 0x12,
+		  "an Identify payload, 12h bytes (Table 8-216)");
+	ASSERT_EQ(ret->response_message[0x0c], 0x0d, "the payload's first byte");
 	ASSERT_EQ(ret->response_message[0x1e], 0, "unused byte not cleared");
 	ASSERT_EQ(ret->response_message[0x1f], 0, "unused byte not cleared");
 	ASSERT_EQ(ret->response_message[0x20], 0x5a,
