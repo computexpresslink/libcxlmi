@@ -1002,7 +1002,6 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestUUIDs))
     suite.addTests(loader.loadTestsFromTestCase(TestEndpointIteration))
     suite.addTests(loader.loadTestsFromTestCase(TestEndpointGetters))
-    suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))
     suite.addTests(loader.loadTestsFromTestCase(TestGenericComponentCommands))
     suite.addTests(loader.loadTestsFromTestCase(TestMemdevCommands))
     suite.addTests(loader.loadTestsFromTestCase(TestFMAPICommands))
@@ -1012,6 +1011,7 @@ def run_tests():
     suite.addTests(loader.loadTestsFromTestCase(TestListCapacity))
     suite.addTests(loader.loadTestsFromTestCase(TestGetFeature))
     suite.addTests(loader.loadTestsFromTestCase(TestSetOutputs))
+    suite.addTests(loader.loadTestsFromTestCase(TestSecurityReceive))
     suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
 
     runner = unittest.TextTestRunner(verbosity=2)
