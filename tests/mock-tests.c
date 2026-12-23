@@ -759,9 +759,10 @@ static int test_cmd_identify(void)
 	struct cxlmi_cmd_identify_rsp rsp = {0}, ret;
 	int rc;
 
-	rsp.vendor_id = 0x1234;
-	rsp.device_id = 0x5678;
-	rsp.serial_num = 0xDEADBEEFCAFEBABE;
+	rsp.vendor_id = cpu_to_le16(0x1234);
+	rsp.device_id = cpu_to_le16(0x5678);
+	rsp.serial_num = cpu_to_le64(0xDEADBEEFCAFEBABE);
+	rsp.max_msg_size = 8;	/* 2^8, the least (Table 8-216) */
 	rsp.component_type = 0x03;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -3566,7 +3567,9 @@ static int test_cmd_get_mctp_event_interrupt_policy(void)
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = {0}, ret;
 	int rc;
 
-	rsp.event_interrupt_settings = 0x1234;
+	/* Bits[14:5] are reserved (Table 8-236) */
+	rsp.event_interrupt_settings = cpu_to_le16(CXLMI_EVENT_NOTIFY_BG_OP |
+						  CXLMI_EVENT_NOTIFY_WARN);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x04, CXLMI_RET_SUCCESS,
@@ -3575,7 +3578,7 @@ static int test_cmd_get_mctp_event_interrupt_policy(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.event_interrupt_settings, 0x1234, "settings mismatch");
+	ASSERT_EQ(ret.event_interrupt_settings, 0x8002, "settings mismatch");
 	return 0;
 }
 
@@ -3605,12 +3608,15 @@ static int test_event_notify_bits(void)
 static int test_cmd_set_mctp_event_interrupt_policy(void)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {0};
+	uint8_t pl[2] = { 0x0c, 0x00 };	/* the policy as set (Table 8-236) */
 	int rc;
 
-	req.event_interrupt_settings = 0x5678;
+	req.event_interrupt_settings = CXLMI_EVENT_NOTIFY_FAIL |
+				       CXLMI_EVENT_NOTIFY_FATAL;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, pl,
+				sizeof(pl));
 	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
 	teardown();
 
@@ -3621,8 +3627,9 @@ static int test_cmd_set_mctp_event_interrupt_policy(void)
 /*
  * The output payload of Set MCTP Event Interrupt Policy is the policy as
  * set (Table 8-236): a response that carries it is a success, and it is
- * returned, in CPU order, to a caller that asks for it. One without it is
- * taken too, and returns 0.
+ * returned, in CPU order, to a caller that asks for it. One without it,
+ * which Table 8-236 does not allow, is taken too, deliberately, and
+ * returns 0.
  */
 static int test_cmd_set_mctp_event_interrupt_policy_payload(void)
 {
@@ -4057,7 +4064,7 @@ static int test_mock_fmapi_toggle_return(void)
  */
 static int test_mock_probe(void)
 {
-	struct cxlmi_cmd_identify_rsp id = {0};
+	struct cxlmi_cmd_identify_rsp id = { .max_msg_size = 8 };
 	uint8_t cmd_set, cmd;
 	int rc;
 
@@ -4097,7 +4104,7 @@ static int test_mock_probe(void)
 static int test_mock_fmapi_disable(void)
 {
 	struct cxlmi_cmd_fmapi_identify_sw_device_rsp rsp = {0}, sw;
-	struct cxlmi_cmd_identify_rsp id_rsp = {0}, id;
+	struct cxlmi_cmd_identify_rsp id_rsp = { .max_msg_size = 8 }, id;
 	unsigned int sent, returned;
 	int rc;
 
@@ -8917,7 +8924,8 @@ static int test_error_retry_then_success(void)
 	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
 	int rc;
 
-	rsp.vendor_id = 0x1234;
+	rsp.vendor_id = cpu_to_le16(0x1234);
+	rsp.max_msg_size = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 
@@ -8942,7 +8950,8 @@ static int test_error_busy_multiple_retries(void)
 	unsigned int sent, returned;
 	int rc;
 
-	rsp.vendor_id = 0xABCD;
+	rsp.vendor_id = cpu_to_le16(0xABCD);
+	rsp.max_msg_size = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 
@@ -8971,9 +8980,9 @@ static int test_error_with_partial_response(void)
 	struct cxlmi_cmd_identify_rsp rsp = {0}, id;
 	int rc;
 
-	/* Set only some fields - simulates partial/corrupt response */
-	rsp.vendor_id = 0x5678;
-	/* Other fields remain zero */
+	/* Set only some fields: the others are zero */
+	rsp.vendor_id = cpu_to_le16(0x5678);
+	rsp.max_msg_size = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -9696,6 +9705,11 @@ static int test_edge_get_scan_media_results_empty(void)
 
 /* ============================================================
  * Edge Case Tests - Boundary Values
+ *
+ * Deliberately past what CXL r4.0 allows: these fill fields with all
+ * ones, reserved encodings and out-of-range values among them, which a
+ * device does not send, to show that the library returns a field as the
+ * device sent it, as a receiver that ignores reserved values does.
  * ============================================================ */
 
 /* Test identify with maximum values */
@@ -10205,7 +10219,8 @@ static int test_payload_command_opcode(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	rsp.vendor_id = 0x1234;
+	rsp.vendor_id = cpu_to_le16(0x1234);
+	rsp.max_msg_size = 8;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x00, 0x01, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
@@ -12325,7 +12340,7 @@ static int test_payload_event_notification_reserved(void)
 static int test_payload_set_mctp_event_interrupt_policy(void)
 {
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req req = {0};
-	uint8_t payload[16];
+	uint8_t payload[16], pl[2] = { 0x15, 0x80 };	/* as set */
 	size_t payload_size = sizeof(payload);
 	uint16_t settings;
 	int rc;
@@ -12333,7 +12348,8 @@ static int test_payload_set_mctp_event_interrupt_policy(void)
 	req.event_interrupt_settings = 0x8015;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, pl,
+				sizeof(pl));
 	rc = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL, &req, NULL);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
@@ -12363,6 +12379,7 @@ static int test_payload_event_requests_reserved(void)
 	struct cxlmi_cmd_set_event_interrupt_policy_req pol;
 	struct cxlmi_cmd_set_mctp_event_interrupt_policy_req mctp = {0};
 	uint8_t clr_pl[16], pol_pl[16], pol4_pl[16], mctp_pl[16];
+	uint8_t mctp_rsp[2] = { 0x1f, 0x80 };	/* the policy as set */
 	size_t clr_sz = sizeof(clr_pl), pol_sz = sizeof(pol_pl);
 	size_t pol4_sz = sizeof(pol4_pl), mctp_sz = sizeof(mctp_pl);
 	int rc_clr, rc_pol, rc_pol4, rc_mctp;
@@ -12389,7 +12406,8 @@ static int test_payload_event_requests_reserved(void)
 	rc_pol4 = cxlmi_cmd_set_event_interrupt_policy(test_ep, NULL, &pol);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pol4_pl, &pol4_sz);
 
-	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x01, 0x05, CXLMI_RET_SUCCESS,
+				mctp_rsp, sizeof(mctp_rsp));
 	rc_mctp = cxlmi_cmd_set_mctp_event_interrupt_policy(test_ep, NULL,
 							    &mctp, NULL);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, mctp_pl, &mctp_sz);
@@ -14318,7 +14336,7 @@ static int test_response_get_mctp_event_interrupt_policy(void)
 	struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp rsp = {0}, ret = {0};
 	int rc;
 
-	rsp.event_interrupt_settings = cpu_to_le16(0x1234);
+	rsp.event_interrupt_settings = cpu_to_le16(0x8013);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x01, 0x04, CXLMI_RET_SUCCESS,
@@ -14327,7 +14345,7 @@ static int test_response_get_mctp_event_interrupt_policy(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.event_interrupt_settings, 0x1234, "event_interrupt_settings mismatch");
+	ASSERT_EQ(ret.event_interrupt_settings, 0x8013, "event_interrupt_settings mismatch");
 
 	return 0;
 }
@@ -15423,7 +15441,9 @@ static int test_response_get_log_cel(void)
  * Endianness Verification Tests
  *
  * These tests use byte patterns where byte order matters (high byte != low byte).
- * Values like 0xAABB will become 0xBBAA if endianness is wrong.
+ * Values like 0xAABB will become 0xBBAA if endianness is wrong. The
+ * patterns are deliberately not valid encodings, reserved bits and
+ * values among them: what is tested is only their byte order.
  * ============================================================ */
 
 /*
@@ -15481,8 +15501,8 @@ static int test_endian_identify_64bit(void)
 		/* serial_num: 0x9ABCDEF012345678 in LE wire format */
 		0x78, 0x56, 0x34, 0x12, /* low 32 bits */
 		0xF0, 0xDE, 0xBC, 0x9A, /* high 32 bits */
-		0x00,                   /* max_msg_size */
-		0x00,                   /* component_type */
+		0x08,                   /* max_msg_size: 2^8 */
+		0x00,                   /* component_type: Switch */
 	};
 	struct cxlmi_cmd_identify_rsp ret = {0};
 	int rc;
