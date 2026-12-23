@@ -403,11 +403,15 @@ static void test_transfer_fw(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Use the next available slot, or slot 1 if only one slot */
-	if (fw_info.slots_supported > 1)
-		slot = ((fw_info.slot_info & 0x7) % fw_info.slots_supported) + 1;
-	else
-		slot = 1;
+	/*
+	 * Use the slot after the active one: the Slot "Shall not be the
+	 * active FW slot" (CXL r4.0 Table 8-245)
+	 */
+	if (fw_info.slots_supported < 2) {
+		TEST_SKIP("transfer_fw", "no slot but the active one");
+		return;
+	}
+	slot = ((fw_info.slot_info & 0x7) % fw_info.slots_supported) + 1;
 
 	req = calloc(1, sizeof(*req) + 128);
 	if (!req) {
@@ -415,7 +419,7 @@ static void test_transfer_fw(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	req->action = 0; /* Full transfer */
+	req->action = 0; /* Full FW Transfer */
 	req->slot = slot;
 	req->offset = 0;
 
@@ -439,7 +443,8 @@ static void test_activate_fw(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_get_fw_info_rsp fw_info = {0};
 	struct cxlmi_cmd_activate_fw_req req = {0};
-	int rc;
+	const char *revs[4];
+	int rc, i;
 
 	rc = cxlmi_cmd_get_fw_info(ep, get_tunnel_info(), &fw_info);
 	if (is_unsupported(rc)) {
@@ -447,9 +452,24 @@ static void test_activate_fw(struct cxlmi_endpoint *ep)
 		return;
 	}
 
-	/* Activate the currently active slot (no-op) */
-	req.action = 0; /* Online activation */
-	req.slot = (fw_info.slot_info & 0x7);
+	/*
+	 * Stage, for the next reset, a slot that holds FW and is not the
+	 * active one: the Slot "Shall not be the active FW slot" (CXL r4.0
+	 * Table 8-246)
+	 */
+	revs[0] = fw_info.fw_rev1;
+	revs[1] = fw_info.fw_rev2;
+	revs[2] = fw_info.fw_rev3;
+	revs[3] = fw_info.fw_rev4;
+	for (i = 1; i <= fw_info.slots_supported && i <= 4; i++)
+		if (i != (fw_info.slot_info & 0x7) && revs[i - 1][0])
+			break;
+	if (i > fw_info.slots_supported || i > 4) {
+		TEST_SKIP("activate_fw", "no FW in a slot but the active one");
+		return;
+	}
+	req.action = 1; /* On the next reset */
+	req.slot = i;
 
 	rc = cxlmi_cmd_activate_fw(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {
