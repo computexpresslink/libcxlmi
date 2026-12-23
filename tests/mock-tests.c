@@ -1941,17 +1941,32 @@ static int test_cmd_fmapi_get_dcd_info(void)
 	struct cxlmi_cmd_fmapi_get_dcd_info_rsp rsp = {0}, ret;
 	int rc;
 
+	/*
+	 * Table 7-65: at least one add and one removal policy, and one block
+	 * size for each of the regions supported
+	 */
 	rsp.num_hosts = 4;
-	rsp.num_supported_dc_regions = 8;
-	rsp.total_dynamic_capacity = 0x1000;
+	rsp.num_supported_dc_regions = 2;
+	rsp.capacity_selection_policies = cpu_to_le16(0x0001);	/* Free */
+	rsp.capacity_removal_policies = cpu_to_le16(0x0001);	/* Tag-based */
+	rsp.total_dynamic_capacity = cpu_to_le64(0x1000);	/* 256 MB units */
+	rsp.region_0_supported_blk_sz_mask = cpu_to_le64(1ULL << 21);
+	rsp.region_1_supported_blk_sz_mask = cpu_to_le64(1ULL << 28);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x00, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
 	rc = cxlmi_cmd_fmapi_get_dcd_info(test_ep, NULL, &ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_EQ(ret.num_hosts, 4, "num_hosts mismatch");
+	ASSERT_EQ(ret.capacity_selection_policies, 0x0001, "add policies");
+	ASSERT_EQ(ret.capacity_removal_policies, 0x0001, "removal policies");
+	ASSERT_TRUE(ret.total_dynamic_capacity == 0x1000ULL << 28,
+		    "Total Dynamic Capacity, in bytes");
+	ASSERT_TRUE(ret.region_1_supported_blk_sz_mask == 1ULL << 28,
+		    "Region 1 Supported Block Size Mask");
 	return 0;
 }
 
@@ -14777,6 +14792,15 @@ static int test_response_fmapi_get_dcd_info(void)
 	rsp.capacity_removal_policies = cpu_to_le16(0x0003);
 	/* Library multiplies by 256MB, so set raw value as 4 -> 4*256MB = 1GB */
 	rsp.total_dynamic_capacity = cpu_to_le64(4);
+	/* a block size for each region (Table 7-65), 2 MB to 256 MB */
+	rsp.region_0_supported_blk_sz_mask = cpu_to_le64(1ULL << 21);
+	rsp.region_1_supported_blk_sz_mask = cpu_to_le64(1ULL << 22);
+	rsp.region_2_supported_blk_sz_mask = cpu_to_le64(1ULL << 23);
+	rsp.region_3_supported_blk_sz_mask = cpu_to_le64(1ULL << 24);
+	rsp.region_4_supported_blk_sz_mask = cpu_to_le64(1ULL << 25);
+	rsp.region_5_supported_blk_sz_mask = cpu_to_le64(1ULL << 26);
+	rsp.region_6_supported_blk_sz_mask = cpu_to_le64(1ULL << 27);
+	rsp.region_7_supported_blk_sz_mask = cpu_to_le64(1ULL << 28);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x56, 0x00, CXLMI_RET_SUCCESS,
