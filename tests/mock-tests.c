@@ -3397,9 +3397,24 @@ static int test_cmd_fmapi_get_host_dc_region_config(void)
 				ret.num_tags_available, 1);
 }
 
+/*
+ * A Set DC Region Configuration response, which has the request's layout
+ * (CXL r4.0 Table 7-69): the 10h bytes of @req as set, at @pl
+ */
+static size_t dc_region_config_rsp(uint8_t *pl,
+	const struct cxlmi_cmd_fmapi_set_dc_region_config_req *req)
+{
+	memset(pl, 0, 0x10);
+	pl[0] = req->region_id;
+	write_le64(&pl[4], req->block_size);
+	pl[0xc] = req->sanitize_on_release & CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
+	return 0x10;
+}
+
 static int test_cmd_fmapi_set_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {0};
+	uint8_t pl[0x10];
 	int rc;
 
 	req.region_id = 0;
@@ -3407,7 +3422,9 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 	req.sanitize_on_release = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	ASSERT_EQ(cxlmi_mock_set_strict(test_ep, true), 0, "set strict");
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, pl,
+				dc_region_config_rsp(pl, &req));
 	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req, NULL);
 	teardown();
 
@@ -3418,8 +3435,8 @@ static int test_cmd_fmapi_set_dc_region_config(void)
 /*
  * Set DC Region Configuration's response payload is the request's layout
  * (CXL r4.0 Table 7-69): it is returned, in CPU order, to a caller that
- * asks for it. One without it, as QEMU sends, is taken too, and returns
- * 0s.
+ * asks for it. One without it, which Table 7-69 does not allow but QEMU
+ * sends, is taken too, deliberately, and returns 0s.
  */
 static int test_cmd_fmapi_set_dc_region_config_payload(void)
 {
@@ -12640,7 +12657,11 @@ static int test_payload_fmapi_requests_reserved(void)
 	struct cxlmi_cmd_fmapi_set_qos_control_req qos;
 	struct cxlmi_cmd_fmapi_set_qos_control_rsp qos_ret;
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req dcr;
-	uint8_t data4[4] = { 0 }, qos_rsp[7] = { 0 };
+	uint8_t data4[4] = { 0 };
+	/* the settings as set (Tables 7-52, 7-69), those of reserved bits 0 */
+	uint8_t qos_rsp[7] = { 0x03, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+	uint8_t dcr_rsp[0x10] = { 0xff, 0, 0, 0, 0xff, 0xff, 0xff, 0xff,
+				  0xff, 0xff, 0xff, 0xff, 0x01 };
 	uint8_t pl[7][64];
 	size_t sz[7];
 	int rc[7], i;
@@ -12682,7 +12703,8 @@ static int test_payload_fmapi_requests_reserved(void)
 				qos_rsp, sizeof(qos_rsp));
 	rc[5] = cxlmi_cmd_fmapi_set_qos_control(test_ep, NULL, &qos, &qos_ret);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[5], &sz[5]);
-	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS,
+				dcr_rsp, sizeof(dcr_rsp));
 	rc[6] = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &dcr, NULL);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, pl[6], &sz[6]);
 	teardown();
@@ -13150,7 +13172,7 @@ static int test_payload_fmapi_get_host_dc_region_config(void)
 static int test_payload_fmapi_set_dc_region_config(void)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {0};
-	uint8_t payload[32];
+	uint8_t payload[32], pl[0x10];
 	size_t payload_size = sizeof(payload);
 	uint64_t block_size;
 	int rc;
@@ -13160,7 +13182,8 @@ static int test_payload_fmapi_set_dc_region_config(void)
 	req.sanitize_on_release = 1;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, pl,
+				dc_region_config_rsp(pl, &req));
 	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &req, NULL);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
@@ -14741,7 +14764,7 @@ static int test_dc_region_attributes(void)
 	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret = {0};
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req set = {0};
 	uint8_t rsp_buf[4 + 0x28 + 16] = {0};
-	uint8_t payload[32];
+	uint8_t payload[32], set_rsp[0x10];
 	size_t payload_size = sizeof(payload);
 	int rc;
 
@@ -14769,9 +14792,11 @@ static int test_dc_region_attributes(void)
 		  CXLMI_DC_REGION_SANITIZE_ON_RELEASE, "Attributes2");
 
 	set.region_id = 1;
+	set.block_size = 2ULL << 20;
 	set.sanitize_on_release = CXLMI_DC_REGION_SANITIZE_ON_RELEASE;
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, NULL, 0);
+	cxlmi_mock_set_response(test_ep, 0x56, 0x02, CXLMI_RET_SUCCESS, set_rsp,
+				dc_region_config_rsp(set_rsp, &set));
 	rc = cxlmi_cmd_fmapi_set_dc_region_config(test_ep, NULL, &set, NULL);
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
