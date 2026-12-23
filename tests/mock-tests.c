@@ -20569,13 +20569,15 @@ static int test_cmd_memdev_get_gfd_status_length(void)
 /*
  * A GFD DC Region Configuration (Table 8-357), or with @dmp a GFD DMP
  * Configuration (Table 8-363), numbered @n, at @e: Decode Length @n + 1
- * 256 MB units, every reserved bit and byte set
+ * 256 MB units, and a Length of as many bytes, a multiple of the 2 MB
+ * Block Size, as Table 8-347 requires and Table 8-363 expects; and every
+ * reserved bit and byte set, on purpose, to show they are cleared
  */
 static void gfd_config_entry(uint8_t *e, int n, bool dmp)
 {
 	write_le64(&e[0x00], 0x10000000ULL * (n + 1));	/* Base */
 	write_le64(&e[0x08], n + 1);			/* Decode Length */
-	write_le64(&e[0x10], 0x100000ULL * (n + 1));	/* Length */
+	write_le64(&e[0x10], GFD_256MB * (n + 1));	/* Length */
 	write_le64(&e[0x18], 0x200000ULL);		/* Block Size */
 	e[0x20] = 0x83 | (((n + 1) << 2) & 0x7c);	/* bits 1:0, 7 rsvd */
 	e[0x21] = dmp ? 0x10 + n : 0xff;		/* DMP Index / rsvd */
@@ -20594,7 +20596,7 @@ static int gfd_config_check(const uint8_t *e, int n, bool dmp)
 	ASSERT_TRUE(r->base == 0x10000000ULL * (n + 1), "Base");
 	ASSERT_TRUE(r->decode_len == (n + 1) * GFD_256MB,
 		    "Decode Length in bytes");
-	ASSERT_TRUE(r->region_len == 0x100000ULL * (n + 1), "Length");
+	ASSERT_TRUE(r->region_len == GFD_256MB * (n + 1), "Length");
 	ASSERT_TRUE(r->block_size == 0x200000ULL, "Block Size");
 	ASSERT_EQ(r->attributes, ((n + 1) << 2) & 0x7c,
 		  "attribute bits 1:0 and 7 must be cleared");
@@ -20849,7 +20851,11 @@ static int test_cmd_memdev_get_gfd_dc_region_config_trailing(void)
 	return 0;
 }
 
-/* A Set GFD DC Region Configuration request, Decode Length @dl bytes */
+/*
+ * A Set GFD DC Region Configuration request, Decode Length @dl bytes.
+ * Block Size, Base and Length are byte patterns, on purpose not a valid
+ * geometry, to show where each byte goes; reserved bits are set.
+ */
 static void set_gfd_region_req(
 	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *req, uint64_t dl)
 {
@@ -21145,14 +21151,17 @@ static int test_cmd_memdev_get_gfd_dmp_config_short(void)
 	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *req =		\
 		(struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *)req##_buf
 
-/* DMP @n of a Set GFD DMP Configuration request, every reserved bit set */
+/*
+ * DMP @n of a Set GFD DMP Configuration request, its Length its Decode
+ * Length, as Table 8-363 expects; every reserved bit set, on purpose
+ */
 static void set_gfd_dmp_entry(struct cxlmi_cmd_memdev_gfd_dmp_config *d,
 			      int n)
 {
 	memset(d, 0xff, sizeof(*d));
 	d->base = 0x10000000ULL * (n + 1);
 	d->decode_len = (n + 2) * GFD_256MB;
-	d->len = 0x100000ULL * (n + 1);
+	d->len = (n + 2) * GFD_256MB;
 	d->block_size = 0x40ULL << n;
 	d->attributes = 0xff;
 	d->dmp_index = 0x30 + n;
@@ -21201,7 +21210,7 @@ static int test_cmd_memdev_set_gfd_dmp_config(void)
 			    "DMP Base");
 		ASSERT_TRUE(read_le64(&e[0x08]) == (uint64_t)n + 2,
 			    "DMP Decode Length in 256 MB units");
-		ASSERT_TRUE(read_le64(&e[0x10]) == 0x100000ULL * (n + 1),
+		ASSERT_TRUE(read_le64(&e[0x10]) == (n + 2) * GFD_256MB,
 			    "DMP Length");
 		ASSERT_TRUE(read_le64(&e[0x18]) == 0x40ULL << n,
 			    "DMP Block Size");
