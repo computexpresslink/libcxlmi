@@ -917,6 +917,7 @@ class TestFmapiToggle(unittest.TestCase):
                          cxlmi.CXLMI_RET_RETRY)
         self.assertFalse(cxlmi.cxlmi_endpoint_has_fmapi(self.ep))
         rsp = cxlmi.struct_cxlmi_cmd_identify_rsp()
+        rsp.max_msg_size = 8    # 2^8, the least (Table 8-216)
         rsp.component_type = 0x03
         self.lib.cxlmi_mock_set_response(self.ep, 0x00, 0x01, 0,
                                          ctypes.byref(rsp), ctypes.sizeof(rsp))
