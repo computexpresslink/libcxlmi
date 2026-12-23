@@ -25271,7 +25271,8 @@ static void gae_handler(struct cxlmi_endpoint *ep,
 			struct cxlmi_mock_rsp *rsp, void *priv)
 {
 	const uint8_t *pl = req->payload;
-	uint8_t *msg, *out;
+	const struct cxlmi_cci_msg *msg;
+	struct cxlmi_cci_msg *out;
 	uint16_t size;
 
 	(void)ep; (void)priv;
@@ -25280,19 +25281,23 @@ static void gae_handler(struct cxlmi_endpoint *ep,
 	rsp->payload = gae.reply;
 	switch (req->command_set << 8 | req->command) {
 	case 0x5809:
-		msg = (uint8_t *)(uintptr_t)read_le64(&pl[2]);
-		out = (uint8_t *)(uintptr_t)read_le64(&pl[0x0c]);
+		msg = (const void *)(uintptr_t)read_le64(&pl[2]);
+		out = (void *)(uintptr_t)read_le64(&pl[0x0c]);
 		size = read_le16(&pl[0x14]);
-		gae.inner_tag = msg[1];
-		gae.inner_opcode = read_le16(&msg[4]);
+		gae.inner_tag = msg->tag;
+		gae.inner_opcode = msg->command_set << 8 | msg->command;
 		gae.thread = CXLMI_GAE_PROXY_THREAD(read_le16(pl), 3);
-		/* a response header and Identify GFD's first 12 bytes */
+		/*
+		 * a response header (Figure 7-19) and Identify GFD's first
+		 * 12 bytes
+		 */
 		memset(out, 0, size);
-		out[0] = 1;			/* response */
-		out[1] = msg[1];		/* tag */
-		write_le16(&out[4], gae.inner_opcode);
-		out[6] = 0x0c;			/* payload length */
-		write_le16(&out[12], 0x1e98);	/* GFD Vendor ID */
+		out->category = 1;		/* response */
+		out->tag = msg->tag;
+		out->command = msg->command;
+		out->command_set = msg->command_set;
+		out->pl_length[0] = 0x0c;
+		write_le16(out->payload, 0x1e98);	/* GFD Vendor ID */
 		gae.reply[0] = 3;		/* CSN */
 		write_le16(&gae.reply[1], 1);
 		gae.reply_size = 3;
@@ -25330,13 +25335,16 @@ static int test_cmd_fmapi_proxy_sequence(void)
 	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp started;
 	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req status_req;
 	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp status;
-	const uint8_t *out = &buf[CXLMI_GAE_PROXY_MAX_MSG];
+	const struct cxlmi_cci_msg *rmsg =
+		(const void *)&buf[CXLMI_GAE_PROXY_MAX_MSG];
+	struct cxlmi_cci_msg *msg = (void *)buf;
 	int rc, polls = 0;
 
 	memset(&gae, 0, sizeof(gae));
 	memset(buf, 0, sizeof(buf));
-	buf[1] = 0x21;				/* tag */
-	write_le16(&buf[4], 0x4900);		/* Identify GFD */
+	msg->tag = 0x21;
+	msg->command = 0x00;			/* Identify GFD, 4900h */
+	msg->command_set = 0x49;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	ASSERT_EQ(cxlmi_mock_set_handler(test_ep, gae_handler, NULL), 0,
@@ -25359,11 +25367,14 @@ static int test_cmd_fmapi_proxy_sequence(void)
 	ASSERT_EQ(gae.polls, 2, "polled until done");
 	ASSERT_EQ(gae.inner_opcode, 0x4900, "the GAE read the request");
 	ASSERT_EQ(gae.inner_tag, 0x21, "and its tag");
-	ASSERT_EQ(out[1], 0x21, "the response's tag");
-	ASSERT_EQ(read_le16(&out[4]), 0x4900, "the response's opcode");
-	ASSERT_EQ(read_le16(&out[8]), CXLMI_RET_SUCCESS,
+	ASSERT_EQ(rmsg->category, 1, "a response");
+	ASSERT_EQ(rmsg->tag, 0x21, "the response's tag");
+	ASSERT_EQ(rmsg->command_set << 8 | rmsg->command, 0x4900,
+		  "the response's opcode");
+	ASSERT_EQ(rmsg->pl_length[0], 0x0c, "the response's payload length");
+	ASSERT_EQ(le16_to_cpu(rmsg->return_code), CXLMI_RET_SUCCESS,
 		  "the GFD's return code");
-	ASSERT_EQ(read_le16(&out[12]), 0x1e98, "GFD Vendor ID");
+	ASSERT_EQ(read_le16(rmsg->payload), 0x1e98, "GFD Vendor ID");
 	return 0;
 }
 
