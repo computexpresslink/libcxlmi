@@ -123,9 +123,12 @@ static void test_phys_port_control(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_fmapi_phys_port_control_req req = {0};
 	int rc;
 
-	/* Try a no-op control operation on port 0 */
+	/*
+	 * Assert PERST# on port 0: CXL r4.0 Table 7-22 has no no-op, its
+	 * opcodes are 00h Assert PERST#, 01h Deassert PERST# and 02h Reset PPB
+	 */
 	req.ppb_id = 0;
-	req.port_opcode = 0; /* No operation / query */
+	req.port_opcode = 0;
 
 	rc = cxlmi_cmd_fmapi_phys_port_control(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {
@@ -922,7 +925,7 @@ static void test_get_dcd_info(struct cxlmi_endpoint *ep)
 		printf("           num_supported_dc_regions: %u\n",
 		       rsp.num_supported_dc_regions);
 		printf("           total_dynamic_capacity: %" PRIu64 " MB\n",
-		       rsp.total_dynamic_capacity * 256);
+		       rsp.total_dynamic_capacity >> 20);
 	}
 }
 
