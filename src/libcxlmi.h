@@ -1053,7 +1053,7 @@ int cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
  * @in: the Event Interrupt Settings to set, &enum cxlmi_event_notify.
  *	Bits 14:5 are reserved, and sent as 0.
  * @ret: the output payload, the policy as set (CXL r4.0 Table 8-236), or
- *	NULL. A reply without it is taken, and leaves @ret zeroed.
+ *	NULL. A successful reply without it fails with -EPROTO.
  *
  * Return: 0 on success; a CXL return code; or a negative errno.
  */
@@ -2756,8 +2756,8 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
  * @in: the Region ID, Region Block Size and Sanitize on Release to set.
  *	Bits 7:1 of the Sanitize on Release byte are reserved, and sent as 0.
  * @ret: the response payload, in the request's layout (CXL r4.0 Table
- *	7-69), or NULL. A reply without it, as QEMU sends, is taken, and
- *	leaves @ret zeroed.
+ *	7-69), or NULL. A successful reply without all of it fails with
+ *	-EPROTO.
  *
  * Return: 0 on success; a CXL return code; or a negative errno.
  */

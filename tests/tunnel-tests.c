@@ -1100,29 +1100,33 @@ static void test_ld_allocations_length(struct env *e)
 
 /*
  * Set DC Region Configuration (5602h): Table 7-69 is the "Request and
- * Response Payload", so a reply has its 16 bytes. Also take one with none,
- * as QEMU sends.
+ * Response Payload", so a successful reply has its 16 bytes, or more
+ * (Section 8.2.10). One with fewer fails -EPROTO, on every path.
  */
 static void test_set_dc_region_config_length(struct env *e)
 {
 	struct cxlmi_cmd_fmapi_set_dc_region_config_req req = {
 		.region_id = 1, .block_size = 0x10000000,
 	};
+	static const struct {
+		size_t len;
+		int rc;
+	} c[] = { { 16, 0 }, { 17, 0 }, { 15, -EPROTO }, { 0, -EPROTO } };
 	struct cxlmi_tunnel_info ti, *tip;
 	struct cxlmi_endpoint *ep;
-	size_t p, n, lens[] = { 16, 0 };
+	size_t p, n;
 	char name[64];
 	int rc;
 
 	for (p = 0; p < NR_PATHS; p++) {
 		ep = path(e, p, &ti, &tip, name, sizeof(name));
 		cxlmi_endpoint_enable_fmapi(ep);
-		for (n = 0; n < 2; n++) {
+		for (n = 0; n < sizeof(c) / sizeof(c[0]); n++) {
 			fake_reset();
-			fake.inner_pl_len = lens[n];
+			fake.inner_pl_len = c[n].len;
 			rc = cxlmi_cmd_fmapi_set_dc_region_config(ep, tip, &req, NULL);
-			check(rc == 0, "%s, Set DC Region Configuration, %zu byte reply: rc=%d",
-			      name, lens[n], rc);
+			check(rc == c[n].rc, "%s, Set DC Region Configuration, %zu byte reply: rc=%d, expected %d",
+			      name, c[n].len, rc, c[n].rc);
 		}
 	}
 	cxlmi_endpoint_disable_fmapi(e->ep[T_IOCTL]);

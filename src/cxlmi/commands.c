@@ -567,15 +567,15 @@ cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 
 	/*
 	 * The output payload is the policy as set, in the same layout as the
-	 * input (Table 8-236). A response without it is also accepted, and
-	 * reads as 0, as the buffer is zeroed.
+	 * input (Table 8-236): a successful response without it is not one
+	 * Table 8-236 allows, and fails -EPROTO.
 	 */
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
 
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
 	if (rc || !ret)
 		return rc;
 
@@ -5762,15 +5762,14 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 	req_pl->sanitize_on_release = in->sanitize_on_release & 0x01;
 
 	/*
-	 * Table 7-69 is the "Request and Response Payload": the reply echoes
-	 * the 16 bytes. Take one without them too, as QEMU sends: it reads
-	 * as 0, as the buffer is zeroed.
+	 * Table 7-69 is the "Request and Response Payload": a successful
+	 * reply has the 16 bytes, and one without them fails -EPROTO.
 	 */
 	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl);
 	rsp = calloc(1, rsp_sz);
 	if (!rsp)
 		return -ENOMEM;
-	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, sizeof(*rsp));
+	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
 	if (rc || !ret)
 		return rc;
 

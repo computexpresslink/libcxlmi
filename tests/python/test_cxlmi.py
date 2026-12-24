@@ -796,6 +796,11 @@ class TestSetOutputs(unittest.TestCase):
         rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(
             self.ep, None, ctypes.byref(req), None)
         self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(cxlmi.cxlmi_mock_set_strict(self.ep, True), 0)
+        self.reply(0x01, 0x05, bytearray(b'\x0f'))
+        rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(
+            self.ep, None, ctypes.byref(req), ctypes.byref(rsp))
+        self.assertEqual(rc, -errno.EPROTO)
 
     def test_dc_region_config(self):
         """5602h returns the configuration as set"""
@@ -813,6 +818,11 @@ class TestSetOutputs(unittest.TestCase):
         self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
         self.assertEqual(rsp.region_id, 3)
         self.assertEqual(rsp.block_size, 0x10000000)
+        self.assertEqual(cxlmi.cxlmi_mock_set_strict(self.ep, True), 0)
+        self.reply(0x56, 0x02, data[:15])
+        rc = cxlmi.cxlmi_cmd_fmapi_set_dc_region_config(
+            self.ep, None, ctypes.byref(req), ctypes.byref(rsp))
+        self.assertEqual(rc, -errno.EPROTO)
 
 
 class TestSecurityReceive(unittest.TestCase):
