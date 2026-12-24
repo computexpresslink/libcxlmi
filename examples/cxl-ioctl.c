@@ -247,8 +247,8 @@ static int show_cel(struct cxlmi_endpoint *ep, int cel_size)
 		       ret[i].command_effect & 0x4 ? "ImData " : "",
 		       ret[i].command_effect & 0x8 ? "ImPol " : "",
 		       ret[i].command_effect & 0x10 ? "ImLog " : "",
-		       ret[i].command_effect & 0x20 ? "ImSec" : "",
-		       ret[i].command_effect & 0x40 ? "BgOp" : "",
+		       ret[i].command_effect & 0x20 ? "ImSec " : "",
+		       ret[i].command_effect & 0x40 ? "BgOp " : "",
 		       ret[i].command_effect & 0x80 ? "SecSup" : "");
 	}
 done:
