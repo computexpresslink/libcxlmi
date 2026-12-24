@@ -12257,6 +12257,75 @@ static int test_payload_fmapi_initiate_dc_release(void)
 	return 0;
 }
 
+/*
+ * Extent Count (1Ch) and the Extent List (20h) of 5604h and 5605h are
+ * "Present only when the Selection [Removal] Policy is set to
+ * Prescriptive" (CXL r4.0 Tables 7-72 and 7-73): the request of another
+ * policy ends at 1Ch. Extents the caller gives with another policy are
+ * sent as given, for the device to answer.
+ */
+static int test_payload_initiate_dc_policy_length(void)
+{
+	static const struct {
+		int op;			/* 0: 5604h, 1: 5605h */
+		uint8_t policy;
+		uint32_t count;
+		size_t len;
+	} c[] = {
+		{ 0, 0x0, 0, 0x1c },	/* Free */
+		{ 0, 0x1, 0, 0x1c },	/* Contiguous */
+		{ 0, 0x2, 0, 0x20 },	/* Prescriptive, no extents */
+		{ 0, 0x2, 1, 0x48 },	/* Prescriptive */
+		{ 0, 0x3, 0, 0x1c },	/* Enable Shared Access */
+		{ 0, 0x1, 1, 0x48 },	/* Contiguous, extents as given */
+		{ 1, 0x0, 0, 0x1c },	/* Tag-based */
+		{ 1, 0x30, 0, 0x1c },	/* Tag-based, Forced, Sanitize */
+		{ 1, 0x1, 0, 0x20 },	/* Prescriptive, no extents */
+		{ 1, 0x1, 1, 0x48 },	/* Prescriptive */
+		{ 1, 0x0, 1, 0x48 },	/* Tag-based, extents as given */
+	};
+	struct cxlmi_cmd_fmapi_initiate_dc_add_req *add = (void *)dc_req_buf;
+	struct cxlmi_cmd_fmapi_initiate_dc_release_req *rel = (void *)dc_req_buf;
+	size_t payload_size;
+	unsigned int i;
+	int rc;
+
+	for (i = 0; i < ARRAY_SIZE(c); i++) {
+		memset(dc_req_buf, 0, sizeof(dc_req_buf));
+		payload_size = sizeof(dc_payload_buf);
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x56, 0x04 + c[i].op,
+					CXLMI_RET_SUCCESS, NULL, 0);
+		if (c[i].op == 0) {
+			add->selection_policy = c[i].policy;
+			add->length = 0x10000000;
+			add->extent_count = c[i].count;
+			rc = cxlmi_cmd_fmapi_initiate_dc_add(test_ep, NULL, add);
+		} else {
+			rel->flags = c[i].policy;
+			rel->length = 0x10000000;
+			rel->extent_count = c[i].count;
+			rc = cxlmi_cmd_fmapi_initiate_dc_release(test_ep, NULL, rel);
+		}
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, dc_payload_buf,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		if (payload_size != c[i].len) {
+			fprintf(stderr, "\n    case %u: %zu bytes, expected %zu\n",
+				i, payload_size, c[i].len);
+			return -1;
+		}
+		ASSERT_TRUE(read_le64(&dc_payload_buf[4]) == 0x10000000,
+			    "Length");
+		if (c[i].len > 0x1c)
+			ASSERT_EQ(read_le32(&dc_payload_buf[0x1c]), c[i].count,
+				  "Extent Count");
+	}
+	return 0;
+}
+
 static int test_payload_fmapi_send_ld_cxlio_mem_request(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req) + 8];
@@ -27004,6 +27073,7 @@ int main(void)
 	RUN_TEST(test_payload_fmapi_get_qos_bw_limit);
 	RUN_TEST(test_payload_fmapi_initiate_dc_add);
 	RUN_TEST(test_payload_fmapi_initiate_dc_release);
+	RUN_TEST(test_payload_initiate_dc_policy_length);
 	RUN_TEST(test_payload_fmapi_send_ld_cxlio_mem_request);
 	RUN_TEST(test_payload_event_notification);
 	RUN_TEST(test_payload_event_notification_reserved);

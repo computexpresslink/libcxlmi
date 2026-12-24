@@ -5864,6 +5864,21 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoin
  */
 #define DC_POLICY_MASK			0x0f
 #define DC_RELEASE_FLAGS_DEFINED	0x3f
+#define DC_ADD_PRESCRIPTIVE		0x2
+#define DC_RELEASE_PRESCRIPTIVE		0x1
+
+/*
+ * Extent Count (1Ch) and the Extent List (20h) of 5604h and 5605h are
+ * "Present only when the Selection [Removal] Policy is set to
+ * Prescriptive" (CXL r4.0 Tables 7-72 and 7-73): the request of another
+ * policy ends at 1Ch. Extents the caller gives with another policy are
+ * sent as given, Extent Count with them, for the device to answer.
+ */
+static bool dc_init_has_list(uint8_t policy, uint8_t prescriptive,
+			     uint32_t extent_count)
+{
+	return policy == prescriptive || extent_count;
+}
 
 CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
@@ -5874,6 +5889,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz, req_pl_size;
 	uint32_t i;
+	bool list;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
 	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
@@ -5883,7 +5899,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 				sizeof(*in->extents)))
 		return -EINVAL;
 
-	req_pl_size = sizeof(*req_pl) + in->extent_count * sizeof(*in->extents);
+	list = dc_init_has_list(in->selection_policy & DC_POLICY_MASK,
+				DC_ADD_PRESCRIPTIVE, in->extent_count);
+	req_pl_size = list ?
+		sizeof(*req_pl) + in->extent_count * sizeof(*in->extents) :
+		offsetof(struct cxlmi_cmd_fmapi_initiate_dc_add_req, extent_count);
 	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
@@ -5897,7 +5917,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 	req_pl->region_num = in->region_num;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
-	req_pl->extent_count = cpu_to_le32(in->extent_count);
+	if (list)
+		req_pl->extent_count = cpu_to_le32(in->extent_count);
 
 	for (i = 0; i < in->extent_count; i++) {
 		req_pl->extents[i].start_dpa =
@@ -5923,6 +5944,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	size_t req_sz, rsp_sz, req_pl_size;
 	uint32_t i;
+	bool list;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x20);
 	CXLMI_BUILD_BUG_ON(sizeof(*in->extents) != 0x28);
@@ -5932,7 +5954,11 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 				sizeof(*in->extents)))
 		return -EINVAL;
 
-	req_pl_size = sizeof(*req_pl) + in->extent_count * sizeof(*in->extents);
+	list = dc_init_has_list(in->flags & DC_POLICY_MASK,
+				DC_RELEASE_PRESCRIPTIVE, in->extent_count);
+	req_pl_size = list ?
+		sizeof(*req_pl) + in->extent_count * sizeof(*in->extents) :
+		offsetof(struct cxlmi_cmd_fmapi_initiate_dc_release_req, extent_count);
 	req_sz = sizeof(*req) + req_pl_size;
 
 	req = calloc(1, req_sz);
@@ -5945,7 +5971,8 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_initiate_dc_release(struct cxlmi_endpoint *ep,
 	req_pl->flags = in->flags & DC_RELEASE_FLAGS_DEFINED;
 	req_pl->length = cpu_to_le64(in->length);
 	memcpy(req_pl->tag, in->tag, 0x10);
-	req_pl->extent_count = cpu_to_le32(in->extent_count);
+	if (list)
+		req_pl->extent_count = cpu_to_le32(in->extent_count);
 
 	for (i = 0; i < in->extent_count; i++) {
 		req_pl->extents[i].start_dpa =
