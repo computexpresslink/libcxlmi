@@ -19151,10 +19151,24 @@ static int test_mock_handler_bad(void)
 	hd.answer.payload_size = 0;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
 	ASSERT_EQ(rc, -EPROTO, "wrong tag, busy");
-	/* the length only after it */
+	/*
+	 * and so is the length: the Message Payload is as long as the
+	 * Message Payload Length says, whatever the Return Code (CXL r4.0
+	 * Table 7-16)
+	 */
 	hd.answer.bad = CXLMI_MOCK_BAD_LENGTH;
 	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
-	ASSERT_EQ(rc, CXLMI_RET_BUSY, "bad length, busy");
+	ASSERT_EQ(rc, -EPROTO, "bad length, busy");
+	hd.answer.bad = CXLMI_MOCK_BAD_TRUNCATED;
+	hd.answer.payload = big;
+	hd.answer.payload_size = 4;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, -EPROTO, "truncated payload, busy");
+	/* a Busy reply that is framed right is Busy */
+	hd.answer.action = CXLMI_MOCK_REPLY;
+	hd.answer.payload_size = 0;
+	rc = cxlmi_cmd_identify(test_ep, NULL, &id);
+	ASSERT_EQ(rc, CXLMI_RET_BUSY, "busy");
 
 	/* the endpoint is still good for a well-behaved reply */
 	hd.answer.action = CXLMI_MOCK_REPLY;

@@ -1803,6 +1803,66 @@ static void test_inner_error(struct env *e, int t)
 }
 
 /*
+ * A reply that fails is framed as any other: its Message Payload is as
+ * long as its Message Payload Length says (CXL r4.0 Table 7-16), whatever
+ * its Return Code. A failed reply whose Message Payload Length is not the
+ * length of its payload, at the command or at a hop that fails, fails with
+ * -EPROTO, not with its Return Code. Over MCTP at every depth; over the
+ * ioctl inside the tunnel, the kernel checks the outermost message.
+ */
+static void test_error_payload_length(struct env *e)
+{
+	static const uint16_t codes[] = {
+		CXLMI_RET_RETRY, CXLMI_RET_UNSUPPORTED, CXLMI_RET_BACKGROUND,
+	};
+	struct cxlmi_cmd_identify_rsp id;
+	int rc, t, d, skew;
+	size_t i, c, pl;
+
+	for (t = 0; t < 2; t++) {
+		int ep = t ? T_IOCTL : T_MCTP;
+
+		/* i == NR_TUNNELS: sent directly */
+		for (i = 0; i <= NR_TUNNELS; i++) {
+			struct cxlmi_tunnel_info ti, *tip = NULL;
+			const char *name = "direct";
+			int n = 0;
+
+			if (i < NR_TUNNELS) {
+				ti = tunnels[i].ti;
+				tip = &ti;
+				name = tunnels[i].name;
+				n = nhops(&ti);
+			} else if (ep == T_IOCTL) {
+				continue;
+			}
+			for (d = ep == T_IOCTL ? 1 : 0; d <= n; d++) {
+			for (c = 0; c < sizeof(codes) / sizeof(codes[0]); c++) {
+			for (pl = 0; pl <= (d == n ? 4 : 0); pl += 4) {
+			for (skew = -1; skew <= 1; skew += 2) {
+				if (!pl && skew < 0)
+					continue;
+				fake_reset();
+				if (d == n) {
+					fake.inner_rc = codes[c];
+					fake.inner_err_pl_len = pl;
+				} else {
+					fake.rc_at_depth[d] = codes[c];
+				}
+				fake.pl_skew[d] = skew;
+				rc = identify(e->ep[ep], tip, &id);
+				check(rc == -EPROTO,
+				      "%s %s, Return Code %#x with %zu byte payload, Payload Length %+d at depth %d: rc=%d",
+				      tname[ep], name, codes[c], pl, skew, d, rc);
+			}
+			}
+			}
+			}
+		}
+	}
+}
+
+/*
  * The 5300h or 5701h at depth @d itself fails (0: the one the library
  * sends; 1: the one inside it; ...), or reports Background Command
  * Started. The caller gets that return code, as for any command.
@@ -3832,6 +3892,7 @@ int main(void)
 	test_truncated(&e, T_IOCTL);
 	test_inner_error(&e, T_MCTP);
 	test_inner_error(&e, T_IOCTL);
+	test_error_payload_length(&e);
 	for (d = 0; d < CXLMI_TUNNEL_MAX_HOPS; d++) {
 		test_tunnel_error(&e, T_MCTP, d);
 		test_tunnel_error(&e, T_IOCTL, d);

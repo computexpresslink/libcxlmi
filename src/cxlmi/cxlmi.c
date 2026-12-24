@@ -464,6 +464,20 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		.vendor_status = le16_to_cpu(rsp->vendor_ext_status),
 	};
 
+	/*
+	 * The Message Payload is as long as the Message Payload Length says
+	 * (Table 7-16), whatever the Return Code: check it for every reply,
+	 * before taking its Return Code.
+	 */
+	pl_length = cci_msg_pl_length(rsp);
+	if (len - sizeof(*rsp) != pl_length) {
+		cxlmi_msg(ctx, LOG_ERR,
+			"Payload length not matching expected part of full message %zu %d\n",
+			  len - sizeof(*rsp), pl_length);
+		ep->last_status.valid = false;
+		return -EPROTO;
+	}
+
 	return_code = le16_to_cpu(rsp->return_code);
 	if (return_code != 0) {
 		if (return_code != CXLMI_RET_BACKGROUND)
@@ -472,18 +486,11 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		return return_code;
 	}
 
+	/* a command's own payload only comes with Success */
 	if (len < min_length) {
 		cxlmi_msg(ctx, LOG_ERR,
 			  "Response of %zu bytes, shorter than %zu\n",
 			  len, min_length);
-		ep->last_status.valid = false;
-		return -EPROTO;
-	}
-	pl_length = cci_msg_pl_length(rsp);
-	if (len - sizeof(*rsp) != pl_length) {
-		cxlmi_msg(ctx, LOG_ERR,
-			"Payload length not matching expected part of full message %zu %d\n",
-			  len - sizeof(*rsp), pl_length);
 		ep->last_status.valid = false;
 		return -EPROTO;
 	}

@@ -209,9 +209,9 @@ enum cxlmi_mock_action {
  *                         payload
  * @CXLMI_MOCK_BAD_TRUNCATED: It is one byte shorter than it says it is
  *
- * The MCTP transport fails each of these with -EPROTO; the last
- * two only when the return code is success, as a reply with another one is
- * returned before its length is looked at.
+ * The MCTP transport fails each of these with -EPROTO, whatever the
+ * return code: the Message Payload of a reply that failed is as long as
+ * its Message Payload Length says too (CXL r4.0 Table 7-16).
  */
 enum cxlmi_mock_bad {
 	CXLMI_MOCK_BAD_TAG,
