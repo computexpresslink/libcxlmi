@@ -906,7 +906,7 @@ int main(int argc, char **argv)
 | `TEST_SKIP(name, reason)` | Record a skipped test |
 | `is_unsupported(rc)` | Check if command is unsupported |
 | `rc_str(rc)` | Convert return code to string |
-| `wait_for_bg_done(ep, timeout)` | Wait for background operation |
+| `wait_for_bg_done(ep, ti, timeout)` | Wait for the background operation on the CCI `ti` leads to; false on timeout or if its status cannot be read |
 | `open_endpoint(ctx, target)` | Open ioctl or MCTP endpoint |
 
 ### Background Operation Handling
@@ -924,9 +924,9 @@ static void test_populate_log(struct cxlmi_endpoint *ep)
     int rc;
 
     do {
-        rc = cxlmi_cmd_populate_log(ep, NULL, &req);
+        rc = cxlmi_cmd_populate_log(ep, get_tunnel_info(), &req);
         if (rc == CXLMI_RET_BUSY) {
-            if (!wait_for_bg_done(ep, 5000)) {
+            if (!wait_for_bg_done(ep, get_tunnel_info(), 5000)) {
                 usleep(500000);
             }
             retries--;

@@ -685,7 +685,7 @@ static void test_populate_log(struct cxlmi_endpoint *ep)
 
 		/* If device is busy with another bg op, wait and retry */
 		if (rc == CXLMI_RET_BUSY) {
-			if (!wait_for_bg_done(ep, 5000)) {
+			if (!wait_for_bg_done(ep, get_tunnel_info(), 5000)) {
 				/* If bg_op_status not supported, just sleep */
 				usleep(500000);
 			}

@@ -20,6 +20,16 @@ mock_tests = executable(
 
 test('mock-tests', mock_tests)
 
+# The helpers of test-common.h that the hardware test programs use
+test('test-common-tests',
+    executable(
+        'test-common-tests',
+        ['test-common-tests.c'],
+        dependencies: libcxlmi_dep,
+        include_directories: [inc]
+    )
+)
+
 # The library's functions that return int return 0, a CXL return code or a
 # negative errno, and leave errno alone: no "return -1" (-EPERM), no errno
 # set or read to report an error, no log of errno (scripts/check-errno.py)

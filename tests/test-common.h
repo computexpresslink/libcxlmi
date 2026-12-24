@@ -175,23 +175,27 @@ static inline const char *rc_str(int rc)
 }
 
 /*
- * Wait for any ongoing background operation to complete
+ * Wait for the background operation on the CCI that @ti leads to (NULL:
+ * @ep's own) to finish: Background Operation Status (CXL r4.0 Table
+ * 8-217) Bit[0] is whether one is in progress, Bits[7:1] its Percentage
+ * Complete, so a finished one reads C8h and one that never ran 00h.
  *
- * Returns true if no background operation is running or wait succeeded,
- * false if timeout was reached while operation still in progress.
+ * Returns true once none is in progress; false if one still is at
+ * @timeout_ms, or if the status cannot be read, which does not say it is
+ * done.
  */
-static inline bool wait_for_bg_done(struct cxlmi_endpoint *ep, int timeout_ms)
+static inline bool wait_for_bg_done(struct cxlmi_endpoint *ep,
+				    struct cxlmi_tunnel_info *ti,
+				    int timeout_ms)
 {
 	struct cxlmi_cmd_bg_op_status_rsp rsp = {0};
 	int elapsed = 0;
-	int rc;
 
 	while (elapsed < timeout_ms) {
-		rc = cxlmi_cmd_bg_op_status(ep, NULL, &rsp);
-		if (rc)
-			return true; /* Can't check, assume done */
-		if (rsp.status == 0)
-			return true; /* No background operation */
+		if (cxlmi_cmd_bg_op_status(ep, ti, &rsp))
+			return false;
+		if (!(rsp.status & 0x1))
+			return true;
 		usleep(100000); /* 100ms */
 		elapsed += 100;
 	}

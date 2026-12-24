@@ -717,7 +717,7 @@ static void test_scan_media(struct cxlmi_endpoint *ep)
 	do {
 		rc = cxlmi_cmd_memdev_scan_media(ep, get_tunnel_info(), &req);
 		if (rc == CXLMI_RET_BUSY) {
-			if (!wait_for_bg_done(ep, 5000))
+			if (!wait_for_bg_done(ep, get_tunnel_info(), 5000))
 				usleep(500000);
 			retries--;
 			continue;
@@ -783,7 +783,7 @@ static void test_sanitize(struct cxlmi_endpoint *ep)
 	do {
 		rc = cxlmi_cmd_memdev_sanitize(ep, get_tunnel_info());
 		if (rc == CXLMI_RET_BUSY) {
-			if (!wait_for_bg_done(ep, 5000))
+			if (!wait_for_bg_done(ep, get_tunnel_info(), 5000))
 				usleep(500000);
 			retries--;
 			continue;
@@ -814,7 +814,7 @@ static void test_secure_erase(struct cxlmi_endpoint *ep)
 	do {
 		rc = cxlmi_cmd_memdev_secure_erase(ep, get_tunnel_info());
 		if (rc == CXLMI_RET_BUSY) {
-			if (!wait_for_bg_done(ep, 5000))
+			if (!wait_for_bg_done(ep, get_tunnel_info(), 5000))
 				usleep(500000);
 			retries--;
 			continue;
@@ -900,7 +900,7 @@ static void test_media_operations_sanitize(struct cxlmi_endpoint *ep)
 	do {
 		rc = cxlmi_cmd_memdev_media_operations_sanitize(ep, get_tunnel_info(), req);
 		if (rc == CXLMI_RET_BUSY) {
-			if (!wait_for_bg_done(ep, 5000))
+			if (!wait_for_bg_done(ep, get_tunnel_info(), 5000))
 				usleep(500000);
 			retries--;
 			continue;
