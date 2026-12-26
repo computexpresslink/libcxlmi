@@ -1406,6 +1406,71 @@ static void test_mctp_message_size(struct env *e)
 }
 
 /*
+ * DSP0234 and DSP0281 1.0.0, Section 7.4.1: a CXL message over MCTP has
+ * no message integrity check and "shall set the Integrity Check (IC) bit
+ * to 0b". The kernel delivers a reply by its tag, whatever its type byte:
+ * one with the IC bit set (87h, 88h), or of the other CXL type (07h for
+ * 08h), is not a reply to the request, and fails -EPROTO, directly and as
+ * the outer reply of a tunnel. The ioctl has no type.
+ */
+static void test_mctp_reply_type(struct env *e)
+{
+	static const uint8_t xors[] = { 0x80, 0x0f, 0x8f };
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	uint8_t out[16];
+	char name[64];
+	size_t p, x, out_sz;
+	int rc, mctp;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		mctp = ep == e->ep[T_MCTP];
+
+		for (x = 0; x < sizeof(xors); x++) {
+			fake_reset();
+			fake.inner_pl_len = 3;
+			fake.reply_type_xor = xors[x];
+			out_sz = sizeof(out);
+			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
+						       out, 0, &out_sz);
+			if (mctp)
+				check(rc == -EPROTO && fake.send_types == 1,
+				      "%s, reply of type %02xh to %02xh: rc=%d",
+				      name, fake.send_type[0] ^ xors[x],
+				      fake.send_type[0], rc);
+			else
+				check(rc == 0 && out_sz == 3,
+				      "%s, type ignored: rc=%d size=%zu",
+				      name, rc, out_sz);
+		}
+
+		/* and the next command, its reply of the right type, works */
+		fake_reset();
+		fake.inner_pl_len = 3;
+		out_sz = sizeof(out);
+		rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0, out, 0,
+					       &out_sz);
+		check(rc == 0 && out_sz == 3, "%s, after: rc=%d size=%zu",
+		      name, rc, out_sz);
+	}
+
+	/* an FM-API command sent directly, on its 07h socket */
+	for (x = 0; x <= sizeof(xors); x++) {
+		struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
+
+		fake_reset();
+		fake.inner_pl_len = sizeof(sw);
+		fake.reply_type_xor = x < sizeof(xors) ? xors[x] : 0;
+		rc = cxlmi_cmd_fmapi_identify_sw_device(e->ep[T_MCTP], NULL, &sw);
+		check((x < sizeof(xors) ? rc == -EPROTO : rc == 0) &&
+		      fake.send_types == 1 && fake.send_type[0] == 0x07,
+		      "mctp direct 5100h, reply of type %02xh to %02xh: rc=%d",
+		      0x07 ^ fake.reply_type_xor, fake.send_type[0], rc);
+	}
+}
+
+/*
  * Send LD CXL.io Memory Request (5302h), Table 7-44: Return Data is "Read
  * data. Valid only for read transactions", and Return Size the "Number of
  * successfully transferred bytes": a write's reply has none, a read's may
@@ -3935,6 +4000,7 @@ int main(void)
 	test_security_receive_length(&e);
 	test_vendor_long_reply(&e);
 	test_mctp_message_size(&e);
+	test_mctp_reply_type(&e);
 	test_cxlio_mem_request_length(&e);
 	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);

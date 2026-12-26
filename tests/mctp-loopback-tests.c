@@ -89,6 +89,8 @@ enum fault {
 	F_LONG_LATE,	/* F_LONG, and F_LATE */
 	F_LONG_BADLEN,	/* F_LONG, and F_BADLEN */
 	F_TOO_LONG,	/* payload padded to MCTP_PL_MAX + 1 bytes */
+	F_IC,		/* reply with the IC bit of its type byte set */
+	F_OTHER_TYPE,	/* reply of the other CXL type, 07h for 08h */
 };
 
 /*
@@ -403,6 +405,12 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 		break;
 	case F_TRUNC:
 		tx_len--;
+		break;
+	case F_IC:
+		peer.smctp_type |= 0x80;
+		break;
+	case F_OTHER_TYPE:
+		peer.smctp_type ^= MCTP_TYPE_CXL_CCI ^ MCTP_TYPE_CXL_FMAPI;
 		break;
 	case F_NONE:
 	case F_LONG:
@@ -1075,6 +1083,55 @@ out:
 }
 
 /*
+ * A reply whose MCTP message type is not the request's, through the
+ * kernel's AF_MCTP, which delivers a reply by its tag whatever its type:
+ * one with the Integrity Check bit set, which a CXL message over MCTP
+ * "shall set ... to 0b" (DSP0234 and DSP0281 1.0.0, Section 7.4.1), and
+ * one of the other CXL type, fail -EPROTO; the next command still gets
+ * its own reply.
+ */
+static void test_reply_type(void)
+{
+	struct responder r = {
+		.nr_faults = 2,
+		.faults = {
+			{ 0x0300, F_IC },
+			{ 0xc000, F_OTHER_TYPE },
+		},
+	};
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	pid_t pid = start(&r);
+	int before = failures, rc;
+	uint8_t out[16];
+	size_t sz;
+
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep)
+		goto out;
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == -EPROTO, "timestamp, reply of type 88h: %d", rc);
+
+	sz = sizeof(out);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, out, 0, &sz);
+	CHECK(rc == -EPROTO, "vendor command, reply of type 07h: %d", rc);
+
+	memset(&id, 0, sizeof(id));
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	CHECK(rc == 0 && id.serial_num == SERIAL,
+	      "identify after replies of another type: %d", rc);
+out:
+	responder_stop(pid);
+	cxlmi_free_ctx(ctx);
+	report("reply of another MCTP type", before);
+}
+
+/*
  * A component that does not answer Identify leaves FM-API off; probed
  * again once it answers, FM-API is on, and its FM-API commands work.
  */
@@ -1191,6 +1248,7 @@ int main(void)
 	test_late_reply();
 	test_long_replies();
 	test_too_long_reply();
+	test_reply_type();
 	test_probe();
 	test_no_responder(EID, -ENOENT, "no responder");
 	test_no_responder(EID_NOBODY, -EHOSTUNREACH, "no such endpoint");

@@ -128,6 +128,8 @@ static struct {
 	int kind;
 	int bound;	/* FAKE_MCTP: bind() was called: a listener, the nth */
 	uint8_t type;	/* the MCTP type it was connect()ed or bound to */
+	/* FAKE_MCTP, not bound: where its replies come from, as last sent */
+	struct fake_addr from;
 } fds[32];
 
 /* binds since fake_reset(), for fake.bind_nth; and in all, for fds[].bound */
@@ -263,6 +265,7 @@ static int fake_add(int fd, int peer, int kind)
 			fds[i].kind = kind;
 			fds[i].bound = 0;
 			fds[i].type = 0;
+			memset(&fds[i].from, 0, sizeof(fds[i].from));
 			return 0;
 		}
 	}
@@ -1075,9 +1078,20 @@ ssize_t sendto(int fd, const void *buf, size_t len, int flags,
 		 * bound: the type is the address's, else the socket's.
 		 */
 		const struct sockaddr_mctp *to = mctp_addr(&addr, addrlen);
+		uint8_t type = to ? to->smctp_type : fds[i].type;
 
-		return fake_mctp_send(fd, buf, len,
-				      to ? to->smctp_type : fds[i].type);
+		/*
+		 * The reply comes from the address the request went to, with
+		 * its tag, not as its owner, and its MCTP type
+		 */
+		fds[i].from = (struct fake_addr) {
+			.set = 1,
+			.net = to ? to->smctp_network : 0,
+			.eid = to ? to->smctp_addr.s_addr : 0,
+			.type = type ^ fake.reply_type_xor,
+			.tag = to ? to->smctp_tag & 7 : 0,
+		};
+		return fake_mctp_send(fd, buf, len, type);
 	}
 	if (!real)
 		real = (__typeof__(sendto) *)dlsym(RTLD_NEXT, "sendto");
@@ -1221,6 +1235,30 @@ static ssize_t fake_recv_request(int fd, void *buf, size_t len, int flags,
 }
 
 /*
+ * The address a reply received on the fake MCTP socket of slot @i comes
+ * from, into @addr_arg, an address argument as the library passed it
+ * (from recvfrom(), a transparent union, or __recvfrom_chk()), of @room
+ * bytes: the length *@addrlen had, before the AF_UNIX recvfrom() set it to
+ * that of its own address
+ */
+static void fake_reply_addr(int i, void *addr_arg, socklen_t room,
+			    socklen_t *addrlen)
+{
+	struct sockaddr_mctp *a = NULL;
+
+	memcpy(&a, addr_arg, sizeof(a));
+	if (!a || !addrlen || room < sizeof(*a))
+		return;
+	memset(a, 0, sizeof(*a));
+	a->smctp_family = AF_MCTP;
+	a->smctp_network = fds[i].from.net;
+	a->smctp_addr.s_addr = fds[i].from.eid;
+	a->smctp_type = fds[i].from.type;
+	a->smctp_tag = fds[i].from.tag;
+	*addrlen = sizeof(*a);
+}
+
+/*
  * recvfrom() of a reply on a fake MCTP socket that is not a listener, if
  * fake.reply_recv_errno says it fails: the reply is dropped, so that the
  * next command does not read it, and -1 is returned with that errno.
@@ -1254,6 +1292,14 @@ ssize_t recvfrom(int fd, void *buf, size_t len, int flags,
 		return -1;
 	if (!real)
 		real = (__typeof__(recvfrom) *)dlsym(RTLD_NEXT, "recvfrom");
+	if (i >= 0 && fds[i].kind == FAKE_MCTP) {
+		socklen_t room = addrlen ? *addrlen : 0;
+		ssize_t n = real(fd, buf, len, flags, addr, addrlen);
+
+		if (n >= 0)
+			fake_reply_addr(i, &addr, room, addrlen);
+		return n;
+	}
 	return real(fd, buf, len, flags, addr, addrlen);
 }
 
@@ -1276,5 +1322,13 @@ ssize_t __recvfrom_chk(int fd, void *buf, size_t len, size_t buflen,
 	if (!real)
 		real = (__typeof__(__recvfrom_chk) *)dlsym(RTLD_NEXT,
 							   "__recvfrom_chk");
+	if (i >= 0 && fds[i].kind == FAKE_MCTP) {
+		socklen_t room = addrlen ? *addrlen : 0;
+		ssize_t n = real(fd, buf, len, buflen, flags, addr, addrlen);
+
+		if (n >= 0)
+			fake_reply_addr(i, &addr, room, addrlen);
+		return n;
+	}
 	return real(fd, buf, len, buflen, flags, addr, addrlen);
 }

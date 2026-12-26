@@ -544,9 +544,16 @@ void cci_rsp_deliver(struct cxlmi_cci_msg *rsp, size_t rsp_sz,
  * reply instead, it would leave this command's own reply queued for the
  * next one, and so on: every later command would fail.
  *
+ * The kernel delivers a reply by its MCTP tag, whatever its message type
+ * byte. One whose type is not @type, the request's, is not a reply to it:
+ * a CXL message over MCTP "shall set the Integrity Check (IC) bit to 0b"
+ * (DSP0234 and DSP0281 1.0.0, Section 7.4.1), so 87h or 88h is not one,
+ * and nor is a message of the other CXL type. The kernel has delivered it
+ * as the reply, and gives the request no other: -EPROTO.
+ *
  * Returns the length received, or a negative errno (-ETIMEDOUT for none).
  */
-static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
+static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd, uint8_t type,
 			     struct cxlmi_cci_msg *req,
 			     struct cxlmi_cci_msg *rsp, size_t rsp_sz,
 			     struct cxlmi_cci_msg **whole)
@@ -642,6 +649,17 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd,
 			return rc;
 		}
 
+		if (addrlen < sizeof(addrrx) ||
+		    addrrx.smctp_family != AF_MCTP ||
+		    addrrx.smctp_type != type) {
+			cxlmi_msg(ep->ctx, LOG_ERR,
+				  "Reply of MCTP message type %02xh to a request of %02xh\n",
+				  addrrx.smctp_type, type);
+			if (buf != rsp)
+				free(buf);
+			return -EPROTO;
+		}
+
 		/* the tag is all a reply needs to show it is another's */
 		if (len > (ssize_t)offsetof(struct cxlmi_cci_msg, tag) &&
 		    buf->tag != req->tag) {
@@ -713,7 +731,8 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 		return rc;
 	}
 
-	len = mctp_recv_rsp(ep, sd, req_msg, rsp_msg, rsp_msg_sz, &whole);
+	len = mctp_recv_rsp(ep, sd, addr.smctp_type, req_msg, rsp_msg,
+			    rsp_msg_sz, &whole);
 	if (len < 0)
 		return len;
 
@@ -1064,8 +1083,8 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 		goto out;
 	}
 
-	len = mctp_recv_rsp(ep, mctp->fmapi_sd, t.msg[0], t_rsp_msg,
-			    t_rsp_msg_sz, &whole);
+	len = mctp_recv_rsp(ep, mctp->fmapi_sd, mctp->fmapi_addr.smctp_type,
+			    t.msg[0], t_rsp_msg, t_rsp_msg_sz, &whole);
 	if (len < 0) {
 		rc = len;
 		goto out;

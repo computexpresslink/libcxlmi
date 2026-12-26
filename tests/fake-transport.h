@@ -148,6 +148,12 @@ struct fake_cxl {
 	/* if >= 0, cut the whole reply to this many bytes */
 	long reply_len;
 	/*
+	 * xor'ed into the MCTP message type a reply comes with, as
+	 * recvfrom() gives it: 0x80 sets its Integrity Check bit, which the
+	 * kernel does not look at to deliver a reply (by its tag)
+	 */
+	uint8_t reply_type_xor;
+	/*
 	 * Hold this reply back, so the command times out, and send it just
 	 * before the reply to the next command on the socket: a reply that
 	 * came too late. fake_reset() does not drop a held reply.
