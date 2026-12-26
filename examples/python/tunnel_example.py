@@ -4,7 +4,7 @@
 Example: Demonstrate tunneling commands through CXL topology
 
 This example shows how to:
-1. Create tunnel info structures
+1. Make tunnel paths with the DEFINE_CXLMI_TUNNEL*() macros
 2. Send commands through CXL Switches
 3. Send commands to Logical Devices in MLDs
 4. Use multi-hop tunneling
@@ -14,21 +14,12 @@ import sys
 import cxlmi
 
 
-def tunnel_path(*hops):
-    """A tunnel path of (hop type, ID) hops, in the order they are taken"""
-    ti = cxlmi.struct_cxlmi_tunnel_info()
-    for n, (hop_type, hop_id) in enumerate(hops):
-        ti.hops[n].type = hop_type
-        ti.hops[n].id = hop_id
-    return ti
-
-
 def example_tunnel_to_mld(ep, ld_id):
     """Example: Tunnel identify command to an LD in an MLD"""
     print(f"\nTunneling to LD {ld_id} in MLD:")
 
-    # Create MLD tunnel info
-    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_LD, ld_id))
+    # The path to an LD of an MLD: one LD hop
+    ti = cxlmi.DEFINE_CXLMI_TUNNEL_MLD(ld_id)
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -48,8 +39,8 @@ def example_tunnel_to_switch_port(ep, port):
     """Example: Tunnel identify command through a switch port"""
     print(f"\nTunneling through Switch port {port}:")
 
-    # Create Switch tunnel info
-    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_PORT, port))
+    # The path through a switch port: one port hop
+    ti = cxlmi.DEFINE_CXLMI_TUNNEL_SWITCH(port)
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -68,9 +59,8 @@ def example_tunnel_switch_to_mld(ep, port, ld_id):
     """Example: Multi-hop tunnel through switch to MLD"""
     print(f"\nTunneling through Switch port {port} to LD {ld_id}:")
 
-    # Create Switch+MLD tunnel info (two hops)
-    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_PORT, port),
-                     (cxlmi.CXLMI_TUNNEL_HOP_LD, ld_id))
+    # A port hop, then an LD hop
+    ti = cxlmi.DEFINE_CXLMI_TUNNEL_SWITCH_MLD(port, ld_id)
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
@@ -89,8 +79,8 @@ def example_tunnel_to_mhd(ep):
     """Example: Tunnel to LD Pool CCI in Multi-Headed Device"""
     print(f"\nTunneling to MHD LD Pool:")
 
-    # Create MHD tunnel info
-    ti = tunnel_path((cxlmi.CXLMI_TUNNEL_HOP_LD_POOL, 0))
+    # The path to the LD Pool CCI of an MHD
+    ti = cxlmi.DEFINE_CXLMI_TUNNEL_MHD()
 
     try:
         ident = cxlmi.struct_cxlmi_cmd_identify_rsp()

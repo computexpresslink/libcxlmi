@@ -19,11 +19,11 @@ The Python bindings are generated using clang2py and provide a ctypes-based inte
 
 ### Prerequisites
 We use the ctypeslib2 tool to generate python bindings, this requires the following:
-- Python 3.6 or later
-- clang compiler (clang llvm llvm-dev), 17 <= version < 20
+- Python 3.7 or later
+- clang compiler (clang llvm llvm-dev), 11 or later; versions 14 (Debian 12),
+  18 (Ubuntu 24.04, as CI uses) and 19 are tested
 - clang python bindings with the *same version* as the clang compiler that was installed
 - ctypeslib2
-    - only compatible with clang 17-19 as of Feb. 2025
 
 The upstream ctypeslib2 release from PyPI works; no fork is needed. ctypes itself
 is part of the Python standard library.
@@ -44,13 +44,14 @@ pip install "clang==$(clang -dumpversion | cut -d. -f1).*" ctypeslib2
 ```
 
 `pip install -r src/python/requirements.txt` also works, but it installs the
-newest clang bindings in the 17-19 range, which may not match your clang.
+newest clang bindings below 20, which may not match your clang.
 
 If generating the bindings fails with your default `clang` and another version
 is installed alongside it (e.g. `/usr/lib/llvm-19/bin`), put that directory first
 in `PATH` when configuring.
 
-The bindings are generated from `src/libcxlmi.h`, and the mock API of
+The bindings are generated from `src/libcxlmi.h`, the headers it includes
+(`src/cxlmi/api-types.h`, `src/cxlmi/log.h`), and the mock API of
 `src/cxlmi/mock.h`, against the `libcxlmi.so` in
 the build tree, so no installed copy of libcxlmi is needed, and one that is
 installed does not affect the result.
@@ -137,33 +138,36 @@ a struct, which results in the -16.
 The warning checks for cases such as having something like `int a[-4];` in the source code but
 is not accurate for flex arrays. Thus, it can be safely ignored.
 
-3. **No #define macros**: Constants (pre-processor macros from #define statements) are *not* exposed.
-This is a limitation of ctypeslib2, which parses the clang AST to generate the bindings.
-Pre-processor macros are not included in the AST, thus are not translated to Python.
+3. **#define macros are not in the clang AST**, so ctypeslib2 does not
+translate them. `src/python/gen-bindings.py` adds them instead, so that the
+module has every macro of the C headers:
 
-    This includes all of the tunnel helper macros (`DEFINE_CXLMI_TUNNEL*()`,
-    `CXLMI_TUNNEL*()` and `CXLMI_TUNNEL_MAX_HOPS`); for `CXLMI_NO_TUNNEL`,
-    pass `None`. Fill in a tunnel path's `hops` instead, with the
-    `CXLMI_TUNNEL_HOP_*` hop types, which are an enum and so are exposed.
-    See `examples/python/tunnel_example.py`.
+    - **Constants** (`CXLMI_TUNNEL_MAX_HOPS`, `CXLMI_MAX_SUPPORTED_LOGS`,
+      `CXLMI_MEDIA_DPA_MASK`, ...) are expanded by the C preprocessor
+      against the headers and evaluated with C's integer types and
+      conversions, so each has the value C gives it. `CXLMI_NO_TUNNEL` is
+      `None`. A macro it cannot evaluate fails the build.
+    - **UUIDs** (`CXLMI_EVENT_UUID_*`, `CXLMI_LOG_UUID_*`,
+      `CXLMI_FEATURE_UUID_*`) are a `ctypes.c_ubyte * 16`, a new one each
+      time it is read from the module (`cxlmi.CXLMI_LOG_UUID_CEL`), as each
+      use in C is a new array: the
+      functions that take a UUID take one, and a struct's `uuid` field can
+      be set to one. `from cxlmi import *` binds each name to one array,
+      at import: do not change it.
+    - **Function-like macros** are written out by hand in
+      `src/python/macros.py`, and appended to the module:
+      `cxlmi_for_each_endpoint(ctx)` and `cxlmi_for_each_endpoint_safe(ctx)`
+      are generators; the `DEFINE_CXLMI_TUNNEL*()` macros return a new
+      `struct_cxlmi_tunnel_info` (they take no name); the field helpers (`CXLMI_GAM_BUFFER_INDEX()`,
+      `CXLMI_CXLIO_FIELDS_GET()`/`_SET()`, `CXLMI_VPPB_BOUND_PID()`,
+      `CXLMI_VCS_INFO_NUM_ENTRIES()`, `CXLMI_GAE_PROXY_THREAD()`) take
+      what the C macro takes, a struct or a pointer to one.
 
-    The same goes for the UUID initializers, `CXLMI_EVENT_UUID_*`,
-    `CXLMI_LOG_UUID_*` and `CXLMI_FEATURE_UUID_*`: write the 16 bytes
-    out, for instance `(ctypes.c_ubyte * 16)(*bytes.fromhex('0da9c0b5...'))`.
-    The functions that name or classify them,
-    `cxlmi_event_record_uuid_to_type()`, `cxlmi_event_record_type_tostr()`,
-    `cxlmi_log_uuid_tostr()` and `cxlmi_feature_uuid_tostr()`, are
-    exposed, and take a `ctypes.c_ubyte * 16` such as an event record's
-    `uuid`.
-
-    Unsupported constants include (non-comprehensive):
-
-    ```text
-    CXLMI_MAX_SUPPORTED_EVENT_RECORDS  # 20
-    CXLMI_MAX_SUPPORTED_LOGS           # 7
-    CXLMI_MAX_FEATURE_DATA_SIZE        # 2048 bytes
-    CXLMI_DEVICE_TEMPERATURE_NOT_IMPLEMENTED  # 0x7FFF
-    ```
+    `tests/python/test_parity.py` compiles a C program over the headers
+    and checks the module against it: every function, struct, enum
+    constant and macro of the headers is in the module, each constant and
+    UUID has C's value, each function-like macro gives what C does, and
+    each struct has C's size and member offsets.
 
 ## Usage
 
@@ -337,9 +341,7 @@ Memory Group are read the same way, the extent type named:
 
 ```python
 # Through Fabric Crawl Out to the GFD at PID 0x123
-ti = cxlmi.struct_cxlmi_tunnel_info()
-ti.hops[0].type = cxlmi.CXLMI_TUNNEL_HOP_PBR_PID
-ti.hops[0].id = 0x123
+ti = cxlmi.DEFINE_CXLMI_TUNNEL((cxlmi.CXLMI_TUNNEL_HOP_PBR_PID, 0x123))
 
 req = cxlmi.struct_cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req()
 req.grp_id = 0
@@ -397,6 +399,8 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 #### Endpoint Iteration
 - `cxlmi.cxlmi_first_endpoint(ctx)` - Get first endpoint
 - `cxlmi.cxlmi_next_endpoint(ctx, ep)` - Get next endpoint
+- `cxlmi.cxlmi_for_each_endpoint(ctx)` - A generator of the endpoints
+- `cxlmi.cxlmi_for_each_endpoint_safe(ctx)` - The same, and the loop may close the endpoint it is given
 
 ### Usage Examples
 
@@ -452,10 +456,13 @@ cxlmi.cxlmi_close(ep)
 #### Iterating Endpoints
 
 ```python
-ep = cxlmi.cxlmi_first_endpoint(ctx)
-while ep:
+for ep in cxlmi.cxlmi_for_each_endpoint(ctx):
     # Work with endpoint
-    ep = cxlmi.cxlmi_next_endpoint(ctx, ep)
+    ...
+
+# closing them on the way
+for ep in cxlmi.cxlmi_for_each_endpoint_safe(ctx):
+    cxlmi.cxlmi_close(ep)
 ```
 
 ### Executing Commands
@@ -639,11 +646,13 @@ The Python bindings include unit tests in `tests/python/test_cxlmi.py`:
 - Tests for context management, endpoint handling, structures, tunneling
 - Tests for flexible array member handling
 - Tests for error handling and constants
+- Tests of the macros, and of Python functions as callbacks
 
-Run tests with:
+and `tests/python/test_parity.py` checks the module against the C headers
+(see [Limitations](#limitations)). Run them with:
 
 ```bash
-meson test -C build python-bindings
+meson test -C build python-bindings python-parity
 ```
 
 Or directly:
@@ -673,19 +682,17 @@ ep = cxlmi.cxlmi_open(ctx, b"mem0")
 cxlmi.cxlmi_close(ep)
 ```
 
-- Tunnel info is represented as a ctypes Structure (`struct_cxlmi_tunnel_info`). You normally create it in Python and
-  pass it by reference to command functions. If the C library provides helper functions that allocate tunnel info for
-  you, follow those helpers' ownership rules (and free with the corresponding C free function if provided). Example of
-  the common case where Python owns the struct:
+- A tunnel path is a `struct_cxlmi_tunnel_info` that Python owns, made with `DEFINE_CXLMI_TUNNEL()` from its
+  (hop type, ID) hops, in the order they are taken (see [Tunneling.md](Tunneling.md)), or with one of the
+  `DEFINE_CXLMI_TUNNEL_*()` shorthands. Pass it to a command as its tunnel argument; `None`
+  (`CXLMI_NO_TUNNEL`) is no tunnel:
 
 ```python
 # switch port 2, then LD 0 of the MLD on it
-ti = cxlmi.struct_cxlmi_tunnel_info()
-ti.hops[0].type = cxlmi.CXLMI_TUNNEL_HOP_PORT
-ti.hops[0].id = 2
-ti.hops[1].type = cxlmi.CXLMI_TUNNEL_HOP_LD
-ti.hops[1].id = 0
-# pass ctypes.byref(ti) or ti directly depending on the function signature
+ti = cxlmi.DEFINE_CXLMI_TUNNEL((cxlmi.CXLMI_TUNNEL_HOP_PORT, 2),
+                               (cxlmi.CXLMI_TUNNEL_HOP_LD, 0))
+ident = cxlmi.struct_cxlmi_cmd_identify_rsp()
+cxlmi.cxlmi_cmd_identify(ep, ti, ident)
 ```
 
 - Command request/response structures are plain `ctypes.Structure` instances allocated in Python. They are garbage
@@ -732,6 +739,27 @@ if ptr:
 ```
 
   `cxlmi_endpoint_get_devname()` returns a string libcxlmi owns, valid until the endpoint is closed: do not free it.
+
+- A Python function given to the library as a callback (`cxlmi_notify_handler_t`, the mock's
+  `cxlmi_mock_handler_t`) is a ctypes function object, and the library keeps only its C pointer: keep a reference to
+  the object for as long as the library may call it. Python collects one it no longer references, and a call to it
+  then crashes the process.
+
+- `cxlmi_new_ctx()` logs to a C `FILE *`, or to stderr for `None`. To log to a file, open it with the C library's
+  `fopen()` and close it with `fclose()` after `cxlmi_free_ctx()`:
+
+```python
+libc = ctypes.CDLL(None)
+libc.fopen.restype = ctypes.POINTER(cxlmi.struct__IO_FILE)
+libc.fopen.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+libc.fclose.argtypes = [ctypes.POINTER(cxlmi.struct__IO_FILE)]
+
+fp = libc.fopen(b"/var/log/cxlmi.log", b"a")
+ctx = cxlmi.cxlmi_new_ctx(fp, cxlmi.CXLMI_DEFAULT_LOGLEVEL)
+...
+cxlmi.cxlmi_free_ctx(ctx)
+libc.fclose(fp)
+```
 
 Summary: Python code allocates and passes ctypes structures and buffers; release C-owned opaque pointers with the
 library-provided free functions; keep manually-created buffers alive while using `.from_buffer()` views; and use the
@@ -919,7 +947,7 @@ The Python bindings expose all CXL commands across three command sets:
 
 ## Compatibility
 
-- **Python versions**: 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 3.12+
+- **Python versions**: 3.7, 3.8, 3.9, 3.10, 3.11, 3.12+
 - **Platforms**: Linux (MCTP and character device endpoints)
 - **CXL specifications**: CXL 2.0, 3.0, 3.1, 3.2, 4.0
 

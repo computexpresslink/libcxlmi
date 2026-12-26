@@ -54,16 +54,6 @@ def send_get_partition_info(ep):
     else:
         print("Next Partition: Same as active (no pending changes)")
 
-def for_each_endpoint_safe(ctx):
-    """Generator to safely iterate over endpoints"""
-    e = cxlmi_first_endpoint(ctx)
-    if not e:
-        return
-    _e = cxlmi_next_endpoint(ctx, e)
-    while e:
-        yield e
-        e, _e = _e, cxlmi_next_endpoint(ctx, _e)
-
 def main():
     if len(sys.argv) > 2:
         print(f"Usage: {sys.argv[0]} | {sys.argv[0]} <cxl_device>")
@@ -86,7 +76,7 @@ def main():
         else:
             print(f"found {num_ep} endpoint(s)")
             # Open MCTP EP
-            for ep in for_each_endpoint_safe(ctx):
+            for ep in cxlmi_for_each_endpoint_safe(ctx):
                 send_get_partition_info(ep)
                 cxlmi_close(ep)
     elif len(sys.argv) == 2:

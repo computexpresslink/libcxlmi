@@ -48,16 +48,6 @@ def send_identify(ep):
         if ret != 0:
             print(f"Error: rc = {ret}")
 
-def for_each_endpoint_safe(ctx):
-    """Generator to safely iterate over endpoints"""
-    e = cxlmi_first_endpoint(ctx)
-    if not e:
-        return
-    _e = cxlmi_next_endpoint(ctx, e)
-    while e:
-        yield e
-        e, _e = _e, cxlmi_next_endpoint(ctx, _e)
-
 def main():
     # Create a new context with INFO log level
     ctx = cxlmi_new_ctx(None, 6)
@@ -79,7 +69,7 @@ def main():
             print(f"found {num_ep} endpoint(s)")
             try:
                 # Open MCTP EP
-                for ep in for_each_endpoint_safe(ctx):
+                for ep in cxlmi_for_each_endpoint_safe(ctx):
                     send_identify(ep)
                     cxlmi_close(ep)
             finally:

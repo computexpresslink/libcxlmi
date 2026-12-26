@@ -48,16 +48,6 @@ def send_fmapi_commands(ep):
     print("Done")
     return 0
 
-def for_each_endpoint_safe(ctx):
-    """Generator to safely iterate over endpoints"""
-    e = cxlmi_first_endpoint(ctx)
-    if not e:
-        return
-    _e = cxlmi_next_endpoint(ctx, e)
-    while e:
-        yield e
-        e, _e = _e, cxlmi_next_endpoint(ctx, _e)
-
 def main():
     # Create a new context with INFO log level
     ctx = cxlmi_new_ctx(None, 6)
@@ -80,7 +70,7 @@ def main():
             rc = 0
             try:
                 # Open MCTP EP
-                for ep in for_each_endpoint_safe(ctx):
+                for ep in cxlmi_for_each_endpoint_safe(ctx):
                     if send_fmapi_commands(ep):
                         rc = 1
                     cxlmi_close(ep)
