@@ -633,8 +633,10 @@ static ssize_t mctp_recv_rsp(struct cxlmi_endpoint *ep, int sd, uint8_t type,
 		 * waited for: the message peeked at is there, unless another
 		 * reader of the socket took it, which the library does not
 		 * do (commands to an endpoint are not sent concurrently), so
-		 * that it fails rather than blocks with no timeout
+		 * that it fails rather than blocks with no timeout. The
+		 * address is zeroed: a shorter one leaves the rest unwritten.
 		 */
+		memset(&addrrx, 0, sizeof(addrrx));
 		addrlen = sizeof(addrrx);
 		got = recvfrom(sd, buf, buf == rsp ? rsp_sz : (size_t)len,
 			       MSG_TRUNC | MSG_DONTWAIT,
