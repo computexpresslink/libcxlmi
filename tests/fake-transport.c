@@ -59,6 +59,13 @@
 /* the interposed symbols must keep their plain names, see above */
 #undef _FILE_OFFSET_BITS
 #undef _TIME_BITS
+/*
+ * and their plain declarations: built with _FORTIFY_SOURCE, glibc's
+ * headers declare recvfrom() again as a fortified wrapper, which Clang
+ * refuses to see defined here. What the fortified callers reach,
+ * __recvfrom_chk(), is interposed below.
+ */
+#undef _FORTIFY_SOURCE
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -867,6 +874,25 @@ int sym(const char *path, int flags, ...)				\
 
 FAKE_OPEN(open)
 FAKE_OPEN(open64)
+
+/* what glibc's fortified open() calls, with no O_CREAT and so no mode */
+#define FAKE_OPEN_2(sym)						\
+int sym(const char *path, int flags);					\
+int sym(const char *path, int flags)					\
+{									\
+	static int (*real)(const char *, int);				\
+									\
+	if (!strncmp(path, "/dev/cxl/", 9))				\
+		return open_fake();					\
+	if (is_payload_max(path))					\
+		return open_payload_max();				\
+	if (!real)							\
+		real = (int (*)(const char *, int))dlsym(RTLD_NEXT, #sym); \
+	return real(path, flags);					\
+}
+
+FAKE_OPEN_2(__open_2)
+FAKE_OPEN_2(__open64_2)
 
 int close(int fd)
 {

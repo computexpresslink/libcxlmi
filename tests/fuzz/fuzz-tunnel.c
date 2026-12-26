@@ -338,6 +338,23 @@ int sym(const char *path, int flags, ...)				\
 FAKE_OPEN(open)
 FAKE_OPEN(open64)
 
+/* what glibc's fortified open() calls, with no O_CREAT and so no mode */
+#define FAKE_OPEN_2(sym)						\
+int sym(const char *path, int flags);					\
+int sym(const char *path, int flags)					\
+{									\
+	static int (*real)(const char *, int);				\
+									\
+	if (!strncmp(path, "/dev/cxl/", 9))				\
+		return open_fake();					\
+	if (!real)							\
+		real = (int (*)(const char *, int))dlsym(RTLD_NEXT, #sym); \
+	return real(path, flags);					\
+}
+
+FAKE_OPEN_2(__open_2)
+FAKE_OPEN_2(__open64_2)
+
 int close(int fd)
 {
 	static int (*real)(int);
