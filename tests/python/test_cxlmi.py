@@ -526,48 +526,6 @@ class TestFMAPICommands(unittest.TestCase):
         self.assertEqual(req.ppb_id, 2)
         self.assertEqual(req.port_opcode, 0x01)
 
-    def test_fmapi_get_ld_allocations_request(self):
-        """Test FM-API get LD allocations request"""
-        req = cxlmi.struct_cxlmi_cmd_fmapi_get_ld_allocations_req()
-        req.start_ld_id = 0
-        req.ld_allocation_list_limit = 16
-
-        self.assertEqual(req.start_ld_id, 0)
-        self.assertEqual(req.ld_allocation_list_limit, 16)
-
-    def test_fmapi_bind_vppb(self):
-        """Test FM-API bind vPPB structure"""
-        req = cxlmi.struct_cxlmi_cmd_fmapi_bind_vppb_req()
-        req.vcs_id = 1
-        req.vppb_id = 5
-        req.port_id = 3
-        req.ld_id = 10
-
-        self.assertEqual(req.vcs_id, 1)
-        self.assertEqual(req.vppb_id, 5)
-        self.assertEqual(req.port_id, 3)
-        self.assertEqual(req.ld_id, 10)
-
-    def test_fmapi_unbind_vppb(self):
-        """Test FM-API unbind vPPB structure"""
-        req = cxlmi.struct_cxlmi_cmd_fmapi_unbind_vppb_req()
-        req.vcs_id = 1
-        req.vppb_id = 5
-        req.option = 0
-
-        self.assertEqual(req.vcs_id, 1)
-        self.assertEqual(req.vppb_id, 5)
-        self.assertEqual(req.option, 0)
-
-    def test_fmapi_phys_port_control(self):
-        """Test FM-API physical port control"""
-        req = cxlmi.struct_cxlmi_cmd_fmapi_phys_port_control_req()
-        req.ppb_id = 2
-        req.port_opcode = 0x01  # Example opcode
-
-        self.assertEqual(req.ppb_id, 2)
-        self.assertEqual(req.port_opcode, 0x01)
-
 
 class TestVendorSpecific(unittest.TestCase):
     """cxlmi_cmd_vendor_specific() through the generated bindings, against
