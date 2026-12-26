@@ -434,7 +434,7 @@ static bool mock_delay(struct cxlmi_endpoint *ep, unsigned int delay_ms)
 	int errno_save = errno;
 
 	/* a timeout of 0 waits for ever, as over MCTP */
-	if (ep->timeout_ms > 0 && delay_ms >= (unsigned int)ep->timeout_ms) {
+	if (ep->timeout_ms && delay_ms >= ep->timeout_ms) {
 		delay_ms = ep->timeout_ms;
 		timed_out = true;
 	}

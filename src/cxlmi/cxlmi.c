@@ -1715,7 +1715,7 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 		if (has_deadline && !clock_gettime(CLOCK_MONOTONIC, &now) &&
 		    timespec_cmp(&now, &deadline, >=)) {
 			cxlmi_msg(ep->ctx, LOG_ERR,
-				  "Proxy thread %04x still in progress after %d ms\n",
+				  "Proxy thread %04x still in progress after %u ms\n",
 				  status_req.thread, ep->timeout_ms);
 			rc = -ETIMEDOUT;
 			goto cancel;

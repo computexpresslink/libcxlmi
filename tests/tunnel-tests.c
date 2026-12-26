@@ -3384,6 +3384,42 @@ static void test_gae_proxy_timeout(struct env *e)
 }
 
 /*
+ * A timeout past INT_MAX ms, which the ioctl endpoint takes, is waited for
+ * like any other: a thread that is In Progress twice is polled until it is
+ * done, not cancelled at the first poll.
+ */
+static void test_gae_proxy_long_timeout(struct env *e)
+{
+	struct cxlmi_tunnel_info proxy = CXLMI_TUNNEL_INITIALIZER(
+		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
+	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
+	struct cxlmi_endpoint *ep = e->ep[T_IOCTL];
+	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	int rc;
+
+	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE) ||
+	    cxlmi_endpoint_enable_fmapi(ep) ||
+	    cxlmi_endpoint_set_timeout(ep, 0x80000000u)) {
+		check(false, "proxy buffer, FM-API, timeout");
+		return;
+	}
+	check(cxlmi_endpoint_get_timeout(ep) == 0x80000000u,
+	      "ioctl timeout 2^31 ms: %u", cxlmi_endpoint_get_timeout(ep));
+	fake_reset();
+	fake.gae = 1;
+	fake.gae_busy = 2;
+	fake.inner_pl_len = sizeof(gfd);
+	rc = cxlmi_cmd_memdev_identify_gfd(ep, &proxy, &gfd);
+	check(rc == 0 && fake.gae_polls == 3 && !fake.gae_cancels,
+	      "proxy, timeout 2^31 ms: rc=%d, %d polls, %d cancels", rc,
+	      fake.gae_polls, fake.gae_cancels);
+
+	cxlmi_endpoint_set_timeout(ep, timeout);
+	cxlmi_endpoint_disable_fmapi(ep);
+	cxlmi_endpoint_set_proxy_buffer(ep, NULL, 0, 0);
+}
+
+/*
  * A response in the buffer that does not answer the request, or does not
  * add up, or none at all: -EPROTO, as a reply received directly; the
  * thread is done, so nothing is cancelled
@@ -3965,6 +4001,7 @@ static void test_gae_proxy(struct env *e)
 	test_gae_proxy_success(e);
 	test_gae_proxy_errors(e);
 	test_gae_proxy_timeout(e);
+	test_gae_proxy_long_timeout(e);
 	test_gae_proxy_malformed(e);
 	test_gae_proxy_sizes(e);
 	test_gae_proxy_per_pid(e);
