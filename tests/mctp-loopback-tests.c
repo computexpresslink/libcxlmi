@@ -90,8 +90,12 @@ enum fault {
 	F_LONG_BADLEN,	/* F_LONG, and F_BADLEN */
 };
 
-/* bytes appended by F_LONG: fields of a later revision (CXL r4.0 8.2.10) */
-#define LONG_EXTRA	3000
+/*
+ * bytes appended by F_LONG: fields of a later revision (CXL r4.0 8.2.10),
+ * as many as Identify may have, whose output payload "shall never exceed"
+ * 256 bytes (Table 8-216)
+ */
+#define LONG_EXTRA	(256 - 18)
 
 struct responder {
 	bool is_switch;

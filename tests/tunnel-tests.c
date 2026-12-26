@@ -1557,16 +1557,17 @@ static void test_short_payload(struct env *e, int t)
 /*
  * A successful Identify with a payload longer than its 18 bytes: fields a
  * later revision appends (CXL r4.0 Section 8.2.10), which the command
- * ignores, by one byte, by many, and by more than one AF_MCTP read of the
- * command's own size would take. Every hop's Response Length still adds
- * up. Over MCTP, directly and through each tunnel, and over the ioctl:
- * directly, where it copies no more than it is asked for, and through
- * each tunnel, whose response it is asked for as much of as the mailbox
- * holds (payload_max).
+ * ignores, by one byte, by many, more than an AF_MCTP read of the
+ * command's own size would take, and up to the 256 bytes "the Identify
+ * Output Payload shall never exceed" (Table 8-216). Every hop's Response
+ * Length still adds up. Over MCTP, directly and through each tunnel, and
+ * over the ioctl: directly, where it copies no more than it is asked for,
+ * and through each tunnel, whose response it is asked for as much of as
+ * the mailbox holds (payload_max).
  */
 static void test_long_payload(struct env *e)
 {
-	static const size_t extra[] = { 1, 100, 3000 };
+	static const size_t extra[] = { 1, 100, 256 - 18 };
 	struct cxlmi_cmd_identify_rsp id;
 	int rc;
 	size_t i, x;
