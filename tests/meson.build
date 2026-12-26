@@ -193,6 +193,19 @@ if build_python and not meson.is_cross_build()
             'LD_LIBRARY_PATH': meson.project_build_root() / 'src',
         },
     )
+    # The module against the C API of the installed headers, which it
+    # compiles a program over with the build's C compiler
+    test('python-parity',
+        python,
+        args: [files('python/test_parity.py'), '-v'],
+        depends: [cxlmi, python_bindings],
+        env: {
+            'PYTHONPATH': python_module_dir,
+            'LD_LIBRARY_PATH': meson.project_build_root() / 'src',
+            'CXLMI_SRC': meson.project_source_root(),
+            'CC': ' '.join(cc.cmd_array()),
+        },
+    )
 endif
 
 # Fuzz targets for the parsing of responses, and the replay of their
