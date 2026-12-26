@@ -406,6 +406,13 @@ The library does not enforce these, and leaves them to the components:
   the 6-byte header of Fabric Crawl Out (Table 7-115): each hop adds 10h
   or 12h bytes. A command through two 5300h hops reaches the first
   component in a payload 20h bytes longer than its own.
+- Over MCTP, the message on the socket, the request of the first hop and
+  its reply, has at most 1024 bytes of Message Payload (DSP0234 1.0.0,
+  Section 7.5). Each hop's reply adds 10h bytes to the command's: the
+  4-byte header of its response (Tables 7-40 and 7-116) and 0Ch bytes of
+  CCI message header. The library fails a reply on the socket with more
+  than 1024 bytes of payload with `-EPROTO`; it sends a request whatever
+  its size, and leaves the component to refuse it.
 
 ## API
 

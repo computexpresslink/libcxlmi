@@ -88,6 +88,9 @@ static const struct {
 				   { CXLMI_TUNNEL_HOP_PBR_PID, 0 }) },
 };
 #define NR_TUNNELS (sizeof(tunnels) / sizeof(tunnels[0]))
+
+/* the most Message Payload over MCTP, DSP0234 and DSP0281 1.0.0, 7.5 */
+#define MCTP_PL_MAX 1024
 /* the timing tests run over the first ones only: what they test is per hop 0 */
 #define NR_TIMED_TUNNELS 4
 
@@ -1351,6 +1354,58 @@ static void test_vendor_long_reply(struct env *e)
 }
 
 /*
+ * DSP0234 and DSP0281 1.0.0, Section 7.5: a CXL message over MCTP has at
+ * most 1024 bytes of Message Payload. A reply received on an MCTP socket
+ * with more fails -EPROTO; the payload counted is that of the message on
+ * the socket, the outermost of a tunnel, 4 + 0Ch bytes longer at each hop
+ * (Tables 7-40 and 7-116, Table 7-16). The ioctl has no such limit. A
+ * request is sent whatever its size: the component answers one too long.
+ */
+static void test_mctp_message_size(struct env *e)
+{
+	static uint8_t in[1100], out[2048];
+	struct cxlmi_tunnel_info ti, *tip;
+	struct cxlmi_endpoint *ep;
+	char name[64];
+	size_t p, out_sz, fit;
+	int rc, extra, mctp;
+
+	for (p = 0; p < NR_PATHS; p++) {
+		ep = path(e, p, &ti, &tip, name, sizeof(name));
+		mctp = ep == e->ep[T_MCTP];
+		/* the reply's payload, at the socket, past the command's */
+		fit = MCTP_PL_MAX -
+			(mctp && tip ? nhops(tip) * (4 + 0x0c) : 0);
+
+		for (extra = 0; extra <= 1; extra++) {
+			fake_reset();
+			fake.inner_pl_len = fit + extra;
+			out_sz = sizeof(out);
+			rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, NULL, 0,
+						       out, 0, &out_sz);
+			if (mctp && extra)
+				check(rc == -EPROTO,
+				      "%s, vendor command, reply payload of %d at the socket: rc=%d",
+				      name, MCTP_PL_MAX + extra, rc);
+			else
+				check(rc == 0 && out_sz == fit + extra,
+				      "%s, vendor command, %zu byte reply: rc=%d size=%zu",
+				      name, fit + extra, rc, out_sz);
+		}
+
+		/* sent as it is, 1100 bytes of payload and more */
+		fake_reset();
+		fake.inner_pl_len = 0;
+		rc = cxlmi_cmd_vendor_specific(ep, tip, 0xc000, in,
+					       sizeof(in), NULL, 0, NULL);
+		check(rc == 0 && fake.inner_opcode == 0xc000 &&
+		      !fake.bad_request,
+		      "%s, vendor command, %zu byte request sent: rc=%d",
+		      name, sizeof(in), rc);
+	}
+}
+
+/*
  * Send LD CXL.io Memory Request (5302h), Table 7-44: Return Data is "Read
  * data. Valid only for read transactions", and Return Size the "Number of
  * successfully transferred bytes": a write's reply has none, a read's may
@@ -1563,7 +1618,8 @@ static void test_short_payload(struct env *e, int t)
  * Length still adds up. Over MCTP, directly and through each tunnel, and
  * over the ioctl: directly, where it copies no more than it is asked for,
  * and through each tunnel, whose response it is asked for as much of as
- * the mailbox holds (payload_max).
+ * the mailbox holds (payload_max). A reply longer than an MCTP message
+ * may carry: test_mctp_message_size().
  */
 static void test_long_payload(struct env *e)
 {
@@ -3878,6 +3934,7 @@ int main(void)
 	test_set_dc_region_config_length(&e);
 	test_security_receive_length(&e);
 	test_vendor_long_reply(&e);
+	test_mctp_message_size(&e);
 	test_cxlio_mem_request_length(&e);
 	test_stream_of_other_replies(&e);
 	test_response_length(&e, T_MCTP);

@@ -88,6 +88,7 @@ enum fault {
 	F_LONG,		/* LONG_EXTRA bytes appended to the payload */
 	F_LONG_LATE,	/* F_LONG, and F_LATE */
 	F_LONG_BADLEN,	/* F_LONG, and F_BADLEN */
+	F_TOO_LONG,	/* payload padded to MCTP_PL_MAX + 1 bytes */
 };
 
 /*
@@ -96,6 +97,11 @@ enum fault {
  * 256 bytes (Table 8-216)
  */
 #define LONG_EXTRA	(256 - 18)
+/*
+ * the most Message Payload a CXL message over MCTP may have: DSP0234 and
+ * DSP0281 1.0.0, Section 7.5
+ */
+#define MCTP_PL_MAX	1024
 
 struct responder {
 	bool is_switch;
@@ -355,6 +361,12 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 			n += LONG_EXTRA;
 		}
 		break;
+	case F_TOO_LONG:
+		if (n < MCTP_PL_MAX + 1) {
+			memset(rsp->payload + n, 0xee, MCTP_PL_MAX + 1 - n);
+			n = MCTP_PL_MAX + 1;
+		}
+		break;
 	default:
 		break;
 	}
@@ -394,6 +406,7 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 		break;
 	case F_NONE:
 	case F_LONG:
+	case F_TOO_LONG:
 		break;
 	}
 
@@ -1011,6 +1024,57 @@ out:
 }
 
 /*
+ * A reply with more Message Payload than a CXL message over MCTP may have,
+ * 1024 bytes (DSP0234 and DSP0281 1.0.0, Section 7.5), through the
+ * kernel's AF_MCTP: received whole and refused, -EPROTO, by a command whose
+ * buffer it does not fit, and by one whose buffer it does, a vendor command
+ * the responder answers Unsupported (whatever its Return Code); the next
+ * command still gets its own reply.
+ */
+static void test_too_long_reply(void)
+{
+	struct responder r = {
+		.nr_faults = 2,
+		.faults = {
+			{ 0x0300, F_TOO_LONG },
+			{ 0xc000, F_TOO_LONG },
+		},
+	};
+	static uint8_t out[2048];
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_cmd_identify_rsp id;
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	pid_t pid = start(&r);
+	int before = failures, rc;
+	size_t sz;
+
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep)
+		goto out;
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == -EPROTO, "timestamp, %d byte payload: %d",
+	      MCTP_PL_MAX + 1, rc);
+
+	sz = sizeof(out);
+	rc = cxlmi_cmd_vendor_specific(ep, NULL, 0xc000, NULL, 0, out, 0, &sz);
+	CHECK(rc == -EPROTO, "vendor command, %d byte payload: %d",
+	      MCTP_PL_MAX + 1, rc);
+
+	memset(&id, 0, sizeof(id));
+	rc = cxlmi_cmd_identify(ep, NULL, &id);
+	CHECK(rc == 0 && id.serial_num == SERIAL,
+	      "identify after a reply too long: %d", rc);
+out:
+	responder_stop(pid);
+	cxlmi_free_ctx(ctx);
+	report("reply too long for MCTP", before);
+}
+
+/*
  * A component that does not answer Identify leaves FM-API off; probed
  * again once it answers, FM-API is on, and its FM-API commands work.
  */
@@ -1126,6 +1190,7 @@ int main(void)
 	test_bad_replies();
 	test_late_reply();
 	test_long_replies();
+	test_too_long_reply();
 	test_probe();
 	test_no_responder(EID, -ENOENT, "no responder");
 	test_no_responder(EID_NOBODY, -EHOSTUNREACH, "no such endpoint");

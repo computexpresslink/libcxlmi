@@ -667,6 +667,30 @@ recv_failed:
 	return rc;
 }
 
+/*
+ * "The CXL FM API message body over MCTP shall be less than or equal to
+ * 1088 bytes", "a maximum of 1024 bytes" of it the message payload: DSP0234
+ * 1.0.0 Section 7.5, and of a CXL Type 3 CCI message, DSP0281 1.0.0
+ * Section 7.5. A component limits its replies to it (CXL r4.0 Table 8-218,
+ * Response Message Limit, at most 1024 bytes). A reply of @len bytes
+ * received on an MCTP socket, the outermost of a tunnel, with a longer
+ * Message Payload is malformed: -EPROTO.
+ *
+ * A request is sent whatever its size: the component discards one longer
+ * than it takes, and "shall return ... 'Invalid Payload Length'" for it
+ * (CXL r4.0 Table 8-216, Maximum Supported Message Size).
+ */
+static int mctp_check_rsp_size(struct cxlmi_endpoint *ep, size_t len)
+{
+	if (len <= sizeof(struct cxlmi_cci_msg) + CXLMI_MCTP_PL_MAX)
+		return 0;
+
+	cxlmi_msg(ep->ctx, LOG_ERR,
+		  "Reply over MCTP with %zu bytes of payload, more than %d\n",
+		  len - sizeof(struct cxlmi_cci_msg), CXLMI_MCTP_PL_MAX);
+	return -EPROTO;
+}
+
 static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 			    struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
@@ -693,7 +717,10 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 	if (len < 0)
 		return len;
 
-	rc = sanity_check_mctp_rsp(ep, req_msg, whole, len, rsp_msg_sz_min);
+	rc = mctp_check_rsp_size(ep, len);
+	if (!rc)
+		rc = sanity_check_mctp_rsp(ep, req_msg, whole, len,
+					   rsp_msg_sz_min);
 	cci_rsp_deliver(rsp_msg, rsp_msg_sz, whole, len);
 	if (whole != rsp_msg)
 		free(whole);
@@ -1048,8 +1075,10 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 	 * The first hop's reply: its length depends on what it carries, e.g.
 	 * a failed command has no payload. Only its header must be there.
 	 */
-	rc = sanity_check_mctp_rsp(ep, t.msg[0], whole, len,
-				   sizeof(*whole) + sizeof(struct tunnel_rsp));
+	rc = mctp_check_rsp_size(ep, len);
+	if (!rc)
+		rc = sanity_check_mctp_rsp(ep, t.msg[0], whole, len,
+				sizeof(*whole) + sizeof(struct tunnel_rsp));
 	if (!rc)
 		rc = tunnel_unwrap(ep, &t, whole->payload,
 				   len - sizeof(*whole), rsp_msg, rsp_msg_sz,

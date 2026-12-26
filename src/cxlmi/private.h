@@ -588,6 +588,12 @@ cxlmi__msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, .
 #define CXLMI_CCI_BO			0x80
 /* the longest payload that Message Payload Length[20:0] can give */
 #define CXLMI_CCI_PL_LENGTH_MAX		0x1fffff
+/*
+ * The longest Message Payload of a CXL message over MCTP: DSP0234 and
+ * DSP0281 1.0.0, Section 7.5, "a maximum of 1024 bytes for the CXL ...
+ * message payload"
+ */
+#define CXLMI_MCTP_PL_MAX		1024
 
 /* a 3-byte little-endian field, such as a count, in CPU order */
 static inline uint32_t get_le24(const uint8_t *p)

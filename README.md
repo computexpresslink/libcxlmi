@@ -307,7 +307,7 @@ A command function returns:
 | `0` | Success. |
 | `> 0` | The command's CXL return code, `cxlmi_cmd_retcode` (through a tunnel, that of the tunneled command or of the Tunnel Management Command, Fabric Crawl Out, Proxy GFD Management Command or Get Proxy Thread Status of any hop). `CXLMI_RET_BACKGROUND` means a background operation has started, which is a success: see [Background operations](#background-operations). |
 | `-ETIMEDOUT` | Over MCTP, no reply came within the endpoint's timeout; or, through a GAE on any transport, the proxy thread was still in progress at the timeout. |
-| `-EPROTO` | The reply failed the library's checks: it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs, or its length does not match its own payload length field, whatever its return code; or it does not hold the list entries or bytes it says it holds (see [What does the library do with a list shorter than its count?](#what-does-the-library-do-with-a-list-shorter-than-its-count)). Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
+| `-EPROTO` | The reply failed the library's checks: over MCTP, it has more than 1024 bytes of Message Payload (see [Considerations](#considerations)); it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs, or its length does not match its own payload length field, whatever its return code; or it does not hold the list entries or bytes it says it holds (see [What does the library do with a list shorter than its count?](#what-does-the-library-do-with-a-list-shorter-than-its-count)). Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
 | `-EOVERFLOW` | The reply says it holds more list entries, or bytes, than were asked for or than the result has room for, whether or not it carries that many. It is not taken for a malformed reply, but there is no room for what it lists, and the same request is answered the same way again. The room for a list the request cannot limit, of Get Event Records (`0100h`), Get Supported Logs (`0400h`), Get Poison List (`4300h`) or Get Scan Media Results (`4305h`), is the caller's, the command's last argument. GFD Dynamic Capacity List Tags (`490Bh`), which has no count, returns it for a reply of more tags than Max Tags. Also Security Receive (`4601h`), or a vendor command (`C000h`-`FFFFh`; see [Vendor-Specific-Commands.md](docs/Vendor-Specific-Commands.md)), whose well-formed reply is longer than the caller's buffer; but that reply is lost to the caller, and whether asking again returns it depends on the command: for `4601h`, on the Security Protocol. |
 | `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer; or a vendor command's `in_size` or `*ret_size` is more than 1FFFFFh, the longest payload a CCI message carries, or the data of Transfer FW (`0201h`), Set Feature (`0502h`), Set LSA (`4103h`) or Security Send (`4600h`) makes the request longer than that. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
 | `-E2BIG` | Refused before anything is sent: a message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request is larger than `CXLMI_GAE_PROXY_MAX_MSG` (1024 bytes), or the command's shortest response does not fit the proxy buffer. |
@@ -457,6 +457,18 @@ The library's internal logging is set up when the context is created, to
   ones, as CXL CCI (08h) messages. `cxlmi_scan_mctp()` opens only the
   endpoints that advertise the CXL CCI message type, so it skips one
   that advertises FM-API alone.
+- A CXL message over MCTP has at most 1024 bytes of Message Payload: its
+  message body "shall be less than or equal to 1088 bytes", "a maximum of
+  1024 bytes" of it the payload (DSP0234 and DSP0281 1.0.0, Section 7.5).
+  The library fails a reply received on an MCTP socket with more, the
+  outermost reply of a tunnel included, with `-EPROTO`. It sends a request
+  whatever its size, as the caller builds it: a component takes requests
+  of at most its Maximum Supported Message Size, 256, 512 or 1024 bytes of
+  payload, which Identify (`0001h`) reports, and returns Invalid Payload
+  Length for a longer one (CXL r4.0 Table 8-216), or discards it, and the
+  command times out. Through a tunnel, the request on the socket carries
+  every hop's: see [Tunneling](docs/Tunneling.md). The Linux mailbox ioctl
+  has no such limit: its payload size is the mailbox's.
 
 ## Documentation
 
