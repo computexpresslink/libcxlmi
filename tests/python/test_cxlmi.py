@@ -725,13 +725,17 @@ class TestGetFeature(unittest.TestCase):
         self.assertEqual(rc, 0)
         req = cxlmi.struct_cxlmi_cmd_get_feature_req()
         req.count = 32
-        rsp = cxlmi.struct_cxlmi_cmd_get_feature_rsp()
+        # room for Count bytes of feature_data, a flexible array
+        hdr = ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_feature_rsp)
+        buf = ctypes.create_string_buffer(hdr + req.count)
+        rsp = cxlmi.struct_cxlmi_cmd_get_feature_rsp.from_buffer(buf)
+        data = (ctypes.c_uint8 * req.count).from_buffer(buf, hdr)
         rc = cxlmi.cxlmi_cmd_get_feature(self.ep, None, ctypes.byref(req),
                                          ctypes.byref(rsp))
         self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
         self.assertEqual(rsp.num_bytes, 8)
-        self.assertEqual(rsp.feature_data[7], 0xaa)
-        self.assertEqual(rsp.feature_data[8], 0)
+        self.assertEqual(data[7], 0xaa)
+        self.assertEqual(data[8], 0)
 
 
 class TestSetOutputs(unittest.TestCase):

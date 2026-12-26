@@ -96,9 +96,6 @@ _Static_assert(sizeof(struct cxlmi_media_error_record) == 0x10,
 	X(0x0402, cxlmi_cmd_get_log_capabilities,			\
 	  cxlmi_cmd_get_log_capabilities_req,				\
 	  cxlmi_cmd_get_log_capabilities_rsp)				\
-	/* Count more than feature_data holds fails with EINVAL */	\
-	X(0x0501, cxlmi_cmd_get_feature, cxlmi_cmd_get_feature_req,	\
-	  cxlmi_cmd_get_feature_rsp)					\
 	X(0x0701, cxlmi_cmd_claim_ownership,				\
 	  cxlmi_cmd_claim_ownership_req,				\
 	  cxlmi_cmd_claim_ownership_rsp)				\
@@ -418,6 +415,14 @@ VAR_RET(cxlmi_cmd_get_supported_features,
 	ELEM(cxlmi_cmd_get_supported_features_rsp, supported_feature_entries) *
 	ELEM(cxlmi_cmd_get_supported_features_rsp, supported_feature_entries))
 VAR_CALL(cxlmi_cmd_get_supported_features)
+
+/* 0501h: room for Count bytes of feature_data */
+VAR_IN(cxlmi_cmd_get_feature, sizeof(struct cxlmi_cmd_get_feature_req))
+VAR_FIX(cxlmi_cmd_get_feature, cxlmi_cmd_get_feature_req,
+	in->count = FZ_P16(p, 0) % 0x2001)
+VAR_RET(cxlmi_cmd_get_feature, cxlmi_cmd_get_feature_req,
+	sizeof(struct cxlmi_cmd_get_feature_rsp) + in->count)
+VAR_CALL(cxlmi_cmd_get_feature)
 
 /*
  * 0702h: room for Number of Bytes of cdat_data. A parameter asks for one
@@ -1126,6 +1131,7 @@ const struct fz_cmd fz_cmds[] = {
 	VAR(0x0401, cxlmi_cmd_get_log_cel),
 	VAR(0x0405, cxlmi_cmd_get_supported_logs_sublist),
 	VAR(0x0500, cxlmi_cmd_get_supported_features),
+	VAR(0x0501, cxlmi_cmd_get_feature),
 	VAR(0x0702, cxlmi_cmd_read_cdat),
 	VAR(0x4102, cxlmi_cmd_memdev_get_lsa),
 	VAR(0x4300, cxlmi_cmd_memdev_get_poison_list),

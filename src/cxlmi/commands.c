@@ -1334,14 +1334,7 @@ CXLMI_EXPORT int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 21);
-
-	/* Count bytes of Feature data are copied into ret. */
-	if (in->count > sizeof(ret->feature_data)) {
-		cxlmi_msg(ep->ctx, LOG_ERR,
-			  "Get Feature: Count %u is more than the %zu bytes ret holds\n",
-			  in->count, sizeof(ret->feature_data));
-		return -EINVAL;
-	}
+	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 2);
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);

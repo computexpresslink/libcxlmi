@@ -1563,16 +1563,18 @@ int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
  * @ep: endpoint
  * @ti: tunnel information, or NULL
  * @in: the Feature, Offset, Count and Selection.
- * @ret: the number of bytes of Feature Data returned, and the data.
+ * @ret: the number of bytes of Feature Data returned, and the data. It
+ *	must have room for @in->count bytes of feature_data.
  *
- * When Offset + Count runs past the Feature's size, "the Device shall
- * return the data from Offset to the maximum size of the Feature" (CXL
- * r4.0 Section 8.2.10.6.2): @ret->num_bytes is the number of bytes
- * returned, at most @in->count, and the rest of the @in->count bytes of
- * @ret->feature_data are zeroed.
+ * The command "returns the bytes specified in the input payload by the
+ * Count payload field", and when Offset + Count runs past the Feature's
+ * size, "the Device shall return the data from Offset to the maximum size
+ * of the Feature" (CXL r4.0 Section 8.2.10.6.2): @ret->num_bytes is the
+ * number of bytes returned, at most @in->count, and the rest of the
+ * @in->count bytes of @ret->feature_data are zeroed. Read a Feature larger
+ * than one response in parts, advancing Offset.
  *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
- * if @in->count is more than CXLMI_MAX_FEATURE_DATA_SIZE.
+ * Return: 0 on success; a CXL return code; or a negative errno.
  */
 int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,

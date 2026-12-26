@@ -2118,10 +2118,20 @@ static int test_cmd_get_supported_features(void)
 	return 0;
 }
 
+/*
+ * A Get Feature result on the stack with room for @n bytes of Feature Data,
+ * and one guard byte past them; all set to 0x5a.
+ */
+#define FEATURE_RET(ret, n)						\
+	uint8_t ret##_buf[sizeof(struct cxlmi_cmd_get_feature_rsp) + (n) + 1]; \
+	struct cxlmi_cmd_get_feature_rsp *ret =				\
+		(struct cxlmi_cmd_get_feature_rsp *)memset(ret##_buf, 0x5a, \
+							   sizeof(ret##_buf))
+
 static int test_cmd_get_feature(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret;
+	FEATURE_RET(ret, 32);
 	/* the output payload is the Feature Data (Table 8-279) */
 	uint8_t rsp[32] = {0};
 	int rc;
@@ -2137,38 +2147,48 @@ static int test_cmd_get_feature(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.num_bytes, 32, "the bytes returned");
-	ASSERT_EQ(ret.feature_data[0], 0x12, "feature data mismatch");
+	ASSERT_EQ(ret->num_bytes, 32, "the bytes returned");
+	ASSERT_EQ(ret->feature_data[0], 0x12, "feature data mismatch");
+	ASSERT_EQ(ret->feature_data[32], 0x5a, "wrote past Count");
 	return 0;
 }
 
-/* A Count larger than the response structure is refused before sending. */
-static int test_cmd_get_feature_count_too_large(void)
+/*
+ * Count is the caller's room for Feature Data, whatever its size: one of
+ * 1000h bytes, more than any one size the library could hold, is sent as
+ * given and filled, and nothing past it is written.
+ */
+static int test_cmd_get_feature_large_count(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret;
-	uint8_t rsp[CXLMI_MAX_FEATURE_DATA_SIZE + 1];
-	unsigned int sent, returned;
+	FEATURE_RET(ret, 0x1000);
+	static uint8_t rsp[0x1000];
+	uint8_t payload[sizeof(req)];
+	size_t payload_size = sizeof(payload);
+	unsigned int sent;
 	int rc;
 
-	memset(rsp, 0xAA, sizeof(rsp));
-	memset(&ret, 0x5A, sizeof(ret));
-	req.count = sizeof(ret.feature_data) + 1;
+	memset(rsp, 0xaa, sizeof(rsp));
+	req.count = 0x1000;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
-	cxlmi_mock_get_stats(test_ep, &sent, &returned);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_stats(test_ep, &sent, NULL);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
 
-	ASSERT_EQ(rc, -EINVAL, "a Count over the feature_data size must fail");
-	ASSERT_EQ(sent, 0, "nothing should be sent");
-	ASSERT_EQ(ret.feature_data[0], 0x5A, "ret must be left alone");
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a Count of 1000h must be sent");
+	ASSERT_EQ(sent, 1, "the command was not sent");
+	ASSERT_EQ(payload[0x12] | payload[0x13] << 8, 0x1000, "Count sent");
+	ASSERT_EQ(ret->num_bytes, 0x1000, "the bytes returned");
+	ASSERT_EQ(ret->feature_data[0xfff], 0xaa, "the last byte asked for");
+	ASSERT_EQ(ret->feature_data[0x1000], 0x5a, "wrote past Count");
 	return 0;
 }
 
@@ -2176,24 +2196,23 @@ static int test_cmd_get_feature_count_too_large(void)
 static int test_cmd_get_feature_longer_reply(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret;
+	FEATURE_RET(ret, 32);
 	uint8_t data[64];
 	int rc;
 
 	memset(data, 0xAA, sizeof(data));
-	memset(&ret, 0x5A, sizeof(ret));
 	req.count = 32;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				data, sizeof(data));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.num_bytes, 32, "the Count bytes taken");
-	ASSERT_EQ(ret.feature_data[31], 0xAA, "requested data mismatch");
-	ASSERT_EQ(ret.feature_data[32], 0x5A, "wrote past Count");
+	ASSERT_EQ(ret->num_bytes, 32, "the Count bytes taken");
+	ASSERT_EQ(ret->feature_data[31], 0xAA, "requested data mismatch");
+	ASSERT_EQ(ret->feature_data[32], 0x5A, "wrote past Count");
 	return 0;
 }
 
@@ -2205,26 +2224,25 @@ static int test_cmd_get_feature_longer_reply(void)
 static int test_cmd_get_feature_shorter_reply(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret;
+	FEATURE_RET(ret, 32);
 	uint8_t data[8];
 	int rc;
 
 	memset(data, 0xAA, sizeof(data));
-	memset(&ret, 0x5A, sizeof(ret));
 	req.count = 32;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				data, sizeof(data));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.num_bytes, 8, "the bytes returned");
-	ASSERT_EQ(ret.feature_data[7], 0xAA, "returned data mismatch");
-	ASSERT_EQ(ret.feature_data[8], 0, "unreturned bytes must be zero");
-	ASSERT_EQ(ret.feature_data[31], 0, "unreturned bytes must be zero");
-	ASSERT_EQ(ret.feature_data[32], 0x5A, "wrote past Count");
+	ASSERT_EQ(ret->num_bytes, 8, "the bytes returned");
+	ASSERT_EQ(ret->feature_data[7], 0xAA, "returned data mismatch");
+	ASSERT_EQ(ret->feature_data[8], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret->feature_data[31], 0, "unreturned bytes must be zero");
+	ASSERT_EQ(ret->feature_data[32], 0x5A, "wrote past Count");
 	return 0;
 }
 
@@ -11984,7 +12002,8 @@ static int test_payload_set_feature(void)
 static int test_payload_get_feature(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret = {0};
+	FEATURE_RET(ret, 0x40);
+	uint8_t data[0x40] = {0};
 	uint8_t payload[64];
 	size_t payload_size = sizeof(payload);
 	uint16_t offset, count;
@@ -11995,8 +12014,8 @@ static int test_payload_get_feature(void)
 	req.count = 0x0040;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS, &ret, sizeof(ret));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS, data, sizeof(data));
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
 
 	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
 	teardown();
@@ -14653,7 +14672,7 @@ static int test_response_get_supported_features(void)
 static int test_response_get_feature(void)
 {
 	struct cxlmi_cmd_get_feature_req req = {0};
-	struct cxlmi_cmd_get_feature_rsp ret = {0};
+	FEATURE_RET(ret, 64);
 	/* the output payload is the Feature Data (Table 8-279) */
 	uint8_t rsp[64] = {0};
 	int rc;
@@ -14668,13 +14687,13 @@ static int test_response_get_feature(void)
 	ASSERT_EQ(setup(), 0, "setup failed");
 	cxlmi_mock_set_response(test_ep, 0x05, 0x01, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, &ret);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &req, ret);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(ret.feature_data[0], 0xAA, "feature_data[0] mismatch");
-	ASSERT_EQ(ret.feature_data[1], 0xBB, "feature_data[1] mismatch");
-	ASSERT_EQ(ret.feature_data[2], 0xCC, "feature_data[2] mismatch");
+	ASSERT_EQ(ret->feature_data[0], 0xAA, "feature_data[0] mismatch");
+	ASSERT_EQ(ret->feature_data[1], 0xBB, "feature_data[1] mismatch");
+	ASSERT_EQ(ret->feature_data[2], 0xCC, "feature_data[2] mismatch");
 
 	return 0;
 }
@@ -18843,20 +18862,19 @@ static int test_longer_reply_requested_length(void)
 static int test_longer_reply_data(void)
 {
 	struct cxlmi_cmd_get_feature_req freq = { .count = 0x20 };
-	struct cxlmi_cmd_get_feature_rsp fret;
+	FEATURE_RET(fret, 0x20);
 	struct cxlmi_cmd_read_cdat_req creq = { .num_bytes = 0x40 };
 	READ_CDAT_RET(cret);
 	uint8_t pl[0x10 + 0x40 + 0x10];
 	int rc;
 
 	memset(pl, 0xaa, sizeof(pl));
-	memset(&fret, 0x5a, sizeof(fret));
 	ASSERT_EQ(strict_reply(0x05, 0x01, pl, 0x20 + 8), 0, "setup");
-	rc = cxlmi_cmd_get_feature(test_ep, NULL, &freq, &fret);
+	rc = cxlmi_cmd_get_feature(test_ep, NULL, &freq, fret);
 	teardown();
 	ASSERT_EQ(rc, 0, "Get Feature, Count bytes and more");
-	ASSERT_EQ(fret.feature_data[0x1f], 0xaa, "the last byte asked for");
-	ASSERT_EQ(fret.feature_data[0x20], 0x5a, "wrote past Count");
+	ASSERT_EQ(fret->feature_data[0x1f], 0xaa, "the last byte asked for");
+	ASSERT_EQ(fret->feature_data[0x20], 0x5a, "wrote past Count");
 
 	read_cdat_rsp(pl, 0x200, 0x40, 0x40 + 0x10);
 	ASSERT_EQ(strict_reply(0x07, 0x02, pl, sizeof(pl)), 0, "setup");
@@ -26665,7 +26683,7 @@ int main(void)
 	TEST_SUITE("Features Commands");
 	RUN_TEST(test_cmd_get_supported_features);
 	RUN_TEST(test_cmd_get_feature);
-	RUN_TEST(test_cmd_get_feature_count_too_large);
+	RUN_TEST(test_cmd_get_feature_large_count);
 	RUN_TEST(test_cmd_get_feature_longer_reply);
 	RUN_TEST(test_cmd_get_feature_shorter_reply);
 	RUN_TEST(test_cmd_set_feature);
