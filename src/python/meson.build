@@ -102,9 +102,13 @@ clang2py = find_program('clang2py', required: true)
 build_python = true
 message('Building Python bindings')
 
-# Generate the Python bindings: the API, and the mock API for tests
+# Generate the Python bindings from every installed header: the API, its
+# types and macros, and the mock API for tests. clang2py emits what the
+# files it is given declare; clang expands their macros.
 src_h = [
   meson.project_source_root() + '/src/libcxlmi.h',
+  meson.project_source_root() + '/src/cxlmi/api-types.h',
+  meson.project_source_root() + '/src/cxlmi/log.h',
   meson.project_source_root() + '/src/cxlmi/mock.h',
 ]
 out_py = 'cxlmi.py'
@@ -113,9 +117,10 @@ python_bindings = custom_target(
   'generate_python_bindings',
   input: src_h,
   output: out_py,
+  depend_files: files('macros.py'),
   command: [
     python, files('gen-bindings.py'),
-    clang2py, cxlmi, '@INPUT@', '@OUTPUT@',
+    clang2py, clang, cxlmi, files('macros.py'), '@INPUT@', '@OUTPUT@',
   ],
   build_by_default: true,
   install: true,
