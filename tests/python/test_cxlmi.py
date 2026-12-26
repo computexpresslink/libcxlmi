@@ -7,6 +7,10 @@ Comprehensive test suite for libcxlmi Python bindings
 import unittest
 import sys
 import errno
+import gc
+import os
+import syslog
+import tempfile
 import cxlmi
 import ctypes
 
@@ -958,29 +962,215 @@ class TestEndpointGetters(unittest.TestCase):
         self.assertFalse(cxlmi.cxlmi_endpoint_get_userdata(self.ep))
 
 
+class TestCMacros(unittest.TestCase):
+    """The macros of the C headers, used as C uses them: the constants
+    gen-bindings.py takes from the C preprocessor, and macros.py. Their
+    values against C: test_parity.py."""
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+
+    def tearDown(self):
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    @staticmethod
+    def str(ptr):
+        return ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
+
+    def test_uuid_constants(self):
+        """A UUID macro is a ctypes array, which the functions that name
+        UUIDs take, and a struct's uuid field is set to"""
+        self.assertEqual(self.str(cxlmi.cxlmi_log_uuid_tostr(
+            cxlmi.CXLMI_LOG_UUID_CEL)), "Command Effects Log (CEL)")
+        self.assertEqual(self.str(cxlmi.cxlmi_feature_uuid_tostr(
+            cxlmi.CXLMI_FEATURE_UUID_PATROL_SCRUB)),
+            "Device Patrol Scrub Control Feature")
+        self.assertEqual(cxlmi.cxlmi_event_record_uuid_to_type(
+            cxlmi.CXLMI_EVENT_UUID_DRAM), cxlmi.CXLMI_EVENT_RECORD_DRAM)
+
+        req = cxlmi.struct_cxlmi_cmd_get_log_req()
+        req.uuid = cxlmi.CXLMI_LOG_UUID_CEL
+        self.assertEqual(bytes(req.uuid), bytes(cxlmi.CXLMI_LOG_UUID_CEL))
+        self.assertEqual(bytes(req.uuid)[:4], bytes.fromhex('0da9c0b5'))
+
+    def test_constants(self):
+        """Constants of #define, as C has them"""
+        self.assertEqual(cxlmi.CXLMI_TUNNEL_MAX_HOPS, 8)
+        self.assertEqual(cxlmi.CXLMI_MAX_SUPPORTED_EVENT_RECORDS, 20)
+        self.assertEqual(cxlmi.CXLMI_MEDIA_DPA_MASK, 0xffffffffffffffc0)
+        self.assertIsNone(cxlmi.CXLMI_NO_TUNNEL)
+        self.assertEqual(cxlmi.CXLMI_DEFAULT_LOGLEVEL, syslog.LOG_NOTICE)
+
+    def open_mocks(self, n):
+        eps = [cxlmi.cxlmi_open_mock(self.ctx) for _ in range(n)]
+        self.assertTrue(all(eps))
+        return eps
+
+    def test_for_each_endpoint(self):
+        """cxlmi_for_each_endpoint() gives each endpoint once, in the order
+        of cxlmi_first_endpoint() and cxlmi_next_endpoint()"""
+        self.assertEqual(list(cxlmi.cxlmi_for_each_endpoint(self.ctx)), [])
+        eps = self.open_mocks(3)
+        walk, ep = [], cxlmi.cxlmi_first_endpoint(self.ctx)
+        while ep:
+            walk.append(ctypes.addressof(ep.contents))
+            ep = cxlmi.cxlmi_next_endpoint(self.ctx, ep)
+        got = [ctypes.addressof(e.contents)
+               for e in cxlmi.cxlmi_for_each_endpoint(self.ctx)]
+        self.assertEqual(got, walk)
+        self.assertEqual(sorted(got),
+                         sorted(ctypes.addressof(e.contents) for e in eps))
+        for ep in eps:
+            cxlmi.cxlmi_close(ep)
+
+    def test_for_each_endpoint_safe(self):
+        """cxlmi_for_each_endpoint_safe() goes on past an endpoint the loop
+        closes"""
+        eps = self.open_mocks(3)
+        n = 0
+        for ep in cxlmi.cxlmi_for_each_endpoint_safe(self.ctx):
+            cxlmi.cxlmi_close(ep)
+            n += 1
+        self.assertEqual(n, 3)
+        self.assertFalse(cxlmi.cxlmi_first_endpoint(self.ctx))
+
+    def test_tunnel_reaches_the_command(self):
+        """A path of DEFINE_CXLMI_TUNNEL() is the one the command is sent
+        through; CXLMI_NO_TUNNEL, None, is none"""
+        ep = self.open_mocks(1)[0]
+        ti = cxlmi.DEFINE_CXLMI_TUNNEL((cxlmi.CXLMI_TUNNEL_HOP_PORT, 2),
+                                       (cxlmi.CXLMI_TUNNEL_HOP_LD, 1))
+        rsp = cxlmi.struct_cxlmi_cmd_identify_rsp()
+        cxlmi.cxlmi_cmd_identify(ep, ti, ctypes.byref(rsp))
+        last = cxlmi.struct_cxlmi_tunnel_info()
+        self.assertEqual(cxlmi.cxlmi_mock_get_last_tunnel(
+            ep, ctypes.byref(last)), 0)
+        self.assertEqual(bytes(last), bytes(ti))
+
+        cxlmi.cxlmi_cmd_identify(ep, cxlmi.CXLMI_NO_TUNNEL,
+                                 ctypes.byref(rsp))
+        self.assertEqual(cxlmi.cxlmi_mock_get_last_tunnel(
+            ep, ctypes.byref(last)), 0)
+        self.assertEqual(bytes(last), bytes(cxlmi.struct_cxlmi_tunnel_info()))
+        cxlmi.cxlmi_close(ep)
+
+
+class TestCallbacks(unittest.TestCase):
+    """Python functions as the library's callbacks: a mock endpoint's
+    handler, and the Event Notification handler. The ctypes function object
+    must outlive its use by the library: the test keeps only that, and
+    collects the rest, before the library calls it."""
+
+    def setUp(self):
+        self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
+        self.assertTrue(self.ctx)
+        self.ep = cxlmi.cxlmi_open_mock(self.ctx)
+        self.assertTrue(self.ep)
+        self.seen = []
+        self.notes = []
+        self.keep = []
+        self.policy = 0
+
+    def tearDown(self):
+        cxlmi.cxlmi_close(self.ep)
+        cxlmi.cxlmi_free_ctx(self.ctx)
+
+    def answer(self, ep, req, rsp, priv):
+        """The component: 0104h and 0105h of its MCTP Event Interrupt
+        Policy, and nothing else"""
+        r = req.contents
+        op = r.command_set << 8 | r.command
+        self.seen.append(op)
+        if op == 0x0105:
+            self.policy = int.from_bytes(
+                ctypes.string_at(r.payload, r.payload_size)[:2], 'little')
+        elif op != 0x0104:
+            return
+        buf = (ctypes.c_uint8 * 2)(*self.policy.to_bytes(2, 'little'))
+        self.keep.append(buf)
+        rsp.contents.action = cxlmi.CXLMI_MOCK_REPLY
+        rsp.contents.rc = cxlmi.CXLMI_RET_SUCCESS
+        rsp.contents.payload = ctypes.addressof(buf)
+        rsp.contents.payload_size = 2
+
+    def note(self, ep, n, userdata):
+        self.notes.append((n.contents.opcode, n.contents.events,
+                           ctypes.cast(userdata, ctypes.c_void_p).value))
+
+    def test_mock_handler(self):
+        """The handler answers a command"""
+        self.handler = cxlmi.cxlmi_mock_handler_t(self.answer)
+        self.assertEqual(cxlmi.cxlmi_mock_set_handler(self.ep, self.handler,
+                                                      None), 0)
+        gc.collect()
+        self.policy = 0x1234
+        rsp = cxlmi.struct_cxlmi_cmd_get_mctp_event_interrupt_policy_rsp()
+        rc = cxlmi.cxlmi_cmd_get_mctp_event_interrupt_policy(
+            self.ep, None, ctypes.byref(rsp))
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        self.assertEqual(rsp.event_interrupt_settings, 0x1234)
+        self.assertEqual(self.seen, [0x0104])
+
+    def test_notification(self):
+        """An Event Notification (0106h) the component sends is given to
+        the notify handler, with the userdata of cxlmi_notify_process()"""
+        self.handler = cxlmi.cxlmi_mock_handler_t(self.answer)
+        cxlmi.cxlmi_mock_set_handler(self.ep, self.handler, None)
+        self.on_note = cxlmi.cxlmi_notify_handler_t(self.note)
+        cfg = cxlmi.struct_cxlmi_notify_config()
+        cfg.size = ctypes.sizeof(cfg)
+        cfg.events = cxlmi.CXLMI_EVENT_NOTIFY_WARN
+        cfg.handler = self.on_note
+        self.assertEqual(cxlmi.cxlmi_notify_enable(self.ep,
+                                                   ctypes.byref(cfg)), 0)
+        del cfg
+        gc.collect()
+
+        msg = bytes([0, 7, 0, 0x06, 0x01, 2, 0, 0, 0, 0, 0, 0]) + \
+            cxlmi.CXLMI_EVENT_NOTIFY_WARN.to_bytes(2, 'little')
+        buf = (ctypes.c_uint8 * len(msg)).from_buffer_copy(msg)
+        self.assertEqual(cxlmi.cxlmi_mock_inject_request(
+            self.ep, 8, 0, buf, len(msg)), 0)
+        token = ctypes.c_int(0)
+        self.assertGreaterEqual(cxlmi.cxlmi_notify_process(
+            self.ep, ctypes.byref(token)), 0)
+        self.assertEqual(self.notes, [(0x0106, cxlmi.CXLMI_EVENT_NOTIFY_WARN,
+                                       ctypes.addressof(token))])
+        self.assertEqual(cxlmi.cxlmi_notify_disable(self.ep), 0)
+
+    def test_log_to_a_file(self):
+        """cxlmi_new_ctx() logs to a FILE * of the C library's fopen()"""
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.fopen.restype = ctypes.POINTER(cxlmi.struct__IO_FILE)
+        libc.fopen.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        libc.fclose.argtypes = [ctypes.POINTER(cxlmi.struct__IO_FILE)]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'cxlmi.log')
+            fp = libc.fopen(path.encode(), b'w')
+            self.assertTrue(fp)
+            ctx = cxlmi.cxlmi_new_ctx(fp, syslog.LOG_DEBUG)
+            self.assertTrue(ctx)
+            # a vendor command the mock has no response for fails, and logs
+            ep = cxlmi.cxlmi_open_mock(ctx)
+            out = (ctypes.c_uint8 * 4)()
+            size = ctypes.c_size_t(4)
+            cxlmi.cxlmi_cmd_vendor_specific(ep, None, 0xC000, None, 0, out,
+                                            0, ctypes.byref(size))
+            cxlmi.cxlmi_close(ep)
+            cxlmi.cxlmi_free_ctx(ctx)
+            self.assertEqual(libc.fclose(fp), 0)
+            with open(path) as f:
+                self.assertIn('no response for cmd c0:00', f.read().lower())
+
+
 def run_tests():
     """Run all tests"""
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
 
-    # Add all test classes
-    suite.addTests(loader.loadTestsFromTestCase(TestContext))
-    suite.addTests(loader.loadTestsFromTestCase(TestTunneling))
-    suite.addTests(loader.loadTestsFromTestCase(TestReturnCodes))
-    suite.addTests(loader.loadTestsFromTestCase(TestUUIDs))
-    suite.addTests(loader.loadTestsFromTestCase(TestEndpointIteration))
-    suite.addTests(loader.loadTestsFromTestCase(TestEndpointGetters))
-    suite.addTests(loader.loadTestsFromTestCase(TestGenericComponentCommands))
-    suite.addTests(loader.loadTestsFromTestCase(TestMemdevCommands))
-    suite.addTests(loader.loadTestsFromTestCase(TestFMAPICommands))
-    suite.addTests(loader.loadTestsFromTestCase(TestFlexibleArrayStructures))
-    suite.addTests(loader.loadTestsFromTestCase(TestNestedStructs))
-    suite.addTests(loader.loadTestsFromTestCase(TestVendorSpecific))
-    suite.addTests(loader.loadTestsFromTestCase(TestListCapacity))
-    suite.addTests(loader.loadTestsFromTestCase(TestGetFeature))
-    suite.addTests(loader.loadTestsFromTestCase(TestSetOutputs))
-    suite.addTests(loader.loadTestsFromTestCase(TestSecurityReceive))
-    suite.addTests(loader.loadTestsFromTestCase(TestFmapiToggle))
+    # Every test class of the module, so that none is left out
+    suite.addTests(loader.loadTestsFromModule(sys.modules[__name__]))
 
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)
