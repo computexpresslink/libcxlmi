@@ -18450,7 +18450,8 @@ static int supported_logs_with(bool strict, size_t len,
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret,
 					  CXLMI_MAX_SUPPORTED_LOGS);
 	*count = ret->num_supported_log_entries;
-	*log_size = ret->entries[0].log_size;
+	/* an entry the call returned, if it returned one */
+	*log_size = *count ? ret->entries[0].log_size : 0;
 	teardown();
 out:
 	free(pl);
