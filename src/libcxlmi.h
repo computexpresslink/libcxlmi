@@ -2016,11 +2016,13 @@ int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_memdev_get_dc_config_req *in,
 			struct cxlmi_cmd_memdev_get_dc_config_rsp *ret);
 /*
- * At most 8 extents are asked for at a time: @in->extent_count above 8 asks
- * for 8, and @ret has room for that many. 0 asks for none, for the Total
- * Extent Count and Generation Number alone. A device that returns more
- * extents than were asked for fails the command with -EOVERFLOW, and a
- * reply that holds fewer than it reports with -EPROTO.
+ * @ret has room for @in->extent_count extents, the caller's: the device
+ * returns at most that many, and fewer when the rest do not fit in its
+ * response. An Extent Count past what a response can carry is sent
+ * brought down to that. 0 asks for none, for the Total Extent Count and
+ * Generation Number alone. A device that returns more extents than were
+ * asked for fails the command with -EOVERFLOW, and a reply that holds
+ * fewer than it reports with -EPROTO.
  */
 int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,

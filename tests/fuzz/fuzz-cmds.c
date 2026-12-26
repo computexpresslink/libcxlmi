@@ -529,7 +529,9 @@ static int call_security_receive(struct cxlmi_endpoint *ep,
 	return rc;
 }
 
-/* 4801h: room for min(Extent Count, 8) extents */
+/* 4801h: room for Extent Count extents, as many as a response carries */
+/* the extents after the 10h bytes of 4801h in a 0xfffff-byte response */
+#define DC_EXTENTS_MAX	((0xfffff - 0x10) / 0x28)
 VAR_IN(cxlmi_cmd_memdev_get_dc_extent_list,
        sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_req))
 VAR_FIX(cxlmi_cmd_memdev_get_dc_extent_list,
@@ -538,7 +540,7 @@ VAR_FIX(cxlmi_cmd_memdev_get_dc_extent_list,
 VAR_RET(cxlmi_cmd_memdev_get_dc_extent_list,
 	cxlmi_cmd_memdev_get_dc_extent_list_req,
 	sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_rsp) +
-	(in->extent_count > 8 ? 8 : in->extent_count) *
+	(in->extent_count > DC_EXTENTS_MAX ? DC_EXTENTS_MAX : in->extent_count) *
 	ELEM(cxlmi_cmd_memdev_get_dc_extent_list_rsp, extents))
 VAR_CALL(cxlmi_cmd_memdev_get_dc_extent_list)
 

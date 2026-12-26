@@ -426,7 +426,9 @@ static int show_dc_extents(struct cxlmi_endpoint *ep)
 
 		extent_returned += out->num_extents_returned;
 		req.start_extent_index = extent_returned;
-		req.extent_count = total_cnt - extent_returned;
+		/* out has room for 8 */
+		req.extent_count = total_cnt - extent_returned > 8 ?
+			8 : total_cnt - extent_returned;
 	} while (extent_returned < total_cnt);
 
 free_out:

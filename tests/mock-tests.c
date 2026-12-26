@@ -9578,6 +9578,76 @@ static int test_edge_get_poison_list_multiple(void)
 	return 0;
 }
 
+/*
+ * Get DC Extent List (4801h): Extent Count is "the maximum number of
+ * extents to return" (CXL r4.0 Table 8-348), with no other limit. A count
+ * of 12 is sent as 12, and the 12 extents returned are all taken.
+ */
+static int test_dc_extent_list_count_above_8(void)
+{
+	enum { N = 12 };
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
+		.extent_count = N,
+	};
+	static uint8_t pl[0x10 + N * 0x28];
+	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_rsp) +
+			N * 0x28 + 1];
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret = (void *)ret_buf;
+	uint8_t payload[8];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	memset(pl, 0, sizeof(pl));
+	write_le32(&pl[0], N);		/* Returned Extent Count */
+	write_le32(&pl[4], 20);		/* Total Extent Count */
+	for (int i = 0; i < N; i++)	/* each Starting DPA */
+		write_le64(&pl[0x10 + i * 0x28], 0x10000000ull * (i + 1));
+	memset(ret_buf, 0x5a, sizeof(ret_buf));
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x01, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc = cxlmi_cmd_memdev_get_dc_extent_list(test_ep, NULL, &req, ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "12 extents asked for and returned");
+	ASSERT_EQ(read_le32(&payload[0]), N, "Extent Count sent as given");
+	ASSERT_EQ(ret->num_extents_returned, N, "every extent returned");
+	ASSERT_EQ(ret->extents[N - 1].start_dpa, 0x10000000ull * N,
+		  "the last extent");
+	ASSERT_EQ(ret_buf[sizeof(ret_buf) - 1], 0x5a, "wrote past the room");
+	return 0;
+}
+
+/*
+ * An Extent Count past what a response carries, 26213 extents of 28h after
+ * the 10h bytes in 0xfffff, is sent as that many.
+ */
+static int test_dc_extent_list_count_brought_down(void)
+{
+	struct cxlmi_cmd_memdev_get_dc_extent_list_req req = {
+		.extent_count = 0xffffffff,
+	};
+	struct cxlmi_cmd_memdev_get_dc_extent_list_rsp ret;
+	uint8_t pl[0x10] = { 0 };
+	uint8_t payload[8];
+	size_t payload_size = sizeof(payload);
+	int rc;
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	cxlmi_mock_set_response(test_ep, 0x48, 0x01, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc = cxlmi_cmd_memdev_get_dc_extent_list(test_ep, NULL, &req, &ret);
+	cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload, &payload_size);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+	ASSERT_EQ(read_le32(&payload[0]), (0xfffff - 0x10) / 0x28,
+		  "Extent Count brought down to what a response carries");
+	return 0;
+}
+
 /* Test get_dc_extent_list with zero extents */
 static int test_edge_get_dc_extent_list_empty(void)
 {
@@ -12153,7 +12223,6 @@ static int test_payload_memdev_get_dc_extent_list(void)
 	uint32_t cnt, start;
 	int rc;
 
-	/* Note: library clamps extent_count > 8 to 8, so use a value <= 8 */
 	req.extent_count = 6;
 	req.start_extent_index = 5;
 
@@ -16984,9 +17053,9 @@ static int test_endian_get_dc_extent_list_request(void)
 	ASSERT_EQ(cmd, 0x01, "wrong command");
 
 	/*
-	 * Note: Library clamps extent_count to 8 if > 8 or 0, so we check
-	 * that at least start_extent_index is encoded correctly.
-	 * start_extent_index: 0xDEADBEEF -> EF BE AD DE (32-bit LE at offset 4)
+	 * extent_count is past what a response carries, so it is sent brought
+	 * down; start_extent_index: 0xDEADBEEF -> EF BE AD DE (32-bit LE at
+	 * offset 4)
 	 */
 	ASSERT_EQ(cmd_payload[4], 0xEF, "start_extent_index byte 0 wrong");
 	ASSERT_EQ(cmd_payload[5], 0xBE, "start_extent_index byte 1 wrong");
@@ -27100,6 +27169,8 @@ int main(void)
 	RUN_TEST(test_scan_media_results_record_decode);
 	RUN_TEST(test_scan_media_results_short_payload);
 	RUN_TEST(test_edge_get_dc_extent_list_empty);
+	RUN_TEST(test_dc_extent_list_count_above_8);
+	RUN_TEST(test_dc_extent_list_count_brought_down);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_empty);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_short);
 	RUN_TEST(test_edge_fmapi_get_ld_allocations_multiple);

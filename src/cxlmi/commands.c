@@ -2811,20 +2811,19 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	/*
-	 * At most 8 extents at a time: the software is responsible to retrieve
-	 * all the extents based on the total extent count and the number of
-	 * extents returned till now. 0 asks for none: "the device shall return
-	 * the Total Extent Count and Extent List Generation Number without
-	 * returning any extent data" (Table 8-348).
+	 * The caller's Extent Count, "the maximum number of extents to return"
+	 * (Table 8-348), brought down only past what a response carries. 0 asks
+	 * for none: "the device shall return the Total Extent Count and Extent
+	 * List Generation Number without returning any extent data".
 	 */
-	count = in->extent_count > 8 ? 8 : in->extent_count;
+	count = in->extent_count;
+	rsp_sz = cci_rsp_size(sizeof(*rsp_pl), sizeof(rsp_pl->extents[0]), &count);
 
 	arm_cci_request(ep, req, sizeof(*req_pl), DCD_CONFIG, GET_DYN_CAP_EXTENT_LIST);
 	req_pl = (struct cxlmi_cmd_memdev_get_dc_extent_list_req *)req->payload;
 	req_pl->extent_count = cpu_to_le32(count);
 	req_pl->start_extent_index = cpu_to_le32(in->start_extent_index);
 
-	rsp_sz = sizeof(*rsp) + sizeof(*rsp_pl) + count * sizeof(rsp_pl->extents[0]);
 	rsp_sz_min = sizeof(*rsp) + sizeof(*rsp_pl);
 
 	rsp = calloc(1, rsp_sz);
