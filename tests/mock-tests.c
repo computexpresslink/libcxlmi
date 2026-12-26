@@ -19,6 +19,9 @@
 #include <libcxlmi.h>
 #include <cxlmi/mock.h>
 
+/* the largest payload the library sends or asks for: 1 MiB */
+#define CCI_PAYLOAD_MAX	0x100000
+
 static int tests_run = 0;
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -2335,7 +2338,7 @@ static int test_cmd_perform_maintenance_too_large(void)
 	int rc;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, &req, 0xfffff - 1);
+	rc = cxlmi_cmd_perform_maintenance(test_ep, NULL, &req, CCI_PAYLOAD_MAX - 1);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
@@ -2626,7 +2629,7 @@ static int test_cmd_read_cdat_more_than_asked(void)
 /* More bytes than a response can carry are refused before sending */
 static int test_cmd_read_cdat_too_large(void)
 {
-	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0xfffff };
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = CCI_PAYLOAD_MAX };
 	struct cxlmi_cmd_read_cdat_rsp ret;
 	unsigned int sent, returned;
 	int rc;
@@ -2682,12 +2685,12 @@ static int test_cmd_read_cdat_zero(void)
 
 /*
  * The largest count a response can carry is sent; one more is refused.
- * The response limit is CCI_MAX_PAYLOAD (0xfffff) less the 10h-byte
+ * The response limit is CCI_PAYLOAD_MAX less the 10h-byte
  * response header.
  */
 static int test_cmd_read_cdat_count_limit(void)
 {
-	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = 0xfffff - 0x10 };
+	struct cxlmi_cmd_read_cdat_req req = { .num_bytes = CCI_PAYLOAD_MAX - 0x10 };
 	struct cxlmi_cmd_read_cdat_rsp *ret;
 	unsigned int sent, returned;
 	uint8_t rsp[0x10];
@@ -5257,7 +5260,7 @@ static int test_cmd_fmapi_fabric_crawl_out_bad_args(void)
 
 	req->command_size = 0x0c;
 	rc_ret = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
-						  0xfffff - 3);
+						  CCI_PAYLOAD_MAX - 3);
 	cxlmi_mock_get_stats(test_ep, &sent, &returned);
 	teardown();
 
@@ -5323,7 +5326,7 @@ static int test_cmd_fmapi_fabric_crawl_out_max(void)
 	crawl_out_identify_req(req->management_command);
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	ret = calloc(1, sizeof(*ret) + 0xfffff - 4);
+	ret = calloc(1, sizeof(*ret) + CCI_PAYLOAD_MAX - 4);
 	if (!ret) {
 		teardown();
 		ASSERT_TRUE(0, "allocation failed");
@@ -5331,7 +5334,7 @@ static int test_cmd_fmapi_fabric_crawl_out_max(void)
 	cxlmi_mock_set_response(test_ep, 0x57, 0x01, CXLMI_RET_SUCCESS, rsp,
 				crawl_out_rsp(rsp, 0x0c, 0x0c));
 	rc = cxlmi_cmd_fmapi_fabric_crawl_out(test_ep, NULL, req, ret,
-					      0xfffff - 4);
+					      CCI_PAYLOAD_MAX - 4);
 	len = ret->response_length;
 	free(ret);
 	teardown();
@@ -6277,7 +6280,7 @@ static int test_cmd_fmapi_get_table_descriptors_no_header(void)
 
 /*
  * 0xffff descriptors do not fit in one CCI message: no more are asked for
- * than do, (0xfffff - 4) / 27h.
+ * than do, (CCI_PAYLOAD_MAX - 4) / 27h.
  */
 static int test_cmd_fmapi_get_table_descriptors_max(void)
 {
@@ -6299,7 +6302,7 @@ static int test_cmd_fmapi_get_table_descriptors_max(void)
 	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
 	ASSERT_EQ(payload_size, 4, "request payload is 4 bytes");
 	ASSERT_EQ(read_le16(&payload[2]),
-		  (0xfffff - 4) / TABLE_DESC_SZ,
+		  (CCI_PAYLOAD_MAX - 4) / TABLE_DESC_SZ,
 		  "Number of Descriptors not limited to one message");
 	return 0;
 }
@@ -7789,7 +7792,7 @@ static int test_cmd_fmapi_get_ldst_access_vector_short(void)
 
 /*
  * 0xffffffff bytes do not fit in one CCI message: no more are asked for
- * than do, 0xfffff - 4.
+ * than do, CCI_PAYLOAD_MAX - 4.
  */
 static int test_cmd_fmapi_get_ldst_access_vector_max(void)
 {
@@ -7810,7 +7813,7 @@ static int test_cmd_fmapi_get_ldst_access_vector_max(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
 	ASSERT_EQ(payload_size, 8, "request payload is 8 bytes");
-	ASSERT_EQ(read_le32(&payload[4]), 0xfffff - 4,
+	ASSERT_EQ(read_le32(&payload[4]), CCI_PAYLOAD_MAX - 4,
 		  "Number of Bytes not limited to one message");
 	return 0;
 }
@@ -9541,6 +9544,42 @@ static int test_edge_get_poison_list_empty(void)
 	return 0;
 }
 
+/*
+ * A full page of a 1 MiB mailbox: 65534 Media Error Records of 10h after the
+ * 20h-byte header (CXL r4.0 Tables 8-321, 8-322) make a payload of exactly
+ * 1 MiB, the largest Linux gives a mailbox. A caller with room for them
+ * all gets them all.
+ */
+static int test_poison_list_full_mailbox(void)
+{
+	enum { N = (CCI_PAYLOAD_MAX - 0x20) / 0x10 };
+	struct cxlmi_cmd_memdev_get_poison_list_req req = {0};
+	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret;
+	static uint8_t pl[0x20 + N * 0x10];
+	int rc;
+
+	ASSERT_EQ(sizeof(pl), CCI_PAYLOAD_MAX, "a 1 MiB payload");
+	memset(pl, 0, sizeof(pl));
+	write_le16(&pl[0x0a], N);	/* Media Error Record Count */
+	write_le64(&pl[0x20 + (N - 1) * 0x10], 0x40ull * N);
+	ret = calloc(1, sizeof(*ret) + N * sizeof(ret->records[0]));
+	if (!ret || setup()) {
+		free(ret);
+		ASSERT_TRUE(0, "alloc or setup failed");
+	}
+	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
+				pl, sizeof(pl));
+	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret, N);
+	teardown();
+
+	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "a full 1 MiB page");
+	ASSERT_EQ(ret->media_error_record_count, N, "every record");
+	ASSERT_EQ(ret->records[N - 1].media_error_address, 0x40ull * N,
+		  "the last record");
+	free(ret);
+	return 0;
+}
+
 /* Test get_poison_list with multiple records */
 static int test_edge_get_poison_list_multiple(void)
 {
@@ -9621,8 +9660,8 @@ static int test_dc_extent_list_count_above_8(void)
 }
 
 /*
- * An Extent Count past what a response carries, 26213 extents of 28h after
- * the 10h bytes in 0xfffff, is sent as that many.
+ * An Extent Count past what a response carries, 26214 extents of 28h after
+ * the 10h bytes in CCI_PAYLOAD_MAX, is sent as that many.
  */
 static int test_dc_extent_list_count_brought_down(void)
 {
@@ -9643,7 +9682,7 @@ static int test_dc_extent_list_count_brought_down(void)
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
-	ASSERT_EQ(read_le32(&payload[0]), (0xfffff - 0x10) / 0x28,
+	ASSERT_EQ(read_le32(&payload[0]), (CCI_PAYLOAD_MAX - 0x10) / 0x28,
 		  "Extent Count brought down to what a response carries");
 	return 0;
 }
@@ -11389,7 +11428,7 @@ static int test_payload_security_send(void)
  * The most DPA ranges one request can carry: the CCI payload length bounds
  * the 8-byte header plus 16 bytes per range.
  */
-#define SANITIZE_MAX_RANGES ((0xfffff - 8) / 16)
+#define SANITIZE_MAX_RANGES ((CCI_PAYLOAD_MAX - 8) / 16)
 
 static struct cxlmi_cmd_memdev_media_operations_sanitize_req *
 sanitize_req_alloc(uint32_t count)
@@ -11762,7 +11801,7 @@ static int test_payload_memdev_get_dc_config_flags(void)
  * The most extents one Add DC Response or Release DC request can carry:
  * the 8-byte header plus 24 bytes per extent within the CCI payload length.
  */
-#define DC_RSP_MAX_EXTENTS ((0xfffff - 8) / 24)
+#define DC_RSP_MAX_EXTENTS ((CCI_PAYLOAD_MAX - 8) / 24)
 
 /* Room for a request one extent too big, and a payload copy of the largest */
 static uint8_t dc_req_buf[0x100000 + 0x100];
@@ -11844,7 +11883,7 @@ static int test_payload_dc_response_too_many_extents(void)
  * The most extents one Initiate DC Add or Release request can carry: the
  * 32-byte header plus 40 bytes per extent within the CCI payload length.
  */
-#define DC_INIT_MAX_EXTENTS ((0xfffff - 0x20) / 0x28)
+#define DC_INIT_MAX_EXTENTS ((CCI_PAYLOAD_MAX - 0x20) / 0x28)
 
 /*
  * Both requests have a 32-byte header with Extent Count at 1Ch and the
@@ -21543,8 +21582,8 @@ static int test_cmd_memdev_set_gfd_dmp_config_error(void)
 #define GFD_EXTENT_HDR_SZ 0x18
 #define GFD_EXTENT_SZ 0x28
 #define GFD_EXTENT_LIST_SZ(n) (GFD_EXTENT_HDR_SZ + (n) * GFD_EXTENT_SZ)
-/* the most extents a response carries (CCI_MAX_PAYLOAD 0xfffff) */
-#define GFD_EXTENT_MAX ((0xfffff - GFD_EXTENT_HDR_SZ) / GFD_EXTENT_SZ)
+/* the most extents a response carries (CCI_PAYLOAD_MAX) */
+#define GFD_EXTENT_MAX ((CCI_PAYLOAD_MAX - GFD_EXTENT_HDR_SZ) / GFD_EXTENT_SZ)
 
 /*
  * A GFD extent list response (Tables 8-360, 8-366, 8-368) of @n extents,
@@ -22051,7 +22090,7 @@ static int test_cmd_memdev_gfd_dc_too_many_extents(void)
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_add_req, add, 0);
 	GFD_DC_REQ(cxlmi_cmd_memdev_gfd_dc_release_req, rel, 0);
 	uint8_t ret_buf[GFD_EXTENT_LIST_SZ(1)];
-	static const uint32_t counts[] = { (0xfffff - 0x24) / GFD_EXTENT_SZ + 1,
+	static const uint32_t counts[] = { (CCI_PAYLOAD_MAX - 0x24) / GFD_EXTENT_SZ + 1,
 					   0xffffffff };
 	unsigned int sent;
 	size_t i;
@@ -22669,7 +22708,7 @@ static int test_cmd_memdev_gfd_dc_list_tags_huge_count(void)
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
 	ASSERT_TRUE(read_le32(&payload[4]) ==
-		    (0xfffff - GFD_TAGS_HDR_SZ) / GFD_TAG_SZ,
+		    (CCI_PAYLOAD_MAX - GFD_TAGS_HDR_SZ) / GFD_TAG_SZ,
 		    "Max Tags sent brought down");
 	return gfd_tags_check((void *)ret_buf, 2);
 }
@@ -24210,7 +24249,7 @@ static int test_cmd_fmapi_gae_vector_long(void)
 
 /*
  * 0xffffffff bytes do not fit in one CCI message: no more are asked for
- * than do, 0xfffff - 4
+ * than do, CCI_PAYLOAD_MAX - 4
  */
 static int test_cmd_fmapi_gae_vector_huge_count(void)
 {
@@ -24229,7 +24268,7 @@ static int test_cmd_fmapi_gae_vector_huge_count(void)
 		teardown();
 
 		ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
-		ASSERT_EQ(read_le32(&payload[4]), 0xfffff - 4,
+		ASSERT_EQ(read_le32(&payload[4]), CCI_PAYLOAD_MAX - 4,
 			  "Number of Bytes not limited to one message");
 	}
 	return 0;
@@ -25068,7 +25107,7 @@ static int test_cmd_fmapi_get_vcs_pid_access_vectors_errors(void)
 				    &payload_size);
 	teardown();
 	ASSERT_EQ(rc, CXLMI_RET_INPUT, "expected Invalid Input");
-	ASSERT_EQ(read_le32(&payload[8]), 0xfffff - 4,
+	ASSERT_EQ(read_le32(&payload[8]), CCI_PAYLOAD_MAX - 4,
 		  "Number of Bytes not limited to one message");
 	return 0;
 }
@@ -27162,6 +27201,7 @@ int main(void)
 	RUN_TEST(test_edge_get_event_records_empty);
 	RUN_TEST(test_edge_get_poison_list_empty);
 	RUN_TEST(test_edge_get_poison_list_multiple);
+	RUN_TEST(test_poison_list_full_mailbox);
 	RUN_TEST(test_poison_list_request_encoding);
 	RUN_TEST(test_poison_list_record_decode);
 	RUN_TEST(test_poison_list_short_payload);

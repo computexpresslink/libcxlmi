@@ -17,12 +17,13 @@
 #define CXL_CAPACITY_MULTIPLIER   (256 * 1024 * 1024)
 
 /*
- * The largest payload the library sends or asks for: just under 1 MiB, the
- * largest mailbox payload (the kernel caps it there too). The CCI message's
- * Message Payload Length is a 21-bit field (CXL r4.0 Table 7-16), so this
- * is not the field's limit.
+ * The largest payload the library sends or asks for: 1 MiB, the largest
+ * mailbox payload. A mailbox's Payload Size is a power of two, and Linux
+ * caps it at 1 MiB (drivers/cxl/pci.c), so a payload of 1 MiB is one a
+ * mailbox can carry whole. The CCI message's Message Payload Length is a
+ * 21-bit field (CXL r4.0 Table 7-16), so this is not the field's limit.
  */
-#define CCI_MAX_PAYLOAD 0xfffff
+#define CCI_MAX_PAYLOAD 0x100000
 
 /*
  * Whether a request of @hdr bytes followed by @data_sz bytes of caller data

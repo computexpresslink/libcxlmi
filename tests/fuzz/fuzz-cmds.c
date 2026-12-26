@@ -20,6 +20,9 @@
 
 #include "fuzz.h"
 
+/* the largest payload the library sends or asks for: 1 MiB */
+#define CCI_PAYLOAD_MAX	0x100000
+
 /* the size of element 0 of the array member @m of struct @t */
 #define ELEM(t, m)	sizeof(((struct t *)0)->m[0])
 
@@ -429,7 +432,7 @@ VAR_CALL(cxlmi_cmd_get_feature)
  * more than fits in a response, which fails with EINVAL; then there is
  * room for none.
  */
-#define CDAT_TOO_BIG	(0xfffff - 0x10 + 1)
+#define CDAT_TOO_BIG	(CCI_PAYLOAD_MAX - 0x10 + 1)
 VAR_IN(cxlmi_cmd_read_cdat, sizeof(struct cxlmi_cmd_read_cdat_req))
 VAR_FIX(cxlmi_cmd_read_cdat, cxlmi_cmd_read_cdat_req,
 	in->num_bytes = (p[2] & 1) ? CDAT_TOO_BIG + p[3] :
@@ -530,8 +533,8 @@ static int call_security_receive(struct cxlmi_endpoint *ep,
 }
 
 /* 4801h: room for Extent Count extents, as many as a response carries */
-/* the extents after the 10h bytes of 4801h in a 0xfffff-byte response */
-#define DC_EXTENTS_MAX	((0xfffff - 0x10) / 0x28)
+/* the extents after the 10h bytes of 4801h in the largest payload */
+#define DC_EXTENTS_MAX	((CCI_PAYLOAD_MAX - 0x10) / 0x28)
 VAR_IN(cxlmi_cmd_memdev_get_dc_extent_list,
        sizeof(struct cxlmi_cmd_memdev_get_dc_extent_list_req))
 VAR_FIX(cxlmi_cmd_memdev_get_dc_extent_list,
@@ -820,7 +823,7 @@ VAR_CALL(cxlmi_cmd_fmapi_dc_list_tags)
  * byte more than fits in a response, which fails with EINVAL; then there
  * is room for none.
  */
-#define CRAWL_TOO_BIG	(0xfffff - 4 + 1)
+#define CRAWL_TOO_BIG	(CCI_PAYLOAD_MAX - 4 + 1)
 #define CRAWL_CMD(p)	(FZ_P16(p, 0) % 0x201)
 #define CRAWL_RET(p)	((p[4] & 1) ? CRAWL_TOO_BIG + p[5] : \
 			 FZ_P16(p, 2) % 0x401)
@@ -954,7 +957,7 @@ static int call_cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
 /* 5714h, 5715h: room for Number of Bytes bytes */
 #define LAV_BYTES(p)	((p[2] & 1) ? 0x100000u + FZ_P16(p, 0) : \
 			 FZ_P16(p, 0) % 0x1001)
-#define LAV_ROOM(n)	((n) > 0xfffff - 4 ? 0xfffff - 4 : (n))
+#define LAV_ROOM(n)	((n) > CCI_PAYLOAD_MAX - 4 ? CCI_PAYLOAD_MAX - 4 : (n))
 VAR_IN(cxlmi_cmd_fmapi_get_ldst_access_vector,
        sizeof(struct cxlmi_cmd_fmapi_get_ldst_access_vector_req))
 VAR_FIX(cxlmi_cmd_fmapi_get_ldst_access_vector,
