@@ -149,6 +149,8 @@ enum ctl_op {
 	CTL_NOTIFY_ON_0105 = 1,	/* send a 0106h after the next reply to 0105h */
 	CTL_NOTIFY_ON_0100,	/* send a 0106h before the next reply to 0100h */
 	CTL_NOTIFY_NOW,		/* send a 0106h now */
+	CTL_NOTIFY_IC,		/* send one now, of type 88h: the IC bit set */
+	CTL_NOTIFY_TOO_LONG,	/* send one now, with 1025 bytes of payload */
 };
 
 struct ctl {
@@ -165,6 +167,7 @@ struct obs {
 	unsigned int net;	/* where it came from */
 	uint8_t eid;
 	uint8_t mctp_tag;	/* as received */
+	uint8_t mctp_type;	/* as received */
 	uint8_t cci_tag;
 	int err;		/* 'N': the errno of the send, 0 if it went */
 	size_t len;
@@ -196,8 +199,19 @@ static void obs_send(int fd, const struct obs *o)
 		_exit(1);
 }
 
-/* an Event Notification (0106h) to the host, as a request */
-static void responder_notify(int sd, int obs_fd, uint16_t events)
+/*
+ * the most Message Payload a CXL message over MCTP may have: DSP0234 and
+ * DSP0281 1.0.0, Section 7.5
+ */
+#define MCTP_PL_MAX	1024
+
+/*
+ * An Event Notification (0106h) to the host, as a request: for
+ * CTL_NOTIFY_IC with the Integrity Check bit of its type byte set, for
+ * CTL_NOTIFY_TOO_LONG its 2-byte Event followed by bytes a later revision
+ * might append, to MCTP_PL_MAX + 1 bytes of payload
+ */
+static void responder_notify(int sd, int obs_fd, uint16_t events, int op)
 {
 	static uint8_t cci_tag = 0x80;
 	struct sockaddr_mctp to = {
@@ -208,11 +222,18 @@ static void responder_notify(int sd, int obs_fd, uint16_t events)
 		.smctp_tag = MCTP_TAG_OWNER,
 	};
 	struct obs o = { .what = 'N', .opcode = 0x0106, .value = events };
-	uint8_t pl[2] = { events & 0xff, events >> 8 }, buf[16];
-	size_t len;
+	static uint8_t pl[MCTP_PL_MAX + 1], buf[12 + sizeof(pl)];
+	size_t len, pl_len = 2;
 
+	memset(pl, 0xee, sizeof(pl));
+	pl[0] = events & 0xff;
+	pl[1] = events >> 8;
+	if (op == CTL_NOTIFY_IC)
+		to.smctp_type |= 0x80;
+	else if (op == CTL_NOTIFY_TOO_LONG)
+		pl_len = sizeof(pl);
 	o.cci_tag = cci_tag++;
-	len = mk_msg(buf, 0, o.cci_tag, 0x0106, 0, pl, sizeof(pl));
+	len = mk_msg(buf, 0, o.cci_tag, 0x0106, 0, pl, pl_len);
 	if (sendto(sd, buf, len, 0, (struct sockaddr *)&to, sizeof(to)) < 0)
 		o.err = errno;
 	obs_send(obs_fd, &o);
@@ -256,8 +277,9 @@ static void responder_run(int ready_fd, int ctl_fd, int obs_fd)
 				notify_on_0105 = true;
 			else if (c.op == CTL_NOTIFY_ON_0100)
 				notify_on_0100 = true;
-			else if (c.op == CTL_NOTIFY_NOW)
-				responder_notify(pfd[0].fd, obs_fd, c.events);
+			else
+				responder_notify(pfd[0].fd, obs_fd, c.events,
+						 c.op);
 		}
 		for (i = 0; i < 2; i++) {
 			struct cci_msg *req = (void *)rx;
@@ -281,6 +303,7 @@ static void responder_run(int ready_fd, int ctl_fd, int obs_fd)
 			o.net = peer.smctp_network;
 			o.eid = peer.smctp_addr.s_addr;
 			o.mctp_tag = peer.smctp_tag;
+			o.mctp_type = peer.smctp_type;
 			o.cci_tag = req->tag;
 			o.len = len;
 			if (len >= (ssize_t)sizeof(*req) + 2)
@@ -307,7 +330,8 @@ static void responder_run(int ready_fd, int ctl_fd, int obs_fd)
 				if (notify_on_0100) {
 					notify_on_0100 = false;
 					responder_notify(pfd[0].fd, obs_fd,
-							 notify_events);
+							 notify_events,
+							 CTL_NOTIFY_NOW);
 				}
 				break;
 			default:
@@ -325,7 +349,7 @@ static void responder_run(int ready_fd, int ctl_fd, int obs_fd)
 			if (o.opcode == 0x0105 && notify_on_0105 && policy) {
 				notify_on_0105 = false;
 				responder_notify(pfd[0].fd, obs_fd,
-						 notify_events);
+						 notify_events, CTL_NOTIFY_NOW);
 			}
 		}
 	}
@@ -636,6 +660,59 @@ static void test_disable(void)
 	report("disable", before);
 }
 
+/*
+ * What a CXL message over MCTP is not (DSP0234 and DSP0281 1.0.0): one
+ * with the Integrity Check bit of its type byte set, which it "shall set
+ * ... to 0b" (Section 7.4.1), and one with more than 1024 bytes of Message
+ * Payload (Section 7.5). The kernel gives the listener bound to 08h both,
+ * the first with its type byte 88h; neither is delivered, nor
+ * acknowledged. The next notification is, with an acknowledgment of type
+ * 08h.
+ */
+static void test_not_cxl(void)
+{
+	static const int ops[] = { CTL_NOTIFY_IC, CTL_NOTIFY_TOO_LONG };
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	int before = failures, rc;
+	struct obs o;
+	size_t i;
+
+	memset(&seen, 0, sizeof(seen));
+	obs_drain();
+	ep = cxlmi_open_mctp(ctx, HOST_NET, COMP_EID);
+	if (!ep)
+		die("cannot open the endpoint");
+	CHECK(enable(ep, 0x000f) == 0, "enable");
+	obs_drain();
+
+	for (i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
+		ctl(ops[i], 0x0001);
+		CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err,
+		      "0106h %zu not sent: %s", i, strerror(o.err));
+		rc = wait_process(ep, WAIT_MS);
+		CHECK(rc == 0 && !seen.calls, "%s: process %d, %u calls",
+		      i ? "1025 bytes of payload" : "type 88h", rc,
+		      seen.calls);
+		CHECK(!obs_find('A', 0x0106, QUIET_MS, &o),
+		      "%s acknowledged, with type %02xh",
+		      i ? "1025 bytes of payload" : "type 88h", o.mctp_type);
+	}
+
+	ctl(CTL_NOTIFY_NOW, 0x0002);
+	CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err, "0106h not sent");
+	rc = wait_process(ep, WAIT_MS);
+	CHECK(rc == 1 && seen.calls == 1 && seen.n.events == 0x0002,
+	      "the next one: process %d, %u calls", rc, seen.calls);
+	CHECK(obs_find('A', 0x0106, WAIT_MS, &o) &&
+	      o.mctp_type == MCTP_TYPE_CXL_CCI,
+	      "its ack: type %02xh", o.mctp_type);
+
+	cxlmi_notify_disable(ep);
+	cxlmi_free_ctx(ctx);
+	report("not CXL messages over MCTP", before);
+}
+
 /* A wildcard listener bound after enable does not take the notifications */
 static void test_wildcard(void)
 {
@@ -929,6 +1006,7 @@ int main(void)
 	test_net_any();
 	test_disable();
 	test_wildcard();
+	test_not_cxl();
 
 	responder_stop();
 	relay_stop();

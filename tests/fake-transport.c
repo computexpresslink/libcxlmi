@@ -1170,8 +1170,9 @@ int fake_notify(unsigned int net, uint8_t eid, uint8_t type, uint8_t tag,
 	int best = -1;
 
 	for (i = 0; i < sizeof(fds) / sizeof(fds[0]); i++) {
+		/* the kernel matches a bind on 7 bits of the type byte */
 		if (fds[i].kind == FAKE_MCTP && fds[i].bound &&
-		    fds[i].type == type &&
+		    fds[i].type == (type & 0x7f) &&
 		    (best < 0 || fds[i].bound > fds[best].bound))
 			best = i;
 	}

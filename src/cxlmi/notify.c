@@ -31,12 +31,11 @@
 /* the most messages one cxlmi_notify_process() takes */
 #define NOTIFY_MAX_PER_PROCESS	32
 /*
- * The largest message taken, longer ones dropped: 64 KiB, the most one
- * AF_MCTP message holds with its MCTP message type byte
- * (mctp_message_maxlen, net/mctp/route.c), which recvfrom() does not
- * return. So any request the kernel delivers, at most 65535 bytes, is
- * taken whole, with whatever fields a later revision appends to it (CXL
- * r4.0 Section 8.2.10).
+ * The listener's buffer: 64 KiB, the most one AF_MCTP message holds with
+ * its MCTP message type byte (mctp_message_maxlen, net/mctp/route.c),
+ * which recvfrom() does not return, and the most a mock injects. A request
+ * on an MCTP socket is taken only up to the 1024 bytes of Message Payload
+ * a CXL message over MCTP has at most: see take_mctp().
  */
 #define NOTIFY_MSG_MAX		(64 * 1024)
 /* a mock record: [MCTP type][MCTP tag][CCI message] */
@@ -433,6 +432,7 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 {
 	struct cxlmi_transport_mctp *mctp = ep->transport_data;
 	struct cxlmi_cci_msg *msg = (void *)n->buf;
+	uint8_t type = i ? MCTP_TYPE_CXL_FMAPI : MCTP_TYPE_CXL_CCI;
 	struct sockaddr_mctp from;
 	struct cxlmi_cci_msg ack;
 	socklen_t from_len;
@@ -447,21 +447,33 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 	} while (len < 0 && errno == EINTR);
 	if (len < 0)
 		return -errno;
-	if (len > NOTIFY_MSG_MAX) {
+	/*
+	 * "The CXL ... message body over MCTP shall be less than or equal to
+	 * 1088 bytes", of which "a maximum of 1024 bytes" is the Message
+	 * Payload (DSP0234 and DSP0281 1.0.0, Section 7.5): a longer message
+	 * is not a CXL message, whatever fields a later revision appends to
+	 * the request (CXL r4.0 Section 8.2.10). Nor is one with the Integrity
+	 * Check bit set: CXL messages "shall set the Integrity Check (IC) bit
+	 * to 0b" (Section 7.4.1). The kernel gives a socket bound to type 08h
+	 * a message of type 88h, with that type byte: answered at the address
+	 * it came from, the acknowledgment would have it set too.
+	 */
+	if ((size_t)len > sizeof(*msg) + CXLMI_MCTP_PL_MAX) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping a %zd byte message\n", len);
 		return 0;
 	}
 
 	if (from_len < sizeof(from) || from.smctp_family != AF_MCTP ||
+	    from.smctp_type != type ||
 	    from.smctp_addr.s_addr != mctp->eid ||
 	    (mctp->nid != MCTP_NET_ANY &&
 	     from.smctp_network != (unsigned int)mctp->nid) ||
 	    !(from.smctp_tag & MCTP_TAG_OWNER)) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
-			  "notify: dropping a message from %u:%u tag %02xh\n",
-			  from.smctp_network, from.smctp_addr.s_addr,
-			  from.smctp_tag);
+			  "notify: dropping a message of type %02xh from %u:%u tag %02xh\n",
+			  from.smctp_type, from.smctp_network,
+			  from.smctp_addr.s_addr, from.smctp_tag);
 		return 0;
 	}
 	if (!is_notification(ep, msg, len))
@@ -479,8 +491,7 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 			  mctp->nid, mctp->eid, strerror(-rc));
 	}
 
-	deliver(ep, n, msg, len, i ? MCTP_TYPE_CXL_FMAPI : MCTP_TYPE_CXL_CCI,
-		userdata);
+	deliver(ep, n, msg, len, type, userdata);
 	return 1;
 }
 

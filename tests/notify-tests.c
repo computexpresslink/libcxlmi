@@ -366,45 +366,54 @@ static size_t long_note(uint8_t *m, size_t len, uint8_t cci_tag)
 
 /*
  * A notification longer than 0106h's 2 bytes of payload carries fields a
- * later revision appends (CXL r4.0 Section 8.2.10): it is taken whole, up
- * to the largest message AF_MCTP delivers, 65535 bytes (mctp_message_maxlen,
- * net/mctp/route.c, 64 KiB with the MCTP type byte), and acknowledged, as
- * is one of 64 KiB, the listener's buffer. A longer message, which the
- * kernel does not deliver, is dropped, unanswered: recvfrom() with MSG_TRUNC
- * gives its whole length, and a 0106h whose length field says as much is
- * otherwise well-formed.
+ * later revision appends (CXL r4.0 Section 8.2.10): it is taken whole, and
+ * acknowledged, up to the 1024 bytes of Message Payload a CXL message over
+ * MCTP has at most (DSP0234 and DSP0281 1.0.0, Section 7.5). A longer one
+ * is not a CXL message: it is dropped, unanswered, on either listener, as
+ * is one longer than the listener's buffer, of which recvfrom() with
+ * MSG_TRUNC gives the whole length. The next one is taken.
  */
 static void test_long(void)
 {
 	static uint8_t m[65536 + 1];
-	static const size_t sizes[] = { 5000, 65535, 65536 };
+	static const size_t sizes[] = {
+		12 + 3, 12 + 1023, 12 + 1024,		/* taken */
+		12 + 1025, 5000, 65535, 65536, 65537,	/* dropped */
+	};
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep = open_mctp(ctx, NET, EID);
-	size_t i;
-	int rc;
+	uint8_t type;
+	size_t i, len;
+	int rc, ok;
 
 	reset();
-	check(enable(ep, 0, 0x000f) == 0, "enable");
-	for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
-		reset();
-		check(!fake_notify(NET, EID, 8, 0x08 | 1, m,
-				   long_note(m, sizes[i], 0x5f)), "notify");
-		rc = cxlmi_notify_process(ep, NULL);
-		check(rc == 1 && seen.calls == 1 && fake.ack_hits == 1 &&
-		      seen.n.events == 0x0001 &&
-		      seen.n.payload_len == sizes[i] - 12 && seen.last == 0xee,
-		      "%zu bytes: %d, %u calls (payload_len %zu), %d acks",
-		      sizes[i], rc, seen.calls, seen.n.payload_len,
-		      fake.ack_hits);
+	cxlmi_endpoint_enable_fmapi(ep);
+	check(enable(ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f) == 0, "enable");
+	for (type = 7; type <= 8; type++) {
+		for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+			len = sizes[i];
+			ok = len <= 12 + 1024;
+			reset();
+			check(!fake_notify(NET, EID, type, 0x08 | 1, m,
+					   long_note(m, len, 0x5f)), "notify");
+			rc = cxlmi_notify_process(ep, NULL);
+			if (ok)
+				check(rc == 1 && seen.calls == 1 &&
+				      fake.ack_hits == 1 &&
+				      seen.n.events == 0x0001 &&
+				      seen.n.mctp_type == type &&
+				      seen.n.payload_len == len - 12 &&
+				      seen.last == 0xee,
+				      "type %02xh, %zu bytes of payload: %d, %u calls (payload_len %zu), %d acks",
+				      type, len - 12, rc, seen.calls,
+				      seen.n.payload_len, fake.ack_hits);
+			else
+				check(rc == 0 && !seen.calls && !fake.ack_hits,
+				      "type %02xh, %zu bytes of payload: %d, %u calls, %d acks",
+				      type, len - 12, rc, seen.calls,
+				      fake.ack_hits);
+		}
 	}
-
-	reset();
-	check(!fake_notify(NET, EID, 8, 0x08 | 2, m,
-			   long_note(m, sizeof(m), 0x60)), "notify");
-	rc = cxlmi_notify_process(ep, NULL);
-	check(rc == 0 && !seen.calls && !fake.ack_hits,
-	      "%zu bytes: %d, %u calls (payload_len %zu), %d acks",
-	      sizeof(m), rc, seen.calls, seen.n.payload_len, fake.ack_hits);
 
 	/* and the next one is taken */
 	reset();
@@ -413,6 +422,46 @@ static void test_long(void)
 	rc = cxlmi_notify_process(ep, NULL);
 	check(rc == 1 && seen.calls == 1 && seen.n.events == 0x0002,
 	      "after it: %d, %u calls", rc, seen.calls);
+	cxlmi_free_ctx(ctx);
+}
+
+/*
+ * DSP0234 and DSP0281 1.0.0, Section 7.4.1: a CXL message over MCTP "shall
+ * set the Integrity Check (IC) bit to 0b". The kernel gives a socket bound
+ * to type 07h or 08h a message whose type byte is 87h or 88h, and gives
+ * that byte back: such a message is not a CXL message. It is dropped,
+ * unanswered, and an acknowledgment with the IC bit set never sent. The
+ * next one is taken.
+ */
+static void test_integrity_check(void)
+{
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep = open_mctp(ctx, NET, EID);
+	uint8_t m[14], type;
+	int rc;
+
+	reset();
+	cxlmi_endpoint_enable_fmapi(ep);
+	check(enable(ep, CXLMI_NOTIFY_FMAPI_TYPE, 0x000f) == 0, "enable");
+	for (type = 7; type <= 8; type++) {
+		reset();
+		check(!fake_notify(NET, EID, type | 0x80, 0x08 | 2, m,
+				   note(m, 0x60, 0x0001)), "notify");
+		rc = cxlmi_notify_process(ep, NULL);
+		check(rc == 0 && !seen.calls && !fake.ack_hits,
+		      "type %02xh: %d, %u calls, %d acks (type %02xh)",
+		      type | 0x80, rc, seen.calls, fake.ack_hits,
+		      fake.ack_addr.type);
+
+		reset();
+		check(!fake_notify(NET, EID, type, 0x08 | 3, m,
+				   note(m, 0x61, 0x0002)), "notify");
+		rc = cxlmi_notify_process(ep, NULL);
+		check(rc == 1 && seen.calls == 1 && seen.n.mctp_type == type &&
+		      fake.ack_hits == 1 && fake.ack_addr.type == type,
+		      "type %02xh after it: %d, %u calls, ack type %02xh",
+		      type, rc, seen.calls, fake.ack_addr.type);
+	}
 	cxlmi_free_ctx(ctx);
 }
 
@@ -524,6 +573,7 @@ int main(void)
 	test_ack();
 	test_other_senders();
 	test_long();
+	test_integrity_check();
 	test_recv_error();
 	test_disable();
 	test_ioctl();

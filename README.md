@@ -472,8 +472,10 @@ The library's internal logging is set up when the context is created, to
 - A CXL message over MCTP has no message integrity check, and "shall set
   the Integrity Check (IC) bit to 0b" (DSP0234 and DSP0281 1.0.0, Section
   7.4.1). The Linux kernel delivers a reply by its tag whatever its type
-  byte: the library fails a reply whose type is not the request's, 07h or
-  08h with the bit clear, with `-EPROTO`.
+  byte, and gives a socket bound to type 08h a request of type 88h: the
+  library fails a reply whose type is not the request's, 07h or 08h with
+  the bit clear, with `-EPROTO`, and drops an Event Notification whose
+  type is not that of its listener, unanswered.
 
 ## Documentation
 
@@ -556,7 +558,8 @@ are ignored; a tunnel over the ioctl asks for as much as the mailbox
 holds, and a command through a GAE gives it all of the proxy buffer's
 response room: see [Tunneling.md](docs/Tunneling.md). An Event
 Notification (`0106h`) with appended fields is taken whole, up to the
-65535 bytes one `AF_MCTP` message delivers.
+1024 bytes of Message Payload a CXL message over MCTP has at most; a
+longer one is dropped, unanswered.
 
 ### What does the library do with a list shorter than its count?
 
