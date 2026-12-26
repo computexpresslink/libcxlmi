@@ -435,23 +435,15 @@ free_out:
 	return rc;
 }
 
-static int show_cel(struct cxlmi_endpoint *ep, int cel_size)
+static int show_cel(struct cxlmi_endpoint *ep, size_t cel_size)
 {
-	struct cxlmi_cmd_get_log_req in = {
-		.offset = 0,
-		.length = cel_size,
-	};
 	struct cxlmi_cmd_get_log_cel_rsp *ret;
-	int i, rc;
+	size_t i;
+	int rc;
 
-	ret = calloc(1, sizeof(*ret) + cel_size);
-	if (!ret)
-		return -1;
-
-	memcpy(in.uuid, cel_uuid, sizeof(in.uuid));
-	rc = cxlmi_cmd_get_log_cel(ep, NULL, &in, ret);
+	rc = read_cel(ep, cel_size, &ret);
 	if (rc)
-		goto done;
+		return rc;
 
 	/*
 	 * Bit[7], Secondary Mailbox Supported, "is reserved if the CEL is
@@ -470,9 +462,8 @@ static int show_cel(struct cxlmi_endpoint *ep, int cel_size)
 		       ret[i].command_effect & 0x20 ? "ImSec " : "",
 		       ret[i].command_effect & 0x40 ? "BgOp " : "");
 	}
-done:
 	free(ret);
-	return rc;
+	return 0;
 }
 
 static int get_device_logs(struct cxlmi_endpoint *ep)

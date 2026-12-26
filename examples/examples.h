@@ -64,24 +64,56 @@ static int parse_supported_logs(struct cxlmi_cmd_get_supported_logs_rsp *pl,
 	return 0;
 }
 
-static int support_opcode(struct cxlmi_endpoint *ep, int cel_size,
-		uint16_t opcode, bool *supported)
-{
-	struct cxlmi_cmd_get_log_req in = {
-		.offset = 0,
-		.length = cel_size,
-	};
-	struct cxlmi_cmd_get_log_cel_rsp *ret;
-	int i, rc;
+/*
+ * The most log data to ask Get Log for at once: a reply of 256 bytes fits
+ * any CCI, the smallest Response Message Limit (CXL r4.0 Table 8-218) and
+ * the smallest mailbox Linux takes
+ */
+#define LOG_PAGE_SIZE 256
 
-	ret = calloc(1, sizeof(*ret) + cel_size);
+/*
+ * Read the CEL of @cel_size bytes, as Get Supported Logs gives it, into
+ * *@cel, which the caller frees: its cel_size / 4 entries. The log may be
+ * more than a reply carries, so it is read a page at a time, moving the
+ * Offset on each time (CXL r4.0 Section 8.2.10.5.2).
+ */
+static int read_cel(struct cxlmi_endpoint *ep, size_t cel_size,
+		    struct cxlmi_cmd_get_log_cel_rsp **cel)
+{
+	struct cxlmi_cmd_get_log_req in;
+	struct cxlmi_cmd_get_log_cel_rsp *ret;
+	size_t offset;
+	int rc = 0;
+
+	ret = calloc(cel_size / sizeof(*ret) + 1, sizeof(*ret));
 	if (!ret)
 		return -1;
 
 	memcpy(in.uuid, cel_uuid, sizeof(in.uuid));
-	rc = cxlmi_cmd_get_log_cel(ep, NULL, &in, ret);
+	for (offset = 0; offset < cel_size; offset += in.length) {
+		in.offset = offset;
+		in.length = MIN(cel_size - offset, LOG_PAGE_SIZE);
+		rc = cxlmi_cmd_get_log_cel(ep, NULL, &in,
+					   &ret[offset / sizeof(*ret)]);
+		if (rc) {
+			free(ret);
+			return rc;
+		}
+	}
+	*cel = ret;
+	return 0;
+}
+
+static int support_opcode(struct cxlmi_endpoint *ep, size_t cel_size,
+		uint16_t opcode, bool *supported)
+{
+	struct cxlmi_cmd_get_log_cel_rsp *ret;
+	size_t i;
+	int rc;
+
+	rc = read_cel(ep, cel_size, &ret);
 	if (rc)
-		goto done;
+		return rc;
 
 	for (i = 0; i < cel_size / sizeof(*ret); i++) {
 		if (opcode == ret[i].opcode) {
@@ -89,9 +121,8 @@ static int support_opcode(struct cxlmi_endpoint *ep, int cel_size,
 			break;
 		}
 	}
-done:
 	free(ret);
-	return rc;
+	return 0;
 }
 
 static inline bool ep_supports_op(struct cxlmi_endpoint *ep, uint16_t opcode)

@@ -221,23 +221,15 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 	return 0;
 }
 
-static int show_cel(struct cxlmi_endpoint *ep, int cel_size)
+static int show_cel(struct cxlmi_endpoint *ep, size_t cel_size)
 {
-	struct cxlmi_cmd_get_log_req in = {
-		.offset = 0,
-		.length = cel_size,
-	};
 	struct cxlmi_cmd_get_log_cel_rsp *ret;
-	int i, rc;
+	size_t i;
+	int rc;
 
-	ret = calloc(1, sizeof(*ret) + cel_size);
-	if (!ret)
-		return -1;
-
-	memcpy(in.uuid, cel_uuid, sizeof(in.uuid));
-	rc = cxlmi_cmd_get_log_cel(ep, NULL, &in, ret);
+	rc = read_cel(ep, cel_size, &ret);
 	if (rc)
-		goto done;
+		return rc;
 
 	for (i = 0; i < cel_size / sizeof(*ret); i++) {
 		printf("\t[%04x] %s%s%s%s%s%s%s%s\n",
@@ -251,9 +243,8 @@ static int show_cel(struct cxlmi_endpoint *ep, int cel_size)
 		       ret[i].command_effect & 0x40 ? "BgOp " : "",
 		       ret[i].command_effect & 0x80 ? "SecSup" : "");
 	}
-done:
 	free(ret);
-	return rc;
+	return 0;
 }
 
 static int get_device_logs(struct cxlmi_endpoint *ep)

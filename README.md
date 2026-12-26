@@ -226,12 +226,17 @@ examples:
 3. Input and output payloads
 
    ```C
+   /*
+    * The first 256 bytes of the CEL, which a reply from any CCI carries:
+    * the rest of a larger log is read the same way, moving .offset on.
+    */
+   uint32_t len = cel_size < 256 ? cel_size : 256;
    struct cxlmi_cmd_get_log_req in = {
 	   .uuid = CXLMI_LOG_UUID_CEL,
 	   .offset = 0,
-	   .length = cel_size,
+	   .length = len,
    };
-   struct cxlmi_cmd_get_log_cel_rsp *ret = calloc(1, cel_size);
+   struct cxlmi_cmd_get_log_cel_rsp *ret = calloc(1, len);
 
    err = cxlmi_cmd_get_log_cel(ep, NULL, &in, ret);
    if (err == 0) {
