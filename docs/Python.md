@@ -383,6 +383,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 #### Endpoint Configuration
 - `cxlmi.cxlmi_endpoint_get_timeout(ep)` - Get timeout in milliseconds
 - `cxlmi.cxlmi_endpoint_set_timeout(ep, timeout_ms)` - Set timeout
+- `cxlmi.cxlmi_tunnel_equal(a, b)` - Whether two tunnel paths have the same hops; None is no tunnel, the same as a zeroed path
 - `cxlmi.cxlmi_endpoint_set_proxy_buffer(ep, va, bus_addr, len)` - Give a GAE endpoint the DMA-able memory that commands sent through a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop use; NULL and 0 for none
 - `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
 - `cxlmi.cxlmi_endpoint_get_transport(ep)` - How the endpoint is reached: `cxlmi.CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`; `-errno.EINVAL` for no endpoint

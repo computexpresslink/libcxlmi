@@ -45,11 +45,24 @@ class TestTunneling(unittest.TestCase):
         return ti
 
     def test_tunnel_layout(self):
-        """A hop is 3 bytes and a tunnel 24, as in C, with no padding"""
-        self.assertEqual(ctypes.sizeof(cxlmi.struct_cxlmi_tunnel_hop), 3)
+        """A hop is laid out as in C: type, a byte of padding, then id"""
+        self.assertEqual(ctypes.sizeof(cxlmi.struct_cxlmi_tunnel_hop), 4)
         self.assertEqual(ctypes.sizeof(cxlmi.struct_cxlmi_tunnel_info),
-                         3 * len(cxlmi.struct_cxlmi_tunnel_info().hops))
-        self.assertEqual(cxlmi.struct_cxlmi_tunnel_hop.id.offset, 1)
+                         4 * len(cxlmi.struct_cxlmi_tunnel_info().hops))
+        self.assertEqual(cxlmi.struct_cxlmi_tunnel_hop.id.offset, 2)
+
+    def test_tunnel_equal(self):
+        """Two paths compare hop by hop; None is a zeroed path"""
+        a = cxlmi.DEFINE_CXLMI_TUNNEL((cxlmi.CXLMI_TUNNEL_HOP_PORT, 3),
+                                      (cxlmi.CXLMI_TUNNEL_HOP_LD, 1))
+        b = cxlmi.DEFINE_CXLMI_TUNNEL_SWITCH_MLD(3, 1)
+        self.assertTrue(cxlmi.cxlmi_tunnel_equal(a, b))
+        self.assertFalse(cxlmi.cxlmi_tunnel_equal(
+            a, cxlmi.DEFINE_CXLMI_TUNNEL_SWITCH_MLD(3, 2)))
+        self.assertFalse(cxlmi.cxlmi_tunnel_equal(a, None))
+        self.assertTrue(cxlmi.cxlmi_tunnel_equal(
+            None, cxlmi.struct_cxlmi_tunnel_info()))
+        self.assertTrue(cxlmi.cxlmi_tunnel_equal(None, None))
 
     def test_tunnel_mld(self):
         """An LD of an MLD: one hop"""

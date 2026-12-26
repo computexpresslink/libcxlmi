@@ -2299,8 +2299,8 @@ static void test_cxl_test_options(struct env *e)
 	size_t i;
 
 	(void)print_tunnel_config;
-	check(!memcmp(&mhd, &cases[0].ti, sizeof(mhd)) &&
-	      !memcmp(&sw_ld, &cases[1].ti, sizeof(sw_ld)),
+	check(cxlmi_tunnel_equal(&mhd, &cases[0].ti) &&
+	      cxlmi_tunnel_equal(&sw_ld, &cases[1].ti),
 	      "the DEFINE_CXLMI_TUNNEL_*() macros give other paths");
 
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -2317,7 +2317,7 @@ static void test_cxl_test_options(struct env *e)
 				break;
 		}
 		ti = get_tunnel_info();
-		check(a == argc && ti && !memcmp(ti, &cases[i].ti, sizeof(*ti)),
+		check(a == argc && ti && cxlmi_tunnel_equal(ti, &cases[i].ti),
 		      "%s: not parsed into its path", cases[i].args);
 		if (!ti)
 			continue;

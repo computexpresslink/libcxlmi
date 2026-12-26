@@ -780,13 +780,11 @@ enum cxlmi_tunnel_hop_type {
  * struct cxlmi_tunnel_hop - One hop of a tunnel
  * @type: &enum cxlmi_tunnel_hop_type
  * @id: the target, as @type says
- *
- * Packed, so a tunnel has no padding and two can be compared with memcmp().
  */
 struct cxlmi_tunnel_hop {
 	uint8_t type;
 	uint16_t id;
-} __attribute__((packed));
+};
 
 #define CXLMI_TUNNEL_MAX_HOPS 8
 
@@ -911,6 +909,19 @@ struct cxlmi_tunnel_info {
 	(&(struct cxlmi_tunnel_info)CXLMI_TUNNEL_INITIALIZER(		\
 		{ CXLMI_TUNNEL_HOP_LD_POOL, 0 }))
 #endif
+
+/**
+ * cxlmi_tunnel_equal() - Whether two paths are the same
+ * @a: a path, or NULL
+ * @b: a path, or NULL
+ *
+ * Compares every hop of @a and @b, its type and id. NULL, like
+ * %CXLMI_NO_TUNNEL, is no tunnel, the same as a zeroed path.
+ *
+ * Return: true if @a and @b have the same hops, false otherwise.
+ */
+bool cxlmi_tunnel_equal(const struct cxlmi_tunnel_info *a,
+			const struct cxlmi_tunnel_info *b);
 
 /*
  * Definitions for Generic Component Commands, per CXL r4.0 Table 8-215.

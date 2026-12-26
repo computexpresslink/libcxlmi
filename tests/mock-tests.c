@@ -3920,11 +3920,10 @@ static int test_mock_last_tunnel(void)
 }
 
 /*
- * A tunnel has no padding, so a caller can compare two with memcmp(), e.g.
- * the tunnel the mock recorded with one declared with the macros, without
- * reading its fields
+ * The tunnel the mock recorded is the one declared with the macros, hop by
+ * hop, whatever was in it before
  */
-static int test_tunnel_memcmp(void)
+static int test_tunnel_compare(void)
 {
 	struct cxlmi_cmd_identify_rsp id;
 	struct cxlmi_tunnel_info got;
@@ -3936,25 +3935,77 @@ static int test_tunnel_memcmp(void)
 	DEFINE_CXLMI_TUNNEL(pbr_same, { CXLMI_TUNNEL_HOP_PBR_PID, 0x123 },
 			    { CXLMI_TUNNEL_HOP_PBR_PORT, 7 });
 
-	ASSERT_EQ(sizeof(struct cxlmi_tunnel_hop), 3, "a hop has padding");
-	ASSERT_EQ(sizeof(struct cxlmi_tunnel_info),
-		  3 * CXLMI_TUNNEL_MAX_HOPS, "a tunnel has padding");
-
 	ASSERT_EQ(setup(), 0, "setup failed");
 
 	memset(&got, 0xa5, sizeof(got));
 	cxlmi_cmd_identify(test_ep, &sw_ld, &id);
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &got), 0, "get failed");
-	ASSERT_TRUE(!memcmp(&got, &same, sizeof(got)), "recorded tunnel differs");
-	ASSERT_TRUE(memcmp(&got, &other, sizeof(got)), "another LD compares equal");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&got, &same), "recorded tunnel differs");
+	ASSERT_TRUE(!cxlmi_tunnel_equal(&got, &other), "another LD compares equal");
 
 	memset(&got, 0xa5, sizeof(got));
 	cxlmi_cmd_identify(test_ep, &pbr, &id);
 	cxlmi_mock_get_last_tunnel(test_ep, &got);
-	ASSERT_TRUE(!memcmp(&got, &pbr_same, sizeof(got)),
+	ASSERT_TRUE(cxlmi_tunnel_equal(&got, &pbr_same),
 		    "recorded PBR tunnel differs");
 
 	teardown();
+	return 0;
+}
+
+/* Fill @ti's padding, if any, with @fill, then give it @ti's hops */
+static void tunnel_with_padding(struct cxlmi_tunnel_info *dst,
+				const struct cxlmi_tunnel_info *ti, int fill)
+{
+	memset(dst, fill, sizeof(*dst));
+	for (int i = 0; i < CXLMI_TUNNEL_MAX_HOPS; i++) {
+		dst->hops[i].type = ti->hops[i].type;
+		dst->hops[i].id = ti->hops[i].id;
+	}
+}
+
+/*
+ * cxlmi_tunnel_equal() compares every hop, type and id, whatever the
+ * padding holds, both ways round; NULL is a zeroed path
+ */
+static int test_tunnel_equal(void)
+{
+	struct cxlmi_tunnel_info a, b, zero = {0};
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(sw_ld, 3, 1);
+	DEFINE_CXLMI_TUNNEL_SWITCH_MLD(other_ld, 3, 2);
+	DEFINE_CXLMI_TUNNEL(other_type, { CXLMI_TUNNEL_HOP_PBR_PORT, 3 },
+			    { CXLMI_TUNNEL_HOP_LD, 1 });
+	DEFINE_CXLMI_TUNNEL_SWITCH(sw, 3);
+	struct cxlmi_tunnel_info last = {0};
+
+	ASSERT_TRUE(cxlmi_tunnel_equal(NULL, NULL), "NULL differs from NULL");
+	ASSERT_TRUE(cxlmi_tunnel_equal(NULL, &zero) &&
+		    cxlmi_tunnel_equal(&zero, NULL),
+		    "NULL differs from a zeroed path");
+	ASSERT_TRUE(!cxlmi_tunnel_equal(NULL, &sw) &&
+		    !cxlmi_tunnel_equal(&sw, NULL),
+		    "NULL compares equal to a hop");
+
+	tunnel_with_padding(&a, &sw_ld, 0x00);
+	tunnel_with_padding(&b, &sw_ld, 0xff);
+	ASSERT_TRUE(cxlmi_tunnel_equal(&a, &b) && cxlmi_tunnel_equal(&b, &a),
+		    "padding made two paths differ");
+	tunnel_with_padding(&b, &zero, 0xff);
+	ASSERT_TRUE(cxlmi_tunnel_equal(NULL, &b),
+		    "padding made a zeroed path differ from NULL");
+
+	ASSERT_TRUE(!cxlmi_tunnel_equal(&sw_ld, &other_ld) &&
+		    !cxlmi_tunnel_equal(&other_ld, &sw_ld),
+		    "another id compares equal");
+	ASSERT_TRUE(!cxlmi_tunnel_equal(&sw_ld, &other_type) &&
+		    !cxlmi_tunnel_equal(&other_type, &sw_ld),
+		    "another type compares equal");
+	ASSERT_TRUE(!cxlmi_tunnel_equal(&sw, &sw_ld),
+		    "a path compares equal to a longer one");
+
+	last.hops[CXLMI_TUNNEL_MAX_HOPS - 1].id = 1;
+	ASSERT_TRUE(!cxlmi_tunnel_equal(&zero, &last),
+		    "the last hop is not compared");
 	return 0;
 }
 
@@ -4057,7 +4108,7 @@ static int test_tunnel_macros(void)
 	DEFINE_CXLMI_TUNNEL(pbr, { CXLMI_TUNNEL_HOP_PBR_PID, (uint16_t)id },
 			    { CXLMI_TUNNEL_HOP_PORT, (uint16_t)port });
 
-	ASSERT_TRUE(!memcmp(&sw_ld, &sw_ld_want, sizeof(sw_ld)), "SWITCH_MLD");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&sw_ld, &sw_ld_want), "SWITCH_MLD");
 	ASSERT_EQ(nr_hops(&sw_ld), 2, "SWITCH_MLD hops");
 	ASSERT_TRUE(nr_hops(&sw) == 1 && sw.hops[0].type == CXLMI_TUNNEL_HOP_PORT &&
 		    sw.hops[0].id == 5, "SWITCH");
@@ -18924,7 +18975,7 @@ static int test_mock_handler_pass(void)
 	ASSERT_EQ(hd.payload[0], 0x08, "request payload, little-endian");
 	ASSERT_EQ(hd.payload[7], 0x01, "request payload, last byte");
 	ASSERT_TRUE(hd.req.ti != NULL, "a tunnel");
-	ASSERT_TRUE(!memcmp(&hd.ti, &sw, sizeof(sw)), "the tunnel, whole");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&hd.ti, &sw), "the tunnel, whole");
 	ASSERT_EQ(hd.req.rsp_room, 0, "no room");
 	ASSERT_TRUE(hd.req.rsp_fixed, "fixed, at none");
 
@@ -18995,7 +19046,7 @@ static int test_mock_handler_reply(void)
 		  0, "last command");
 	ASSERT_EQ(set << 8 | cmd, 0x0001, "the handler's request is recorded");
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &last), 0, "last tunnel");
-	ASSERT_TRUE(!memcmp(&last, &sw, sizeof(sw)), "and its tunnel");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&last, &sw), "and its tunnel");
 
 	/* a fixed-length reply shorter than its length */
 	hd.answer.payload_size = 10;
@@ -19799,7 +19850,7 @@ static int test_notify_enable(void)
 	ASSERT_EQ(commands_sent(test_ep), 1, "only 0105h");
 	memset(&none, 0, sizeof(none));
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &ti), 0, "tunnel");
-	ASSERT_TRUE(!memcmp(&ti, &none, sizeof(ti)), "to the endpoint itself");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&ti, &none), "to the endpoint itself");
 
 	fd = cxlmi_notify_get_fd(test_ep);
 	ASSERT_TRUE(fd >= 0, "an fd");
@@ -22147,7 +22198,7 @@ static int test_gfd_tunnel_routing(void)
 							 (void *)ret_buf);
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "through a PID");
 	ASSERT_EQ(cxlmi_mock_get_last_tunnel(test_ep, &ti), 0, "get failed");
-	ASSERT_TRUE(!memcmp(&ti, &pid, sizeof(ti)), "the PID tunnel");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&ti, &pid), "the PID tunnel");
 
 	cxlmi_mock_set_response(test_ep, GFD_SET, 0x04, CXLMI_RET_SUCCESS, rsp,
 				sizeof(rsp));
@@ -22157,7 +22208,7 @@ static int test_gfd_tunnel_routing(void)
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "through a port at a PID");
 	cxlmi_mock_get_last_tunnel(test_ep, &ti);
 	teardown();
-	ASSERT_TRUE(!memcmp(&ti, &port, sizeof(ti)), "the PID and port tunnel");
+	ASSERT_TRUE(cxlmi_tunnel_equal(&ti, &port), "the PID and port tunnel");
 	return 0;
 }
 
@@ -26559,7 +26610,8 @@ int main(void)
 	RUN_TEST(test_mock_last_tunnel);
 	RUN_TEST(test_mock_bad_tunnel_path);
 	RUN_TEST(test_tunnel_macros);
-	RUN_TEST(test_tunnel_memcmp);
+	RUN_TEST(test_tunnel_compare);
+	RUN_TEST(test_tunnel_equal);
 	RUN_TEST(test_mock_fmapi_toggle_return);
 	RUN_TEST(test_mock_fmapi_disable);
 	RUN_TEST(test_mock_probe);

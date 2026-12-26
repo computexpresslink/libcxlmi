@@ -816,6 +816,23 @@ static long tunnel_hop_max_id(uint8_t type)
 	}
 }
 
+CXLMI_EXPORT bool cxlmi_tunnel_equal(const struct cxlmi_tunnel_info *a,
+				     const struct cxlmi_tunnel_info *b)
+{
+	static const struct cxlmi_tunnel_info none;
+
+	if (!a)
+		a = &none;
+	if (!b)
+		b = &none;
+	for (int i = 0; i < CXLMI_TUNNEL_MAX_HOPS; i++) {
+		if (a->hops[i].type != b->hops[i].type ||
+		    a->hops[i].id != b->hops[i].id)
+			return false;
+	}
+	return true;
+}
+
 /*
  * The number of hops of @ti, or -EINVAL if @ti is not a path the library
  * can send: see struct cxlmi_tunnel_info.

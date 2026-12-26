@@ -53,7 +53,7 @@ nests and sends, and whose replies it unwraps and checks:
 ## The path
 
 ```
-struct cxlmi_tunnel_hop { uint8_t type; uint16_t id; };   /* packed */
+struct cxlmi_tunnel_hop { uint8_t type; uint16_t id; };
 struct cxlmi_tunnel_info { struct cxlmi_tunnel_hop hops[CXLMI_TUNNEL_MAX_HOPS]; };
 ```
 
@@ -63,8 +63,8 @@ target of `hops[0]`, which forwards it to the target of `hops[1]`, and so
 on: the command runs at the target of the last hop. The path ends at the
 first hop of type `CXLMI_TUNNEL_HOP_NONE`, and the hops after it must be 0.
 A zeroed `struct cxlmi_tunnel_info`, like NULL, sends the command to the
-endpoint itself. The hop is packed, so a path has no padding and two can
-be compared with `memcmp()`.
+endpoint itself. Compare two paths with `cxlmi_tunnel_equal()`: it
+compares every hop, `type` and `id`, and takes NULL as a zeroed path.
 
 | Hop type | Reaches | Carried by | `id` |
 |---|---|---|---|
@@ -423,6 +423,7 @@ In `src/libcxlmi.h`:
 - `DEFINE_CXLMI_TUNNEL()`, `DEFINE_CXLMI_TUNNEL_SWITCH()`,
   `DEFINE_CXLMI_TUNNEL_MLD()`, `DEFINE_CXLMI_TUNNEL_SWITCH_MLD()` and
   `DEFINE_CXLMI_TUNNEL_MHD()`: declaring one.
+- `cxlmi_tunnel_equal()`: comparing two.
 - `cxlmi_endpoint_set_proxy_buffer()`, with `CXLMI_PROXY_BUFFER_RSP_OFFSET`,
   `CXLMI_PROXY_BUFFER_MIN` and `CXLMI_PROXY_BUFFER_SIZE`: the GAE proxy
   buffer. `CXLMI_GAE_PROXY_MAX_MSG` is in `cxlmi/api-types.h`.
