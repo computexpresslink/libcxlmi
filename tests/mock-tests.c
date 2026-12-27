@@ -20195,26 +20195,46 @@ static int test_notify_long_payload(void)
 	ASSERT_EQ(nh.payload[3], 0xbb, "payload byte 3");
 
 	/*
-	 * a message of 64 KiB, the listener's buffer: more than the 65535
-	 * bytes AF_MCTP delivers in one message
+	 * A mock endpoint stands for an MCTP one: up to the 1024 bytes of
+	 * Message Payload a CXL message over MCTP has at most (DSP0234 and
+	 * DSP0281 1.0.0, Section 7.5) a notification is taken, a longer one
+	 * is dropped, unanswered, as on an MCTP listener, and the next one
+	 * is taken
 	 */
 	{
+		static const size_t pls[] = { 1024, 1025, 4096, 65536 - 12 };
 		static uint8_t big[65536];
-		size_t len = sizeof(big) - 12;
+		unsigned int calls, acks;
 
-		memset(big, 0xee, sizeof(big));
-		mk_msg(big, 0, 0x14, 0x0106, NULL, 0);
-		big[5] = len & 0xff;
-		big[6] = (len >> 8) & 0xff;
-		big[7] = (len >> 16) & 0x1f;
-		big[12] = 0x02;
-		big[13] = 0x00;
-		ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 0, big,
-						    sizeof(big)), 0, "inject");
-		ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), 1,
-			  "64 KiB delivered");
-		ASSERT_EQ(nh.n.events, 0x0002, "its events");
-		ASSERT_EQ(nh.n.payload_len, len, "its payload length");
+		for (size_t i = 0; i < sizeof(pls) / sizeof(pls[0]); i++) {
+			size_t len = pls[i];
+			bool ok = len <= 1024;
+
+			memset(big, 0xee, sizeof(big));
+			mk_msg(big, 0, 0x14, 0x0106, NULL, 0);
+			big[5] = len & 0xff;
+			big[6] = (len >> 8) & 0xff;
+			big[7] = (len >> 16) & 0x1f;
+			big[12] = 0x02;
+			big[13] = 0x00;
+			calls = nh.calls;
+			acks = acks_sent(test_ep);
+			ASSERT_EQ(cxlmi_mock_inject_request(test_ep, 8, 0, big,
+							    12 + len), 0,
+				  "inject");
+			ASSERT_EQ(inject_note(test_ep, 8, 1, 0x15, 0x0008), 0,
+				  "a good one after it");
+			ASSERT_EQ(cxlmi_notify_process(test_ep, NULL), ok ? 2 : 1,
+				  ok ? "1024 bytes of payload taken" :
+				       "more than 1024 bytes of payload dropped");
+			ASSERT_EQ(nh.calls - calls, ok ? 2u : 1u, "delivered");
+			ASSERT_EQ(acks_sent(test_ep) - acks, ok ? 2u : 1u,
+				  "acknowledged");
+			if (ok && calls < 64)
+				ASSERT_EQ(nh.events[calls], 0x0002,
+					  "the 1024 byte one's events");
+			ASSERT_EQ(nh.n.events, 0x0008, "the next one's events");
+		}
 	}
 
 	/* Message Category Bits[7:4], Reserved */

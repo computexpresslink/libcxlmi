@@ -31,13 +31,13 @@
 /* the most messages one cxlmi_notify_process() takes */
 #define NOTIFY_MAX_PER_PROCESS	32
 /*
- * The listener's buffer: 64 KiB, the most one AF_MCTP message holds with
- * its MCTP message type byte (mctp_message_maxlen, net/mctp/route.c),
- * which recvfrom() does not return, and the most a mock injects. A request
- * on an MCTP socket is taken only up to the 1024 bytes of Message Payload
- * a CXL message over MCTP has at most: see take_mctp().
+ * The listener's buffer: the longest request it takes, a CCI message with
+ * the 1024 bytes of Message Payload a CXL message over MCTP has at most
+ * (DSP0234 and DSP0281 1.0.0, Section 7.5), from an MCTP endpoint or a
+ * mock one, which stands for one. A longer one is dropped: recv() with
+ * MSG_TRUNC gives its whole length.
  */
-#define NOTIFY_MSG_MAX		(64 * 1024)
+#define NOTIFY_MSG_MAX		(sizeof(struct cxlmi_cci_msg) + CXLMI_MCTP_PL_MAX)
 /* a mock record: [MCTP type][MCTP tag][CCI message] */
 #define NOTIFY_MOCK_HDR		2
 
@@ -403,6 +403,7 @@ static int take_mock(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 	} while (len < 0 && errno == EINTR);
 	if (len < 0)
 		return -errno;
+	/* longer than an MCTP message's, as take_mctp() drops it */
 	if (len < NOTIFY_MOCK_HDR || (size_t)len > sizeof(n->buf)) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping a %zd byte record\n", len);
@@ -458,7 +459,7 @@ static int take_mctp(struct cxlmi_endpoint *ep, struct cxlmi_notify *n,
 	 * a message of type 88h, with that type byte: answered at the address
 	 * it came from, the acknowledgment would have it set too.
 	 */
-	if ((size_t)len > sizeof(*msg) + CXLMI_MCTP_PL_MAX) {
+	if ((size_t)len > NOTIFY_MSG_MAX) {
 		cxlmi_msg(ep->ctx, LOG_DEBUG,
 			  "notify: dropping a %zd byte message\n", len);
 		return 0;

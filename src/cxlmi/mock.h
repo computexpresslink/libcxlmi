@@ -306,6 +306,9 @@ int cxlmi_mock_set_handler(struct cxlmi_endpoint *ep,
  * Queues it on the endpoint's listener, as the kernel queues a request on
  * a bound socket. May be called from a mock handler (cxlmi_mock_set_handler()),
  * e.g. to send a notification while a command is under way.
+ * cxlmi_notify_process() takes it as from an MCTP listener: one with more
+ * than 1024 bytes of Message Payload, as anything not a well-formed Event
+ * Notification, is dropped, unanswered.
  *
  * Return: 0, or a negative errno: -EINVAL, -ENOENT (no listener for
  * @mctp_type: the kernel would drop it), -EAGAIN (the listener's queue is

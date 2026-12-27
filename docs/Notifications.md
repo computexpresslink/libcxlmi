@@ -315,7 +315,10 @@ own return code or negative errno.
 `cxlmi_mock_inject_request()` and `cxlmi_mock_get_last_ack()`, in
 `cxlmi/mock.h`, give a mock endpoint a listener of its own, into which a
 test puts requests as a component would send them, and see the
-acknowledgment it sent. `tests/mock-tests.c` covers the calls that way,
+acknowledgment it sent. The mock endpoint stands for an MCTP one: what
+`cxlmi_notify_process()` takes from it, and drops, is what it takes and
+drops on an MCTP listener, a message with more than 1024 bytes of Message
+Payload too. `tests/mock-tests.c` covers the calls that way,
 `tests/notify-tests.c` the `AF_MCTP` socket calls against a fake transport,
 and `tests/mctp-notify-tests.c` delivery over the kernel's own sockets; see
 [Testing.md](Testing.md#no-mctptransport-layer-testing).
