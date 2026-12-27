@@ -842,7 +842,9 @@ is not upstream yet; see
 
 A run takes under a minute with KVM, most of it the build. The test passes if
 nothing fails other than the failures listed as known in the guest script:
-QEMU rejects Set Response Message Limit with the value it reports itself.
+QEMU rejects Set Response Message Limit with the value it reports itself,
+and answers Event Notification (0106h), which a component's MCTP-based CCI
+silently discards (CXL r4.0 Section 8.2.10.2.8).
 
 ```
 [*] Building libcxlmi

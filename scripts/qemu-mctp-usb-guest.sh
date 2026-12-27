@@ -67,8 +67,10 @@ GFAM_SKIPS="0107h:- 0108h:- 49xxh:direct
 	4912h:hop"
 
 # Tests that fail against the emulated devices, not because of the library:
-# QEMU rejects Set Response Message Limit with the value it reports itself.
-KNOWN_FAILURES="set_response_msg_limit"
+# QEMU rejects Set Response Message Limit with the value it reports itself,
+# and answers Event Notification, which a component's MCTP-based CCI
+# discards (CXL r4.0 Section 8.2.10.2.8).
+KNOWN_FAILURES="set_response_msg_limit event_notification"
 
 failed=0
 

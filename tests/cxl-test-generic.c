@@ -1149,25 +1149,52 @@ static void test_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep)
 	TEST_PASS("set_mctp_event_interrupt_policy");
 }
 
+/*
+ * Event Notification (0106h) is sent by a component, never to one: "Any
+ * commands of this type received by a CXL component's MCTP-based CCI shall
+ * be silently discarded" (CXL r4.0 Section 8.2.10.2.8), and it is
+ * prohibited on the mailboxes (PMB, Table 8-215). So the test sends it to
+ * the component's own MCTP-based CCI and passes when no reply comes
+ * (-ETIMEDOUT); any reply, Success or a CXL return code, fails. On a
+ * mailbox it is not sent; through a tunnel it does not reach the
+ * component's MCTP-based CCI, so what it should do is not known.
+ */
 static void test_event_notification(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_event_notification_req req = {0};
 	int rc;
 
-	/* Send a no-op event notification */
+	if (cxlmi_endpoint_get_transport(ep) != CXLMI_TRANSPORT_MCTP) {
+		TEST_SKIP("event_notification",
+			  "prohibited on a mailbox, not sent");
+		return;
+	}
+	if (get_tunnel_info()) {
+		TEST_SKIP("event_notification",
+			  "through a tunnel, not to a MCTP-based CCI");
+		return;
+	}
+
+	/* No events: the content does not matter, it is to be discarded */
 	req.event = 0;
 
-	rc = cxlmi_cmd_event_notification(ep, get_tunnel_info(), &req);
-	if (is_unsupported(rc)) {
-		TEST_SKIP("event_notification", "not supported");
+	rc = cxlmi_cmd_event_notification(ep, NULL, &req);
+	if (rc == -ETIMEDOUT) {
+		TEST_PASS("event_notification");
+		if (verbose)
+			printf("           discarded: no reply\n");
 		return;
 	}
-	if (rc) {
-		TEST_FAIL("event_notification", rc_str(rc));
+	if (rc >= 0) {
+		char why[96];
+
+		snprintf(why, sizeof(why), "answered (%s), not discarded",
+			 rc ? rc_str(rc) : "Success");
+		TEST_FAIL("event_notification", why);
 		return;
 	}
 
-	TEST_PASS("event_notification");
+	TEST_FAIL("event_notification", rc_str(rc));
 }
 
 /*
