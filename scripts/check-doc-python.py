@@ -30,7 +30,7 @@ CONSTRUCTORS = {'from_buffer', 'from_buffer_copy', 'from_address'}
 
 
 def load(build):
-    # Load the library by path first, so the module's CDLL('libcxlmi.so')
+    # Load the library by path first, so the module's CDLL('libcxlmi.so.1')
     # finds it already loaded
     ctypes.CDLL(os.path.join(build, 'src', 'libcxlmi.so'), ctypes.RTLD_GLOBAL)
     sys.path.insert(0, os.path.join(build, 'src', 'python'))

@@ -17,8 +17,15 @@ sources = [
 libcxlmi_map = meson.current_source_dir() / 'libcxlmi.map'
 map_args = ['-Wl,--version-script=' + libcxlmi_map]
 
+# The shared library is libcxlmi.so.1, its SONAME: a release that breaks
+# the ABI of LIBCXLMI_1.0 makes it libcxlmi.so.2. libcxlmi.so links to it.
+libcxlmi_soversion = '1'
+libcxlmi_soname = 'libcxlmi.so.' + libcxlmi_soversion
+
 cxlmi = library('cxlmi', # defaults to shared lib
 		sources,
+		version : libcxlmi_soversion + '.0.0',
+		soversion : libcxlmi_soversion,
 		include_directories : inc,
 		dependencies : deps,
 		install : true,

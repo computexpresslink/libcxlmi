@@ -1770,6 +1770,8 @@ script `src/libcxlmi.map`, so it exports only what `CXLMI_EXPORT` marks and
 the version script lists, each function with the version that first had it
 (`cxlmi_close@@LIBCXLMI_1.0`). Until `LIBCXLMI_1.0` is released a new
 function goes in it; after that, in a new version that inherits the last.
+Its SONAME is `libcxlmi.so.1` (`libcxlmi_soversion` in `src/meson.build`),
+which only a release that breaks that ABI changes.
 The `exported-symbols` test, part of `meson test` on a shared build that is
 not instrumented for coverage or a sanitizer, fails if the library exports
 any symbol that does not start with `cxlmi_`, that starts with `cxlmi__`,

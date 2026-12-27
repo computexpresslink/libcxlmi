@@ -9,7 +9,7 @@
 # the values the C preprocessor expands them to, and the function-like ones,
 # in Python (macros.py).
 #
-# Usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <macros.py>
+# Usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <soname> <macros.py>
 #                        <header>... <output.py>
 #
 # Every installed header is given: clang2py emits what the files it is
@@ -21,11 +21,11 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) < 7:
-    sys.exit('usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> '
+if len(sys.argv) < 8:
+    sys.exit('usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <soname> '
              '<macros.py> <header>... <output.py>')
-clang2py, cc, lib, macros_py = sys.argv[1:5]
-headers, output = sys.argv[5:-1], sys.argv[-1]
+clang2py, cc, lib, soname, macros_py = sys.argv[1:6]
+headers, output = sys.argv[6:-1], sys.argv[-1]
 
 # clang2py needs a path to the library to see which symbols it exports.
 # Given a bare name it instead loads whatever libcxlmi is installed, if any.
@@ -34,13 +34,22 @@ subprocess.run([clang2py, '-l', lib, *headers, '-o', output], check=True)
 with open(output) as f:
     text = f.read()
 
-# The generated code loads the library with ctypes.CDLL(<the -l path>).
-# Load it by name, so the module works once installed and does not
-# point into the build directory.
-build_path = repr(lib)
-if build_path not in text:
-    sys.exit(f'{output}: no reference to {lib}; clang2py output changed?')
-text = text.replace(build_path, repr(os.path.basename(lib)))
+# The generated code loads the library with ctypes.CDLL(<the -l path>), and
+# keeps it as _libraries[<a name of clang2py's>]. Load it by its SONAME, so
+# the module works once installed, with only the runtime library
+# (libcxlmi.so is for linking), does not point into the build directory,
+# and gets the ABI it was made for. It is kept as _libraries['libcxlmi.so'].
+load = re.compile(r"^_libraries\[('[^'\n]*')\] = ctypes\.CDLL\(" +
+                  re.escape(repr(lib)) + r"\)$", re.M)
+found = load.findall(text)
+if len(found) != 1:
+    sys.exit(f'{output}: {len(found)} loads of {lib}; clang2py output changed?')
+key = found[0]
+text = load.sub(lambda m: f"_libraries['libcxlmi.so'] = ctypes.CDLL({soname!r})",
+                text)
+text = text.replace(f'_libraries[{key}]', "_libraries['libcxlmi.so']")
+if lib in text:
+    sys.exit(f'{output}: {lib} is still named; clang2py output changed?')
 
 
 def object_macros(header):

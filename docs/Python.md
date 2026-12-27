@@ -82,7 +82,10 @@ meson install -C build
 
 `meson install --destdir` (or `DESTDIR`) is honoured, for staged installs and packaging.
 
-The module loads the library as `libcxlmi.so`, so the installed library must be on
+The module loads the library by its SONAME, `libcxlmi.so.1`, so that only the
+runtime library is needed (`libcxlmi.so` is for linking C programs) and the module
+gets the ABI it was made for; it is kept as `cxlmi._libraries['libcxlmi.so']`.
+The installed library must be on
 the dynamic loader's search path: install to a directory the loader searches (run
 `ldconfig` afterwards if needed), or set `LD_LIBRARY_PATH`. Conversely, a libcxlmi
 already installed in a system directory is picked up whenever `LD_LIBRARY_PATH`
@@ -102,7 +105,7 @@ python3 your_script.py
 Python bindings must have the same major version as the `clang` on your `PATH`.
 Reinstall them with `pip install "clang==$(clang -dumpversion | cut -d. -f1).*"`.
 
-**`OSError: libcxlmi.so: cannot open shared object file`** on `import cxlmi`: the
+**`OSError: libcxlmi.so.1: cannot open shared object file`** on `import cxlmi`: the
 library is not on the loader's search path. Set `LD_LIBRARY_PATH` to the build's
 `src/` directory or the install's library directory, or run `ldconfig` after installing.
 
