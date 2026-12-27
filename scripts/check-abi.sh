@@ -51,8 +51,9 @@ current_hdrs=$(dirname "$(find "$tmp/current" -name libcxlmi.h)")
 # declare were never part of the ABI, so changes to them do not count.
 # One that was declared is still compared if a change undeclares it.
 supp=$tmp/private.abignore
+# nm gives a versioned name as name@@LIBCXLMI_1.0: the version goes.
 nm -D --defined-only "$base/build/src/libcxlmi.so" |
-	awk '$2 == "T" { print $3 }' | while read -r fn; do
+	awk '$2 == "T" { sub(/@.*/, "", $3); print $3 }' | while read -r fn; do
 	grep -qrw -- "$fn" "$base_hdrs" ||
 		printf '[suppress_function]\n  name = %s\n' "$fn"
 done > "$supp"

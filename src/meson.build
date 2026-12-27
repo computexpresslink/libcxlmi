@@ -13,13 +13,20 @@ sources = [
 	'cxlmi/uuid.c'
 ]
 
+# Every exported function, with the version it came in (src/libcxlmi.map)
+libcxlmi_map = meson.current_source_dir() / 'libcxlmi.map'
+map_args = ['-Wl,--version-script=' + libcxlmi_map]
+
 cxlmi = library('cxlmi', # defaults to shared lib
 		sources,
 		include_directories : inc,
 		dependencies : deps,
 		install : true,
-		# only what CXLMI_EXPORT marks is exported
+		# only what CXLMI_EXPORT marks, and the version script lists, is
+		# exported
 		gnu_symbol_visibility : 'hidden',
+		link_args : map_args,
+		link_depends : 'libcxlmi.map',
 		link_with: libccan)
 
 libcxlmi_dep = declare_dependency(

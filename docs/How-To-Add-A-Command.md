@@ -97,6 +97,13 @@ knows it's not allowed to add any padding between the fields.
 #### Step 3. Implement the Command
 All commands are implemented in *src/cxlmi/commands.c*. In QEMU, CXL devices are implemented to be little-endian, so conversion functions (cpu_to_le16/32/64) must be used to send commands in the correct byte order. Similarly, to interpret responses correctly, the conversion functions le16/32/64_to_cpu() need to be used.
 
+#### Step 4. Export the Function
+Declare the function in *src/libcxlmi.h*, define it with `CXLMI_EXPORT`, and
+list it in the version script *src/libcxlmi.map*: in `LIBCXLMI_1.0` until that
+version is released, and in a new version after that. A function the version
+script does not list is not exported. `scripts/check-exports.py` checks that
+the three agree.
+
 ### QEMU Implementation:
 With the libcxlmi side done, the command handler needs to be added to QEMU so that the emulated device knows what to do when it receives command 0x5604. Follow the examples of previous commands in *hw/cxl/cxl-mailbox-utils.c*
 

@@ -1743,7 +1743,9 @@ The Lint workflow also checks the installed headers:
   dropped from the library when it is built with hidden visibility, and
   every function marked `CXLMI_EXPORT` is declared by one of them, so
   nothing is exported that no user can see and `check-abi.sh` does not
-  compare;
+  compare; and `src/libcxlmi.map`, the version script, lists each of those
+  functions once and nothing else, as a function it does not list is not
+  exported;
 - every macro, struct, union, enum, enumerator, typedef and function they
   define or declare starts with `cxlmi_`, `CXLMI_`, `DEFINE_CXLMI_` or
   (include guards) `LIBCXLMI_`, and none is a reserved identifier, so they
@@ -1763,11 +1765,15 @@ scripts/check-header-names.py
 scripts/check-errno.py
 ```
 
-The library is built with hidden visibility, so it exports only what
-`CXLMI_EXPORT` marks. The `exported-symbols` test, part of `meson test` on a
-shared build that is not instrumented for coverage or a sanitizer, fails if
-the library exports any symbol that does not start with `cxlmi_`, or that
-starts with `cxlmi__`.
+The library is built with hidden visibility, and linked with the version
+script `src/libcxlmi.map`, so it exports only what `CXLMI_EXPORT` marks and
+the version script lists, each function with the version that first had it
+(`cxlmi_close@@LIBCXLMI_1.0`). Until `LIBCXLMI_1.0` is released a new
+function goes in it; after that, in a new version that inherits the last.
+The `exported-symbols` test, part of `meson test` on a shared build that is
+not instrumented for coverage or a sanitizer, fails if the library exports
+any symbol that does not start with `cxlmi_`, that starts with `cxlmi__`,
+or that has no `LIBCXLMI_` version.
 
 Hidden visibility does nothing for the static archive: what the library's
 files share, and ccan's functions, are global in it, and a program that

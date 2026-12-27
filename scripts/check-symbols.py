@@ -8,7 +8,11 @@
 # with "cxlmi__", which is for what the library's own files share. Internal
 # functions, and those of any library linked in statically (libdbus, when
 # it is built as a subproject), must not be linkable: once released, they
-# would be ABI, and an application could interpose them.
+# would be ABI, and an application could interpose them. Each must also
+# have a LIBCXLMI_ version, which src/libcxlmi.map gives it (name@@LIBCXLMI_x,
+# or name@LIBCXLMI_x for an older one): one with none was exported without
+# the version script. nm prints the versions of dynamic symbols from binutils
+# 2.35.
 #
 # Given the static archive instead (a name that ends in ".a"), check that
 # every global symbol its objects define starts with "cxlmi_". Hidden
@@ -36,7 +40,7 @@ def shared_names(nm, lib):
         # the version definitions a version script adds
         if kind == 'A':
             continue
-        names.append(name.split('@')[0])
+        names.append(name)
     return names
 
 
@@ -66,7 +70,18 @@ def main():
         what = 'defined'
         bad = sorted(set(n for n in names if not n.startswith('cxlmi_')))
     else:
-        names = shared_names(nm, lib)
+        versioned = shared_names(nm, lib)
+        # name@@LIBCXLMI_x is the default version, name@LIBCXLMI_x an
+        # older one kept for compatibility
+        unversioned = sorted(n for n in versioned
+                             if '@LIBCXLMI_' not in n)
+        if unversioned:
+            print(f'{lib}: {len(unversioned)} symbols exported with no '
+                  f'LIBCXLMI_ version (src/libcxlmi.map):', file=sys.stderr)
+            for n in unversioned:
+                print(f'  {n}', file=sys.stderr)
+            return 1
+        names = [n.split('@')[0] for n in versioned]
         what = 'exported'
         bad = sorted(set(n for n in names if not n.startswith('cxlmi_') or
                          n.startswith('cxlmi__')))

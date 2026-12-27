@@ -960,6 +960,9 @@ The Python bindings are licensed under LGPL-2.1-or-later, matching the libcxlmi 
 
 When adding new commands to libcxlmi, the Python bindings automatically expose them if:
 - The command structures are in `cxlmi/api-types.h`
-- The command function is declared in `libcxlmi.h`
+- The command function is declared in `libcxlmi.h`, defined with `CXLMI_EXPORT`, and
+  listed in the version script `src/libcxlmi.map`: the module calls it in the shared
+  library, which exports nothing else (`scripts/check-exports.py` checks the three
+  agree)
 
 For questions or issues with the Python bindings, please open an issue at the libcxlmi repository.
