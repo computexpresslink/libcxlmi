@@ -617,6 +617,12 @@ QEMU_BIN=~/qemu/build/qemu-system-x86_64 \
    - Runs tests against the MCTP endpoints
 5. Reports results and exits with appropriate status
 
+This run has no list of known failures, unlike the MCTP over USB one: a
+test program with any failure fails the run. QEMU answers Event
+Notification (0106h), which a component's MCTP-based CCI silently discards
+(CXL r4.0 Section 8.2.10.2.8), so `event_notification` of `cxl-test-generic`
+fails on each endpoint it is run on directly.
+
 **Example output:**
 
 ```
@@ -854,13 +860,15 @@ silently discards (CXL r4.0 Section 8.2.10.2.8).
 ok   cxlmi_scan_mctp() finds all 3 endpoints through mctpd
      scan found 3, a second scan 0 more, 3 open; expected 3
 ok   generic commands on the switch
-       Results: 5 passed, 1 failed, 25 skipped
+       Results: 5 passed, 2 failed, 24 skipped
      known failure: set_response_msg_limit
+     known failure: event_notification
 ok   FM-API commands on the switch
        Results: 5 passed, 0 failed, 46 skipped
 ok   generic commands on a type 3 device
-       Results: 8 passed, 1 failed, 22 skipped
+       Results: 8 passed, 2 failed, 21 skipped
      known failure: set_response_msg_limit
+     known failure: event_notification
 CXLMI-RESULT: PASS
 [*] PASSED
 ```

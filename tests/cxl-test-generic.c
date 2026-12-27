@@ -1156,8 +1156,9 @@ static void test_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep)
  * prohibited on the mailboxes (PMB, Table 8-215). So the test sends it to
  * the component's own MCTP-based CCI and passes when no reply comes
  * (-ETIMEDOUT); any reply, Success or a CXL return code, fails. On a
- * mailbox it is not sent; through a tunnel it does not reach the
- * component's MCTP-based CCI, so what it should do is not known.
+ * mailbox it is not sent. Through a tunnel it is not sent either: what the
+ * tunnelling component answers for a command that gets no response is not
+ * defined.
  */
 static void test_event_notification(struct cxlmi_endpoint *ep)
 {
@@ -1171,7 +1172,7 @@ static void test_event_notification(struct cxlmi_endpoint *ep)
 	}
 	if (get_tunnel_info()) {
 		TEST_SKIP("event_notification",
-			  "through a tunnel, not to a MCTP-based CCI");
+			  "through a tunnel, the outcome is not defined");
 		return;
 	}
 
