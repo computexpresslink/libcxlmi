@@ -82,6 +82,9 @@ meson install -C build
 
 `meson install --destdir` (or `DESTDIR`) is honoured, for staged installs and packaging.
 
+The module has the version of the libcxlmi it is made from, which is its own:
+`cxlmi.__version__` is the version `pkg-config --modversion libcxlmi` gives.
+
 The module loads the library by its SONAME, `libcxlmi.so.1`, so that only the
 runtime library is needed (`libcxlmi.so` is for linking C programs) and the module
 gets the ABI it was made for; it is kept as `cxlmi._libraries['libcxlmi.so']`.

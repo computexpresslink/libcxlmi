@@ -14,6 +14,15 @@ import tempfile
 import cxlmi
 import ctypes
 
+class TestVersion(unittest.TestCase):
+    """The module says which libcxlmi it was made from"""
+
+    def test_version(self):
+        # the meson project version, which pkg-config gives for libcxlmi
+        self.assertEqual(cxlmi.__version__, os.environ['CXLMI_VERSION'])
+        self.assertNotIn('__version__', cxlmi.__all__)
+
+
 class TestContext(unittest.TestCase):
     """Test context management functions"""
 

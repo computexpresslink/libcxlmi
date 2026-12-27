@@ -191,6 +191,8 @@ if build_python and not meson.is_cross_build()
         env: {
             'PYTHONPATH': python_module_dir,
             'LD_LIBRARY_PATH': meson.project_build_root() / 'src',
+            # what cxlmi.__version__ must be
+            'CXLMI_VERSION': meson.project_version(),
         },
     )
     # The module against the C API of the installed headers, which it

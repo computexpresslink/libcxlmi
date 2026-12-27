@@ -120,8 +120,8 @@ python_bindings = custom_target(
   depend_files: files('macros.py'),
   command: [
     python, files('gen-bindings.py'),
-    clang2py, clang, cxlmi, libcxlmi_soname, files('macros.py'), '@INPUT@',
-    '@OUTPUT@',
+    clang2py, clang, cxlmi, libcxlmi_soname, meson.project_version(),
+    files('macros.py'), '@INPUT@', '@OUTPUT@',
   ],
   build_by_default: true,
   install: true,

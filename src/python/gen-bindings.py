@@ -9,8 +9,11 @@
 # the values the C preprocessor expands them to, and the function-like ones,
 # in Python (macros.py).
 #
-# Usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <soname> <macros.py>
-#                        <header>... <output.py>
+# Usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <soname> <version>
+#                        <macros.py> <header>... <output.py>
+#
+# <version> is the libcxlmi version the module is made from, the meson
+# project version: the module's __version__.
 #
 # Every installed header is given: clang2py emits what the files it is
 # given declare, and from the headers they include only the types those
@@ -21,11 +24,11 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) < 8:
+if len(sys.argv) < 9:
     sys.exit('usage: gen-bindings.py <clang2py> <cc> <libcxlmi.so> <soname> '
-             '<macros.py> <header>... <output.py>')
-clang2py, cc, lib, soname, macros_py = sys.argv[1:6]
-headers, output = sys.argv[6:-1], sys.argv[-1]
+             '<version> <macros.py> <header>... <output.py>')
+clang2py, cc, lib, soname, version, macros_py = sys.argv[1:7]
+headers, output = sys.argv[7:-1], sys.argv[-1]
 
 # clang2py needs a path to the library to see which symbols it exports.
 # Given a bare name it instead loads whatever libcxlmi is installed, if any.
@@ -304,6 +307,10 @@ text += '__all__ += %r\n' % [n for n, _ in consts]
 
 with open(macros_py) as f:
     text += '\n' + f.read()
+
+# Not in __all__: 'from cxlmi import *' gives the API alone
+text += ('\n# The libcxlmi version the module is made from, as pkg-config gives '
+         'it\n__version__ = %r\n' % version)
 
 with open(output, 'w') as f:
     f.write(text)
