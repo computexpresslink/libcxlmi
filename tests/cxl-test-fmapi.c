@@ -1042,68 +1042,95 @@ static void test_get_dc_region_extent_lists(struct cxlmi_endpoint *ep)
 	free(rsp);
 }
 
-static void test_initiate_dc_add(struct cxlmi_endpoint *ep)
+/*
+ * Initiate Dynamic Capacity Add (5604h) and Release (5605h) are sent with a
+ * Length of 0, which "Shall be > 0" (CXL r4.0 Tables 7-72 and 7-73): a
+ * device fails them, with Invalid Input where the specification names a
+ * code, so no capacity is added or released. Any CXL return code passes;
+ * Success fails.
+ */
+static void test_initiate_dc_add_zero_length(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_fmapi_initiate_dc_add_req *req;
 	int rc;
 
 	req = calloc(1, sizeof(*req));
 	if (!req) {
-		TEST_FAIL("initiate_dc_add", "allocation failed");
+		TEST_FAIL("initiate_dc_add_zero_length", "allocation failed");
 		return;
 	}
 
 	req->host_id = 0;
-	req->selection_policy = 0;
+	req->selection_policy = 0;	/* Free */
 	req->region_num = 0;
 	req->length = 0;
 	req->extent_count = 0;
 
 	rc = cxlmi_cmd_fmapi_initiate_dc_add(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {
-		TEST_SKIP("initiate_dc_add", "not supported");
+		TEST_SKIP("initiate_dc_add_zero_length", "not supported");
 		free(req);
 		return;
 	}
-	if (rc) {
-		TEST_FAIL("initiate_dc_add", rc_str(rc));
+	if (rc == 0) {
+		TEST_FAIL("initiate_dc_add_zero_length",
+			  "an add of Length 0 succeeded");
+		free(req);
+		return;
+	}
+	if (rc < 0) {
+		TEST_FAIL("initiate_dc_add_zero_length", rc_str(rc));
 		free(req);
 		return;
 	}
 
-	TEST_PASS("initiate_dc_add");
+	TEST_PASS("initiate_dc_add_zero_length");
+	if (verbose)
+		printf("           refused: %s\n", rc_str(rc));
 	free(req);
 }
 
-static void test_initiate_dc_release(struct cxlmi_endpoint *ep)
+/*
+ * The release is Tag-based, of an all-zero Tag: a Tag that matches no
+ * allocated capacity is Invalid Input as well (Section 7.6.7.6.6)
+ */
+static void test_initiate_dc_release_zero_length(struct cxlmi_endpoint *ep)
 {
 	struct cxlmi_cmd_fmapi_initiate_dc_release_req *req;
 	int rc;
 
 	req = calloc(1, sizeof(*req));
 	if (!req) {
-		TEST_FAIL("initiate_dc_release", "allocation failed");
+		TEST_FAIL("initiate_dc_release_zero_length", "allocation failed");
 		return;
 	}
 
 	req->host_id = 0;
-	req->flags = 0;
+	req->flags = 0;			/* Tag-based */
 	req->length = 0;
 	req->extent_count = 0;
 
 	rc = cxlmi_cmd_fmapi_initiate_dc_release(ep, get_tunnel_info(), req);
 	if (is_unsupported(rc)) {
-		TEST_SKIP("initiate_dc_release", "not supported");
+		TEST_SKIP("initiate_dc_release_zero_length", "not supported");
 		free(req);
 		return;
 	}
-	if (rc) {
-		TEST_FAIL("initiate_dc_release", rc_str(rc));
+	if (rc == 0) {
+		TEST_FAIL("initiate_dc_release_zero_length",
+			  "a release of Length 0 succeeded");
+		free(req);
+		return;
+	}
+	if (rc < 0) {
+		TEST_FAIL("initiate_dc_release_zero_length", rc_str(rc));
 		free(req);
 		return;
 	}
 
-	TEST_PASS("initiate_dc_release");
+	TEST_PASS("initiate_dc_release_zero_length");
+	if (verbose)
+		printf("           refused: %s\n", rc_str(rc));
 	free(req);
 }
 
@@ -2519,8 +2546,8 @@ static void run_tests(struct cxlmi_endpoint *ep)
 	test_get_host_dc_region_config(ep);
 	test_set_dc_region_config(ep);
 	test_get_dc_region_extent_lists(ep);
-	test_initiate_dc_add(ep);
-	test_initiate_dc_release(ep);
+	test_initiate_dc_add_zero_length(ep);
+	test_initiate_dc_release_zero_length(ep);
 	test_dc_add_reference(ep);
 	test_dc_remove_reference(ep);
 	test_dc_list_tags(ep);
