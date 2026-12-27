@@ -845,14 +845,23 @@ static void test_get_feature(struct cxlmi_endpoint *ep)
 	free(sf_rsp);
 }
 
+/*
+ * Set Feature (0502h) of the Device Patrol Scrub Control Feature with its
+ * current values, which changes nothing. Its Feature Data is not what Get
+ * Feature reads: 4 readable bytes (CXL r4.0 Table 8-389), 2 writable ones
+ * (Table 8-390), so they are built from the readable ones. The Scrub Cycle
+ * is reserved, and sent as 0, when the device is not Patrol Scrub Cycle
+ * Change Capable (Table 8-390).
+ */
 static void test_set_feature(struct cxlmi_endpoint *ep)
 {
+	static const uint8_t scrub_uuid[16] = CXLMI_FEATURE_UUID_PATROL_SCRUB;
 	struct cxlmi_cmd_get_supported_features_req sf_req = {0};
 	struct cxlmi_cmd_get_supported_features_rsp *sf_rsp;
 	struct cxlmi_cmd_get_feature_req get_req = {0};
-	struct cxlmi_cmd_get_feature_rsp *get_rsp;
-	struct cxlmi_cmd_set_feature_req *set_req;
-	size_t feature_size;
+	struct cxlmi_cmd_get_feature_rsp *get_rsp = NULL;
+	struct cxlmi_cmd_set_feature_req *set_req = NULL;
+	const uint8_t *cur;
 	int rc, i;
 
 	sf_rsp = calloc(1, sizeof(*sf_rsp) + 16 * sizeof(sf_rsp->supported_feature_entries[0]));
@@ -873,74 +882,69 @@ static void test_set_feature(struct cxlmi_endpoint *ep)
 	rc = cxlmi_cmd_get_supported_features(ep, get_tunnel_info(), &sf_req, sf_rsp);
 	if (is_unsupported(rc) || sf_rsp->num_supported_feature_entries == 0) {
 		TEST_SKIP("set_feature", "no features supported");
-		free(sf_rsp);
-		return;
+		goto out;
 	}
 
-	/* Find a writable feature */
-	for (i = 0; i < sf_rsp->num_supported_feature_entries; i++) {
-		if (sf_rsp->supported_feature_entries[i].set_feature_size > 0)
+	for (i = 0; i < sf_rsp->num_supported_feature_entries && i < 16; i++) {
+		if (!memcmp(sf_rsp->supported_feature_entries[i].feature_id,
+			    scrub_uuid, sizeof(scrub_uuid)))
 			break;
 	}
-	if (i >= sf_rsp->num_supported_feature_entries) {
-		TEST_SKIP("set_feature", "no writable features");
-		free(sf_rsp);
-		return;
+	if (i >= sf_rsp->num_supported_feature_entries || i >= 16) {
+		TEST_SKIP("set_feature", "no Patrol Scrub Control Feature listed");
+		goto out;
+	}
+	/* Table 8-388: Get Feature Size 4, Set Feature Size 2 */
+	if (sf_rsp->supported_feature_entries[i].get_feature_size != 4 ||
+	    sf_rsp->supported_feature_entries[i].set_feature_size != 2) {
+		TEST_SKIP("set_feature", "Patrol Scrub sizes are not Table 8-388's");
+		goto out;
 	}
 
-	feature_size = sf_rsp->supported_feature_entries[i].get_feature_size;
-
-	get_rsp = calloc(1, sizeof(*get_rsp) + feature_size);
-	if (!get_rsp) {
+	get_rsp = calloc(1, sizeof(*get_rsp) + 4);
+	set_req = calloc(1, sizeof(*set_req) + 2);
+	if (!get_rsp || !set_req) {
 		TEST_FAIL("set_feature", "allocation failed");
-		free(sf_rsp);
-		return;
+		goto out;
 	}
 
-	memcpy(get_req.feature_id, sf_rsp->supported_feature_entries[i].feature_id, 16);
+	memcpy(get_req.feature_id, scrub_uuid, sizeof(scrub_uuid));
 	get_req.offset = 0;
-	get_req.count = feature_size;
-	get_req.selection = 0;
+	get_req.count = 4;
+	get_req.selection = 0;		/* Current Value */
 
 	rc = cxlmi_cmd_get_feature(ep, get_tunnel_info(), &get_req, get_rsp);
-	if (rc) {
+	if (rc || get_rsp->num_bytes != 4) {
 		TEST_SKIP("set_feature", "failed to get current value");
-		free(get_rsp);
-		free(sf_rsp);
-		return;
+		goto out;
 	}
+	cur = get_rsp->feature_data;
 
-	set_req = calloc(1, sizeof(*set_req) + feature_size);
-	if (!set_req) {
-		TEST_FAIL("set_feature", "allocation failed");
-		free(get_rsp);
-		free(sf_rsp);
-		return;
-	}
-
-	memcpy(set_req->feature_id, sf_rsp->supported_feature_entries[i].feature_id, 16);
-	set_req->set_feature_flags = 0;
+	memcpy(set_req->feature_id, scrub_uuid, sizeof(scrub_uuid));
+	set_req->set_feature_flags = 0;	/* Full Data Transfer */
 	set_req->offset = 0;
 	set_req->version = sf_rsp->supported_feature_entries[i].set_feature_version;
-	memcpy(set_req->feature_data, get_rsp->feature_data, feature_size);
+	/* Scrub Cycle Change Request: Cycle Support Bits[7:0], if Capable */
+	set_req->feature_data[0] = (cur[0] & 0x1) ? cur[1] : 0;
+	/* Scrub Flags Bit[0]: Patrol Scrub Enable(d) */
+	set_req->feature_data[1] = cur[3] & 0x1;
 
-	rc = cxlmi_cmd_set_feature(ep, get_tunnel_info(), set_req, feature_size);
+	rc = cxlmi_cmd_set_feature(ep, get_tunnel_info(), set_req, 2);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("set_feature", "not supported");
-		free(set_req);
-		free(get_rsp);
-		free(sf_rsp);
-		return;
+		goto out;
 	}
 	if (rc) {
 		TEST_FAIL("set_feature", rc_str(rc));
-		free(set_req);
-		free(get_rsp);
-		free(sf_rsp);
-		return;
+		goto out;
 	}
 
 	TEST_PASS("set_feature");
+	if (verbose)
+		printf("           patrol scrub: cycle %u h, %s\n",
+		       set_req->feature_data[0],
+		       set_req->feature_data[1] ? "enabled" : "disabled");
+out:
 	free(set_req);
 	free(get_rsp);
 	free(sf_rsp);
