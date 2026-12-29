@@ -2583,7 +2583,6 @@ struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp {
 
 #define CXLMI_GAE_GMV_OFFSET			0x000
 #define CXLMI_GAE_VTV_OFFSET			0x200
-#define CXLMI_GAE_PID_ACCESS_VECTORS_SIZE	0x400
 
 
 /*
@@ -2834,7 +2833,6 @@ enum cxlmi_gae_pid_operation {
 };
 
 #define CXLMI_GAE_PID_OP_SHIFT	12
-#define CXLMI_GAE_PID_OP_MASK	0x07
 
 /*
  * CXL r4.0 Section 7.7.15.4 Get VendPrefixL0 State (Opcode 5903h), Tables
