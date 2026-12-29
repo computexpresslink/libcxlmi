@@ -8,6 +8,13 @@
 
 #include "test-common.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 TEST_DECLARE_COUNTERS;
 TEST_DECLARE_TUNNEL_CONFIG;
 
@@ -269,7 +276,7 @@ static void test_get_poison_list(struct cxlmi_endpoint *ep)
 	int rc;
 
 	rsp = calloc(1, sizeof(*rsp) +
-		     CXLMI_MAX_POISON_RECORDS * sizeof(rsp->records[0]));
+		     MAX_POISON_RECORDS * sizeof(rsp->records[0]));
 	if (!rsp) {
 		TEST_FAIL("get_poison_list", "allocation failed");
 		return;
@@ -279,7 +286,7 @@ static void test_get_poison_list(struct cxlmi_endpoint *ep)
 	req.get_poison_list_phy_addr_len = 0x10000 / CXLMI_MEDIA_LEN_UNIT; /* 64 KiB */
 
 	rc = cxlmi_cmd_memdev_get_poison_list(ep, get_tunnel_info(), &req, rsp,
-					      CXLMI_MAX_POISON_RECORDS);
+					      MAX_POISON_RECORDS);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_poison_list", "not supported");
 		free(rsp);
@@ -746,14 +753,14 @@ static void test_get_scan_media_results(struct cxlmi_endpoint *ep)
 	int rc;
 
 	rsp = calloc(1, sizeof(*rsp) +
-		     CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(rsp->records[0]));
+		     MAX_SCAN_MEDIA_RECORDS * sizeof(rsp->records[0]));
 	if (!rsp) {
 		TEST_FAIL("get_scan_media_results", "allocation failed");
 		return;
 	}
 
 	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, get_tunnel_info(), rsp,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_scan_media_results", "not supported");
 		free(rsp);

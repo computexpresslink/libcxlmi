@@ -20,6 +20,15 @@
 
 #include "fuzz.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_EVENT_RECORDS 20
+#define MAX_SUPPORTED_LOGS 7
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 /* the largest payload the library sends or asks for: 1 MiB */
 #define CCI_PAYLOAD_MAX	0x100000
 
@@ -337,13 +346,13 @@ static int call_##fn(struct cxlmi_endpoint *ep,				\
 }
 #define VAR(op, fn) { op, #fn, in_##fn, fix_##fn, ret_##fn, call_##fn, NULL }
 
-/* 0100h: room for CXLMI_MAX_SUPPORTED_EVENT_RECORDS records */
+/* 0100h: room for MAX_SUPPORTED_EVENT_RECORDS records */
 VAR_IN(cxlmi_cmd_get_event_records,
        sizeof(struct cxlmi_cmd_get_event_records_req))
 VAR_FIX(cxlmi_cmd_get_event_records, cxlmi_cmd_get_event_records_req, )
 VAR_RET(cxlmi_cmd_get_event_records, cxlmi_cmd_get_event_records_req,
 	sizeof(struct cxlmi_cmd_get_event_records_rsp) +
-	CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+	MAX_SUPPORTED_EVENT_RECORDS *
 	ELEM(cxlmi_cmd_get_event_records_rsp, records))
 static int call_cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 					    struct cxlmi_tunnel_info *ti,
@@ -352,15 +361,15 @@ static int call_cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 {
 	(void)p;
 	return cxlmi_cmd_get_event_records(ep, ti, in, ret,
-					   CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+					   MAX_SUPPORTED_EVENT_RECORDS);
 }
 
-/* 0400h: room for CXLMI_MAX_SUPPORTED_LOGS entries */
+/* 0400h: room for MAX_SUPPORTED_LOGS entries */
 static size_t ret_get_supported_logs(const void *in, const uint8_t *p)
 {
 	(void)in; (void)p;
 	return sizeof(struct cxlmi_cmd_get_supported_logs_rsp) +
-		CXLMI_MAX_SUPPORTED_LOGS *
+		MAX_SUPPORTED_LOGS *
 		ELEM(cxlmi_cmd_get_supported_logs_rsp, entries);
 }
 static int call_get_supported_logs(struct cxlmi_endpoint *ep,
@@ -369,7 +378,7 @@ static int call_get_supported_logs(struct cxlmi_endpoint *ep,
 {
 	(void)in; (void)p;
 	return cxlmi_cmd_get_supported_logs(ep, ti, ret,
-					    CXLMI_MAX_SUPPORTED_LOGS);
+					    MAX_SUPPORTED_LOGS);
 }
 
 /* 0401h: the log is Length bytes */
@@ -449,7 +458,7 @@ VAR_FIX(cxlmi_cmd_memdev_get_lsa, cxlmi_cmd_memdev_get_lsa_req,
 VAR_RET(cxlmi_cmd_memdev_get_lsa, cxlmi_cmd_memdev_get_lsa_req, in->length)
 VAR_CALL(cxlmi_cmd_memdev_get_lsa)
 
-/* 4300h: room for CXLMI_MAX_POISON_RECORDS records */
+/* 4300h: room for MAX_POISON_RECORDS records */
 VAR_IN(cxlmi_cmd_memdev_get_poison_list,
        sizeof(struct cxlmi_cmd_memdev_get_poison_list_req))
 VAR_FIX(cxlmi_cmd_memdev_get_poison_list,
@@ -457,7 +466,7 @@ VAR_FIX(cxlmi_cmd_memdev_get_poison_list,
 VAR_RET(cxlmi_cmd_memdev_get_poison_list,
 	cxlmi_cmd_memdev_get_poison_list_req,
 	sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-	CXLMI_MAX_POISON_RECORDS * sizeof(struct cxlmi_media_error_record))
+	MAX_POISON_RECORDS * sizeof(struct cxlmi_media_error_record))
 static int call_cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 						 struct cxlmi_tunnel_info *ti,
 						 void *in, void *ret,
@@ -465,15 +474,15 @@ static int call_cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 {
 	(void)p;
 	return cxlmi_cmd_memdev_get_poison_list(ep, ti, in, ret,
-						CXLMI_MAX_POISON_RECORDS);
+						MAX_POISON_RECORDS);
 }
 
-/* 4305h: room for CXLMI_MAX_SCAN_MEDIA_RECORDS records */
+/* 4305h: room for MAX_SCAN_MEDIA_RECORDS records */
 static size_t ret_get_scan_media_results(const void *in, const uint8_t *p)
 {
 	(void)in; (void)p;
 	return sizeof(struct cxlmi_cmd_memdev_get_scan_media_results_rsp) +
-		CXLMI_MAX_SCAN_MEDIA_RECORDS *
+		MAX_SCAN_MEDIA_RECORDS *
 		sizeof(struct cxlmi_media_error_record);
 }
 static int call_get_scan_media_results(struct cxlmi_endpoint *ep,
@@ -482,7 +491,7 @@ static int call_get_scan_media_results(struct cxlmi_endpoint *ep,
 {
 	(void)in; (void)p;
 	return cxlmi_cmd_memdev_get_scan_media_results(ep, ti, ret,
-						       CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						       MAX_SCAN_MEDIA_RECORDS);
 }
 
 /* 4402h: room for discovery_osa.num_ops entries */

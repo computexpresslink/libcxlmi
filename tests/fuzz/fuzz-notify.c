@@ -32,6 +32,12 @@
 
 #include "fuzz.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_EVENT_RECORDS 20
+
 const char fz_target[] = "notify";
 
 /* the largest message sent: over the listener's NOTIFY_MSG_MAX of 4096 */
@@ -64,12 +70,12 @@ static void handler(struct cxlmi_endpoint *ep,
 
 	if (!get_records)
 		return;
-	ret = malloc(sizeof(*ret) + CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+	ret = malloc(sizeof(*ret) + MAX_SUPPORTED_EVENT_RECORDS *
 		     sizeof(ret->records[0]));
 	if (!ret)
 		return;
 	fz_rc(cxlmi_cmd_get_event_records(ep, NULL, &req, ret,
-					  CXLMI_MAX_SUPPORTED_EVENT_RECORDS));
+					  MAX_SUPPORTED_EVENT_RECORDS));
 	free(ret);
 }
 

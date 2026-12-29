@@ -148,7 +148,7 @@ is not accurate for flex arrays. Thus, it can be safely ignored.
 translate them. `src/python/gen-bindings.py` adds them instead, so that the
 module has every macro of the C headers:
 
-    - **Constants** (`CXLMI_TUNNEL_MAX_HOPS`, `CXLMI_MAX_SUPPORTED_LOGS`,
+    - **Constants** (`CXLMI_TUNNEL_MAX_HOPS`, `CXLMI_GAE_PROXY_MAX_MSG`,
       `CXLMI_MEDIA_DPA_MASK`, ...) are expanded by the C preprocessor
       against the headers and evaluated with C's integer types and
       conversions, so each has the value C gives it. `CXLMI_NO_TUNNEL` is
@@ -486,8 +486,7 @@ print(f"Device ID: 0x{ident.device_id:04x}")
 # Commands with input and output
 req = cxlmi.struct_cxlmi_cmd_get_event_records_req()
 req.event_log = 0  # Informational Event Log
-# Room for 20 (CXLMI_MAX_SUPPORTED_EVENT_RECORDS) records, the last
-# argument: see Flexible Arrays
+# Room for 20 records, the last argument: see Flexible Arrays
 room = 20
 buf = ctypes.create_string_buffer(ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get_event_records_rsp) +
                                   room * ctypes.sizeof(cxlmi.struct_cxlmi_event_record))

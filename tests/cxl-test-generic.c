@@ -8,6 +8,12 @@
 
 #include "test-common.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_EVENT_RECORDS 20
+
 TEST_DECLARE_COUNTERS;
 TEST_DECLARE_TUNNEL_CONFIG;
 
@@ -189,7 +195,7 @@ static void test_get_event_records(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_get_event_records_rsp *rsp;
 	int rc;
 
-	rsp = calloc(1, sizeof(*rsp) + CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+	rsp = calloc(1, sizeof(*rsp) + MAX_SUPPORTED_EVENT_RECORDS *
 		     sizeof(rsp->records[0]));
 	if (!rsp) {
 		TEST_FAIL("get_event_records", "allocation failed");
@@ -198,7 +204,7 @@ static void test_get_event_records(struct cxlmi_endpoint *ep)
 
 	req.event_log = 0;
 	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &req, rsp,
-					 CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+					 MAX_SUPPORTED_EVENT_RECORDS);
 	if (is_unsupported(rc)) {
 		TEST_SKIP("get_event_records", "not supported");
 		free(rsp);
@@ -243,7 +249,7 @@ static void test_clear_event_records(struct cxlmi_endpoint *ep)
 	bool log_read;
 	int rc;
 
-	log = calloc(1, sizeof(*log) + CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+	log = calloc(1, sizeof(*log) + MAX_SUPPORTED_EVENT_RECORDS *
 		     sizeof(log->records[0]));
 	req = calloc(1, sizeof(*req) + sizeof(req->handles[0]));
 	if (!log || !req) {
@@ -254,7 +260,7 @@ static void test_clear_event_records(struct cxlmi_endpoint *ep)
 	}
 	get.event_log = 0;
 	rc = cxlmi_cmd_get_event_records(ep, get_tunnel_info(), &get, log,
-					 CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+					 MAX_SUPPORTED_EVENT_RECORDS);
 	if (rc && !is_unsupported(rc)) {
 		TEST_FAIL("clear_event_records", rc_str(rc));
 		goto out;

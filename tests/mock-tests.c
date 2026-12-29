@@ -19,6 +19,15 @@
 #include <libcxlmi.h>
 #include <cxlmi/mock.h>
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_EVENT_RECORDS 20
+#define MAX_SUPPORTED_LOGS 7
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 /* the largest payload the library sends or asks for: 1 MiB */
 #define CCI_PAYLOAD_MAX	0x100000
 
@@ -9346,7 +9355,7 @@ static int test_poison_list_short_payload(void)
 {
 	uint8_t rsp[0x20 + 0x10] = {0};
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_poison_list_rsp) +
-			CXLMI_MAX_POISON_RECORDS *
+			MAX_POISON_RECORDS *
 			sizeof(struct cxlmi_media_error_record)];
 	struct cxlmi_cmd_memdev_get_poison_list_rsp *ret = (void *)ret_buf;
 	struct cxlmi_cmd_memdev_get_poison_list_req req = {
@@ -9363,7 +9372,7 @@ static int test_poison_list_short_payload(void)
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret,
-					      CXLMI_MAX_POISON_RECORDS);
+					      MAX_POISON_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
@@ -9372,14 +9381,14 @@ static int test_poison_list_short_payload(void)
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp) - 1);
 	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret,
-					      CXLMI_MAX_POISON_RECORDS);
+					      MAX_POISON_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "cut record refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	cxlmi_mock_set_response(test_ep, 0x43, 0x00, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret,
-					      CXLMI_MAX_POISON_RECORDS);
+					      MAX_POISON_RECORDS);
 	teardown();
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "full reply");
 	ASSERT_EQ(ret->media_error_record_count, 1, "one record");
@@ -9439,7 +9448,7 @@ static int test_scan_media_results_record_decode(void)
 {
 	uint8_t rsp[0x20 + 0x10] = {0};
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_scan_media_results_rsp) +
-			CXLMI_MAX_SCAN_MEDIA_RECORDS *
+			MAX_SCAN_MEDIA_RECORDS *
 			sizeof(struct cxlmi_media_error_record)] = {0};
 	struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret = (void *)ret_buf;
 	int rc;
@@ -9456,7 +9465,7 @@ static int test_scan_media_results_record_decode(void)
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 	teardown();
 
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
@@ -9483,7 +9492,7 @@ static int test_scan_media_results_short_payload(void)
 {
 	uint8_t rsp[0x20 + 0x10] = {0};
 	uint8_t ret_buf[sizeof(struct cxlmi_cmd_memdev_get_scan_media_results_rsp) +
-			CXLMI_MAX_SCAN_MEDIA_RECORDS *
+			MAX_SCAN_MEDIA_RECORDS *
 			sizeof(struct cxlmi_media_error_record)];
 	struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret = (void *)ret_buf;
 	int rc;
@@ -9497,7 +9506,7 @@ static int test_scan_media_results_short_payload(void)
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "short reply refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
@@ -9505,14 +9514,14 @@ static int test_scan_media_results_short_payload(void)
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp) - 1);
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 	ASSERT_TRUE(rc == -EPROTO, "cut record refused");
 	ASSERT_EQ(ret->media_error_record_count, 0, "count zeroed");
 
 	cxlmi_mock_set_response(test_ep, 0x43, 0x05, CXLMI_RET_SUCCESS,
 				rsp, sizeof(rsp));
 	rc = cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 	teardown();
 	ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "full reply");
 	ASSERT_EQ(ret->media_error_record_count, 1, "one record");
@@ -18277,7 +18286,7 @@ static int test_cmd_list_too_many(void)
 static int call_0400(void *ret)
 {
 	return cxlmi_cmd_get_supported_logs(test_ep, NULL, ret,
-					    CXLMI_MAX_SUPPORTED_LOGS);
+					    MAX_SUPPORTED_LOGS);
 }
 
 static int call_0405(void *ret)
@@ -18305,13 +18314,13 @@ static int call_4300(void *ret)
 	};
 
 	return cxlmi_cmd_memdev_get_poison_list(test_ep, NULL, &req, ret,
-						CXLMI_MAX_POISON_RECORDS);
+						MAX_POISON_RECORDS);
 }
 
 static int call_4305(void *ret)
 {
 	return cxlmi_cmd_memdev_get_scan_media_results(test_ep, NULL, ret,
-						       CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						       MAX_SCAN_MEDIA_RECORDS);
 }
 
 static int call_4402(void *ret)
@@ -18353,11 +18362,11 @@ static int test_cmd_list_too_many_more(void)
 		size_t count_size;	/* its width */
 		int (*call)(void *ret);
 	} cases[] = {
-		{ "0400h", 0x04, 0x00, 8, 0x14, CXLMI_MAX_SUPPORTED_LOGS, 0, 2, call_0400 },
+		{ "0400h", 0x04, 0x00, 8, 0x14, MAX_SUPPORTED_LOGS, 0, 2, call_0400 },
 		{ "0405h", 0x04, 0x05, 8, 0x14, 1, 0, 1, call_0405 },
 		{ "0500h", 0x05, 0x00, 8, 0x30, 1, 0, 2, call_0500 },
-		{ "4300h", 0x43, 0x00, 0x20, 0x10, CXLMI_MAX_POISON_RECORDS, 0x0a, 2, call_4300 },
-		{ "4305h", 0x43, 0x05, 0x20, 0x10, CXLMI_MAX_SCAN_MEDIA_RECORDS, 0x12, 2, call_4305 },
+		{ "4300h", 0x43, 0x00, 0x20, 0x10, MAX_POISON_RECORDS, 0x0a, 2, call_4300 },
+		{ "4305h", 0x43, 0x05, 0x20, 0x10, MAX_SCAN_MEDIA_RECORDS, 0x12, 2, call_4305 },
 		{ "4402h", 0x44, 0x02, 0x0c, 0x02, 1, 0x0a, 2, call_4402 },
 		{ "4801h", 0x48, 0x01, 0x10, 0x28, 1, 0, 4, call_4801 },
 		{ "4801h for none", 0x48, 0x01, 0x10, 0x28, 0, 0, 4, call_4801_none },
@@ -18458,17 +18467,17 @@ static int test_cmd_list_capacity(void)
 		uint8_t set, cmd;
 		size_t header, entry;	/* of the response */
 		size_t count_at;	/* offset of the 2-byte count */
-		size_t dflt;		/* the library's suggested room */
+		size_t dflt;		/* the room these tests give */
 		int (*call)(void *ret, size_t room);
 	} cases[] = {
 		{ "0100h", 0x01, 0x00, 0x20, 0x80, 0x14,
-		  CXLMI_MAX_SUPPORTED_EVENT_RECORDS, room_0100 },
+		  MAX_SUPPORTED_EVENT_RECORDS, room_0100 },
 		{ "0400h", 0x04, 0x00, 0x08, 0x14, 0x00,
-		  CXLMI_MAX_SUPPORTED_LOGS, room_0400 },
+		  MAX_SUPPORTED_LOGS, room_0400 },
 		{ "4300h", 0x43, 0x00, 0x20, 0x10, 0x0a,
-		  CXLMI_MAX_POISON_RECORDS, room_4300 },
+		  MAX_POISON_RECORDS, room_4300 },
 		{ "4305h", 0x43, 0x05, 0x20, 0x10, 0x12,
-		  CXLMI_MAX_SCAN_MEDIA_RECORDS, room_4305 },
+		  MAX_SCAN_MEDIA_RECORDS, room_4305 },
 	};
 	size_t i, j, t;
 	int bad = 0;
@@ -18617,7 +18626,7 @@ static int supported_logs_with(bool strict, size_t len,
 
 	pl = calloc(1, sz);
 	ret = calloc(1, sizeof(*ret) +
-		     CXLMI_MAX_SUPPORTED_LOGS * sizeof(ret->entries[0]));
+		     MAX_SUPPORTED_LOGS * sizeof(ret->entries[0]));
 	if (!pl || !ret || setup())
 		goto out;
 	pl->num_supported_log_entries = 1;
@@ -18626,7 +18635,7 @@ static int supported_logs_with(bool strict, size_t len,
 	cxlmi_mock_set_response(test_ep, 0x04, 0x00, CXLMI_RET_SUCCESS, pl,
 				len);
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, ret,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	*count = ret->num_supported_log_entries;
 	/* an entry the call returned, if it returned one */
 	*log_size = *count ? ret->entries[0].log_size : 0;
@@ -18896,7 +18905,7 @@ static int test_response_fmapi_switch_reserved_zeroed(void)
 /*
  * Class B, fewer entries than the room holds, then appended bytes that
  * still fit in it: Get Supported Logs (0400h) of one log, its buffer room
- * for CXLMI_MAX_SUPPORTED_LOGS. The bytes after the counted entry reach
+ * for MAX_SUPPORTED_LOGS. The bytes after the counted entry reach
  * the command, which takes the entry it counts and ignores the rest.
  */
 static int test_longer_reply_list_within_room(void)
@@ -18904,7 +18913,7 @@ static int test_longer_reply_list_within_room(void)
 	static union {
 		struct cxlmi_cmd_get_supported_logs_rsp rsp;
 		uint8_t buf[sizeof(struct cxlmi_cmd_get_supported_logs_rsp) +
-			    CXLMI_MAX_SUPPORTED_LOGS *
+			    MAX_SUPPORTED_LOGS *
 			    sizeof(struct cxlmi_supported_log_entry)];
 	} ret;
 	uint8_t pl[8 + 0x14 + 8];
@@ -18918,7 +18927,7 @@ static int test_longer_reply_list_within_room(void)
 	memset(&ret, 0x5a, sizeof(ret));
 	ASSERT_EQ(strict_reply(0x04, 0x00, pl, sizeof(pl)), 0, "setup");
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, &ret.rsp,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	teardown();
 	ASSERT_EQ(rc, 0, "a log, then appended bytes within the room");
 	ASSERT_EQ(ret.rsp.num_supported_log_entries, 1, "one log");
@@ -19143,7 +19152,7 @@ static int test_mock_handler_reply(void)
 	static union {
 		struct cxlmi_cmd_get_supported_logs_rsp rsp;
 		uint8_t buf[sizeof(struct cxlmi_cmd_get_supported_logs_rsp) +
-			    CXLMI_MAX_SUPPORTED_LOGS *
+			    MAX_SUPPORTED_LOGS *
 			    sizeof(((struct cxlmi_cmd_get_supported_logs_rsp *)0)->entries[0])];
 	} logs_buf;
 	struct cxlmi_cmd_get_supported_logs_rsp *logs = &logs_buf.rsp;
@@ -19200,7 +19209,7 @@ static int test_mock_handler_reply(void)
 	/* a reply under the minimum */
 	hd.answer.payload_size = 4;
 	rc = cxlmi_cmd_get_supported_logs(test_ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	ASSERT_EQ(rc, -EPROTO, "reply under the minimum");
 
 	/* a return code, and Background Operation Started */
@@ -19783,7 +19792,7 @@ static void note_handler(struct cxlmi_endpoint *ep,
 static void note_nested(struct cxlmi_endpoint *ep)
 {
 	static uint8_t evbuf[sizeof(struct cxlmi_cmd_get_event_records_rsp) +
-			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+			     MAX_SUPPORTED_EVENT_RECORDS *
 			     sizeof(struct cxlmi_event_record)];
 	struct cxlmi_cmd_get_event_records_req get = { .event_log = 0 };
 	struct cxlmi_cmd_clear_event_records_req clr = { .clear_flags = 1 };
@@ -19795,7 +19804,7 @@ static void note_nested(struct cxlmi_endpoint *ep)
 
 	nh.get_records_rc = cxlmi_cmd_get_event_records(ep, NULL, &get,
 					(void *)evbuf,
-					CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+					MAX_SUPPORTED_EVENT_RECORDS);
 	nh.clear_records_rc = cxlmi_cmd_clear_event_records(ep, NULL, &clr);
 	/* errno, which is not read, says something else each time */
 	errno = EINVAL;
@@ -20358,10 +20367,10 @@ static int test_notify_during_command(void)
 {
 	struct cxlmi_cmd_get_event_records_req get = { .event_log = 0 };
 	static uint8_t evbuf[sizeof(struct cxlmi_cmd_get_event_records_rsp) +
-			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+			     MAX_SUPPORTED_EVENT_RECORDS *
 			     sizeof(struct cxlmi_event_record)];
 	struct cxlmi_cmd_get_event_records_rsp *ev = (void *)evbuf;
-	const size_t room = CXLMI_MAX_SUPPORTED_EVENT_RECORDS;
+	const size_t room = MAX_SUPPORTED_EVENT_RECORDS;
 	int strict;
 
 	ASSERT_EQ(notify_setup(), 0, "setup failed");

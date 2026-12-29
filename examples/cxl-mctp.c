@@ -7,6 +7,12 @@
 #include <libcxlmi.h>
 #include "examples.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_POISON_RECORDS 256
+
 static int show_dc_extents(struct cxlmi_endpoint *ep);
 
 static int show_memdev_info(struct cxlmi_endpoint *ep)
@@ -524,7 +530,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 	}
 
 	plist = calloc(1, sizeof(*plist) +
-		       CXLMI_MAX_POISON_RECORDS * sizeof(plist->records[0]));
+		       MAX_POISON_RECORDS * sizeof(plist->records[0]));
 	if (!plist)
 		return -1;
 
@@ -539,7 +545,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 		}
 
 		rc[i] = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &get_poison_list_req[i],
-						  plist, CXLMI_MAX_POISON_RECORDS);
+						  plist, MAX_POISON_RECORDS);
 		if (rc[i])
 			goto out;
 		else {

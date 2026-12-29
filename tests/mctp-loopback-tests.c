@@ -44,6 +44,14 @@
 
 #include <libcxlmi.h>
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_LOGS 7
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 #ifndef AF_MCTP
 #define AF_MCTP 45
 #endif
@@ -694,11 +702,11 @@ static void test_commands(bool is_switch)
 
 	/* a response of variable length */
 	logs = calloc(1, sizeof(*logs) +
-		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
+		      MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	CHECK(rc == 0 && logs->num_supported_log_entries == 2,
 	      "get supported logs: %d, %d entries", rc,
 	      logs->num_supported_log_entries);
@@ -776,14 +784,14 @@ static void test_commands(bool is_switch)
 		      qos.backpressure_sample_interval);
 
 		/* responses as long as the records they hold, not their most */
-		poison = calloc(1, sizeof(*poison) + CXLMI_MAX_POISON_RECORDS *
+		poison = calloc(1, sizeof(*poison) + MAX_POISON_RECORDS *
 				sizeof(poison->records[0]));
-		scan = calloc(1, sizeof(*scan) + CXLMI_MAX_SCAN_MEDIA_RECORDS *
+		scan = calloc(1, sizeof(*scan) + MAX_SCAN_MEDIA_RECORDS *
 			      sizeof(scan->records[0]));
 		if (!poison || !scan)
 			die("out of memory");
 		rc = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &poison_req, poison,
-						      CXLMI_MAX_POISON_RECORDS);
+						      MAX_POISON_RECORDS);
 		CHECK(rc == 0 && poison->media_error_record_count == 1 &&
 		      (poison->poison_list_flags &
 		       CXLMI_POISON_LIST_MORE_RECORDS) &&
@@ -800,13 +808,13 @@ static void test_commands(bool is_switch)
 		      poison->poison_list_flags);
 		/* no results before a Scan Media */
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan,
-						CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						MAX_SCAN_MEDIA_RECORDS);
 		CHECK(rc == CXLMI_RET_UNSUPPORTED,
 		      "get scan media results before scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_scan_media(ep, NULL, &scan_req);
 		CHECK(rc == 0, "scan media: %d", rc);
 		rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, scan,
-						CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						MAX_SCAN_MEDIA_RECORDS);
 		CHECK(rc == 0 && scan->media_error_record_count == 1 &&
 		      (scan->scan_media_flags &
 		       CXLMI_SCAN_MEDIA_MORE_RECORDS) &&
@@ -884,11 +892,11 @@ static void test_bad_replies(void)
 	      "payload length field too large: %d", rc);
 
 	logs = calloc(1, sizeof(*logs) +
-		      CXLMI_MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
+		      MAX_SUPPORTED_LOGS * sizeof(*logs->entries));
 	if (!logs)
 		die("out of memory");
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	CHECK(rc == -EPROTO,
 	      "reply shorter than the header: %d", rc);
 	free(logs);

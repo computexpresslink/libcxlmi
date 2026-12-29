@@ -943,11 +943,6 @@ int cxlmi_cmd_set_response_msg_limit(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_request_bg_op_abort(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
 
-/*
- * A number of records a caller of cxlmi_cmd_get_event_records() may make
- * room for. It is the library's, not a limit of the specification.
- */
-#define CXLMI_MAX_SUPPORTED_EVENT_RECORDS 20
 int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_get_event_records_req *in,
@@ -1288,12 +1283,6 @@ int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
 			    struct cxlmi_tunnel_info *ti,
 			    struct cxlmi_cmd_set_timestamp_req *in);
 
-/*
- * A number of entries a caller of cxlmi_cmd_get_supported_logs() may make
- * room for: the logs CXL r4.0 Table 8-250 defines. It is the library's,
- * not a limit of the specification.
- */
-#define CXLMI_MAX_SUPPORTED_LOGS 7
 int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_get_supported_logs_rsp *ret,
@@ -1418,12 +1407,6 @@ int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_set_shutdown_state_req *in);
 
-/*
- * A number of Media Error Records a caller of
- * cxlmi_cmd_memdev_get_poison_list() may make room for. It is the
- * library's, not a limit of the specification.
- */
-#define CXLMI_MAX_POISON_RECORDS 256
 int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 					struct cxlmi_tunnel_info *ti,
 					struct cxlmi_cmd_memdev_get_poison_list_req *in,
@@ -1455,12 +1438,6 @@ int cxlmi_cmd_memdev_get_scan_media_capabilities(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_memdev_scan_media_req *in);
-/*
- * A number of Media Error Records a caller of
- * cxlmi_cmd_memdev_get_scan_media_results() may make room for. It is the
- * library's, not a limit of the specification.
- */
-#define CXLMI_MAX_SCAN_MEDIA_RECORDS 256
 int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
 				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,

@@ -1023,7 +1023,6 @@ class TestCMacros(unittest.TestCase):
     def test_constants(self):
         """Constants of #define, as C has them"""
         self.assertEqual(cxlmi.CXLMI_TUNNEL_MAX_HOPS, 8)
-        self.assertEqual(cxlmi.CXLMI_MAX_SUPPORTED_EVENT_RECORDS, 20)
         self.assertEqual(cxlmi.CXLMI_MEDIA_DPA_MASK, 0xffffffffffffffc0)
         self.assertIsNone(cxlmi.CXLMI_NO_TUNNEL)
         self.assertEqual(cxlmi.CXLMI_DEFAULT_LOGLEVEL, syslog.LOG_NOTICE)

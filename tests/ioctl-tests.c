@@ -26,6 +26,14 @@
 
 #include "fake-transport.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_LOGS 7
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 #define SENTINEL 9999	/* not an errno value: errno was not set */
 #define V FAKE_VARIABLE
 #define RAW 2
@@ -201,17 +209,17 @@ static void test_mainline(void)
 	      "Get LSA: in %u out %u", fake.send_in_size, fake.send_out_size);
 
 	/* a variable output: as large as the caller has room for */
-	logs = calloc(1, sizeof(*logs) + (CXLMI_MAX_SUPPORTED_LOGS + 2) *
+	logs = calloc(1, sizeof(*logs) + (MAX_SUPPORTED_LOGS + 2) *
 		      sizeof(logs->entries[0]));
 	if (!logs)
 		exit(1);
 	fake.inner_pl_len = 8;
 	fake.inner_pl = (const uint8_t[8]) { 0 };
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS + 2);
+					  MAX_SUPPORTED_LOGS + 2);
 	check(rc == 0, "Get Supported Logs: rc %d", rc);
 	check_sent("Get Supported Logs", 3, 0x0400);
-	check(fake.send_out_size == 8 + (CXLMI_MAX_SUPPORTED_LOGS + 2) * 0x14,
+	check(fake.send_out_size == 8 + (MAX_SUPPORTED_LOGS + 2) * 0x14,
 	      "Get Supported Logs: out %u", fake.send_out_size);
 	fake.inner_pl = NULL;
 	free(logs);
@@ -555,7 +563,7 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 	case 0x0400:
 		return cxlmi_cmd_get_supported_logs(ep, NULL,
 				RSP(cxlmi_cmd_get_supported_logs_rsp),
-				CXLMI_MAX_SUPPORTED_LOGS);
+				MAX_SUPPORTED_LOGS);
 	case 0x0200:
 		return cxlmi_cmd_get_fw_info(ep, NULL,
 				RSP(cxlmi_cmd_get_fw_info_rsp));
@@ -595,7 +603,7 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 		return cxlmi_cmd_memdev_get_poison_list(ep, NULL,
 				REQ(cxlmi_cmd_memdev_get_poison_list_req),
 				RSP(cxlmi_cmd_memdev_get_poison_list_rsp),
-				CXLMI_MAX_POISON_RECORDS);
+				MAX_POISON_RECORDS);
 	case 0x4301:
 		return cxlmi_cmd_memdev_inject_poison(ep, NULL,
 				REQ(cxlmi_cmd_memdev_inject_poison_req));
@@ -612,7 +620,7 @@ static int send_opcode(struct cxlmi_endpoint *ep, uint16_t opcode)
 	case 0x4305:
 		return cxlmi_cmd_memdev_get_scan_media_results(ep, NULL,
 			RSP(cxlmi_cmd_memdev_get_scan_media_results_rsp),
-			CXLMI_MAX_SCAN_MEDIA_RECORDS);
+			MAX_SCAN_MEDIA_RECORDS);
 	case 0x0300:
 		return cxlmi_cmd_get_timestamp(ep, NULL,
 				RSP(cxlmi_cmd_get_timestamp_rsp));
@@ -781,14 +789,14 @@ static void test_raw_payload_max(void)
 
 	/* a named command: as it was, payload_max not read */
 	fake.payload_max_hits = 0;
-	logs = calloc(1, sizeof(*logs) + CXLMI_MAX_SUPPORTED_LOGS *
+	logs = calloc(1, sizeof(*logs) + MAX_SUPPORTED_LOGS *
 		      sizeof(logs->entries[0]));
 	if (!logs)
 		exit(1);
 	fake.inner_pl_len = 8;
 	fake.inner_pl = (const uint8_t[8]) { 0 };
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	check(rc == 0 && fake.payload_max_hits == 0,
 	      "named: rc %d, payload_max read %d times", rc,
 	      fake.payload_max_hits);
@@ -845,7 +853,7 @@ static void test_short_list(void)
 		memset(rsp_buf, 0xff, sizeof(rsp_buf));
 		fake.inner_pl_len = logs_cases[i].len;
 		rc = cxlmi_cmd_get_supported_logs(ep, NULL, logs,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 		check(rc == logs_cases[i].rc &&
 		      logs->num_supported_log_entries == logs_cases[i].n,
 		      "Get Supported Logs, %zu bytes: rc %d, %u entries",

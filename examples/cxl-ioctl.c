@@ -7,6 +7,14 @@
 #include <libcxlmi.h>
 #include "examples.h"
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_LOGS 7
+#define MAX_POISON_RECORDS 256
+#define MAX_SCAN_MEDIA_RECORDS 256
+
 #define CXL_LUPWT 70U
 #define CXL_DOTPWT 10
 #define CXL_DUTPWT 30
@@ -197,12 +205,12 @@ static int play_with_scan_media(struct cxlmi_endpoint *ep)
 	sleep(rsp.estimated_scan_media_time);
 
 	results = calloc(1, sizeof(*results) +
-			 CXLMI_MAX_SCAN_MEDIA_RECORDS * sizeof(results->records[0]));
+			 MAX_SCAN_MEDIA_RECORDS * sizeof(results->records[0]));
 	if (!results)
 		return -1;
 
 	rc = cxlmi_cmd_memdev_get_scan_media_results(ep, NULL, results,
-						     CXLMI_MAX_SCAN_MEDIA_RECORDS);
+						     MAX_SCAN_MEDIA_RECORDS);
 
 	if(rc){
 		free(results);
@@ -254,12 +262,12 @@ static int get_device_logs(struct cxlmi_endpoint *ep)
 	struct cxlmi_cmd_get_supported_logs_rsp *gsl;
 
 	gsl = calloc(1, sizeof(*gsl) +
-		     CXLMI_MAX_SUPPORTED_LOGS * sizeof(*gsl->entries));
+		     MAX_SUPPORTED_LOGS * sizeof(*gsl->entries));
 	if (!gsl)
 		return -1;
 
 	rc = cxlmi_cmd_get_supported_logs(ep, NULL, gsl,
-					  CXLMI_MAX_SUPPORTED_LOGS);
+					  MAX_SUPPORTED_LOGS);
 	if (rc)
 		goto done;
 
@@ -439,7 +447,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 	}
 
 	plist = calloc(1, sizeof(*plist) +
-		       CXLMI_MAX_POISON_RECORDS * sizeof(plist->records[0]));
+		       MAX_POISON_RECORDS * sizeof(plist->records[0]));
 	if (!plist)
 		return -1;
 
@@ -453,7 +461,7 @@ static int play_with_poison_mgmt(struct cxlmi_endpoint *ep)
 		}
 
 		rc[i] = cxlmi_cmd_memdev_get_poison_list(ep, NULL, &get_poison_list_req[i],
-						  plist, CXLMI_MAX_POISON_RECORDS);
+						  plist, MAX_POISON_RECORDS);
 		if (rc[i])
 			goto out;
 		else {

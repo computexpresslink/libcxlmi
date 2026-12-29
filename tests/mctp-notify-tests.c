@@ -61,6 +61,12 @@
 
 #include <libcxlmi.h>
 
+/*
+ * The room given for a list the request cannot limit: the caller's to
+ * choose, and no limit of the library or of the specification
+ */
+#define MAX_SUPPORTED_EVENT_RECORDS 20
+
 #ifndef AF_MCTP
 #define AF_MCTP 45
 #endif
@@ -547,7 +553,7 @@ static void test_during_command(void)
 {
 	struct cxlmi_cmd_get_event_records_req get = { .event_log = 0 };
 	static uint8_t evbuf[sizeof(struct cxlmi_cmd_get_event_records_rsp) +
-			     CXLMI_MAX_SUPPORTED_EVENT_RECORDS *
+			     MAX_SUPPORTED_EVENT_RECORDS *
 			     sizeof(struct cxlmi_event_record)];
 	struct cxlmi_ctx *ctx = new_ctx();
 	struct cxlmi_endpoint *ep;
@@ -564,7 +570,7 @@ static void test_during_command(void)
 
 	ctl(CTL_NOTIFY_ON_0100, 0x0002);
 	rc = cxlmi_cmd_get_event_records(ep, NULL, &get, (void *)evbuf,
-					 CXLMI_MAX_SUPPORTED_EVENT_RECORDS);
+					 MAX_SUPPORTED_EVENT_RECORDS);
 	CHECK(rc == 0, "Get Event Records: %d (%s)", rc, strerror(-rc));
 	CHECK(obs_find('N', 0x0106, WAIT_MS, &o) && !o.err,
 	      "0106h not sent first");
