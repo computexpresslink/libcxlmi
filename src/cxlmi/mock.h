@@ -223,8 +223,9 @@ enum cxlmi_mock_bad {
 
 /**
  * struct cxlmi_mock_rsp - A mock endpoint handler's answer to a request.
- * @size: sizeof(struct cxlmi_mock_rsp) in the library that made it: the
- *        handler must not write a field that ends beyond it
+ * @size: Where the last field of struct cxlmi_mock_rsp ends in the library
+ *        that made it, which is less than its sizeof() where padding
+ *        follows: the handler must not write a field that ends beyond it
  * @action: What to do, &enum cxlmi_mock_action
  * @rc: The reply's return code, &enum cxlmi_cmd_retcode
  * @payload: The reply's payload, NULL for none

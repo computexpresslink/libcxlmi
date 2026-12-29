@@ -352,6 +352,16 @@ static int mock_wire_reply(struct cxlmi_endpoint *ep,
 }
 
 /*
+ * What the handler is told the answer's size is: the end of its last
+ * field, and not sizeof(), which counts the padding after it. A field a
+ * later release appends may start in that padding, and a handler built for
+ * it would take this library to have the field.
+ */
+#define MOCK_RSP_SIZE							\
+	(offsetof(struct cxlmi_mock_rsp, delay_ms) +			\
+	 sizeof(((struct cxlmi_mock_rsp *)0)->delay_ms))
+
+/*
  * Internal: ask the handler about a request. Returns false to go on to the
  * queued responses, or true with what the command returns in *rc.
  */
@@ -377,7 +387,7 @@ static bool mock_ask_handler(struct cxlmi_endpoint *ep,
 		.rsp_fixed = rsp_msg_sz == rsp_msg_sz_min,
 		.seq = mock->commands_sent,
 	};
-	struct cxlmi_mock_rsp rsp = { .size = sizeof(rsp) };
+	struct cxlmi_mock_rsp rsp = { .size = MOCK_RSP_SIZE };
 
 	mock->handler(ep, &req, &rsp, mock->handler_priv);
 	*delay_ms = rsp.delay_ms;

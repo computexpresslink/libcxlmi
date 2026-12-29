@@ -19079,7 +19079,10 @@ static int test_mock_handler_pass(void)
 	ASSERT_EQ(hd.calls, 1, "the handler was asked");
 	ASSERT_TRUE(hd.priv == &hd, "priv");
 	ASSERT_EQ(hd.req.size, sizeof(struct cxlmi_mock_req), "req size");
-	ASSERT_EQ(hd.rsp_size, sizeof(struct cxlmi_mock_rsp), "rsp size");
+	/* the end of the last field: tail padding is not counted, as a
+	 * field a later release appends there would be claimed by it */
+	ASSERT_EQ(hd.rsp_size, offsetof(struct cxlmi_mock_rsp, delay_ms) +
+		  sizeof(((struct cxlmi_mock_rsp *)0)->delay_ms), "rsp size");
 	ASSERT_EQ(hd.req.command_set, 0x00, "command set");
 	ASSERT_EQ(hd.req.command, 0x01, "command");
 	ASSERT_EQ(hd.req.payload_size, 0, "no request payload");
