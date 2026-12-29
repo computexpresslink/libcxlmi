@@ -26126,7 +26126,8 @@ static int test_cmd_set_gam_buffer_error(void)
  * GFD Enhanced Event Notification (0107h): the 28h-byte input of CXL r4.0
  * Table 8-238, little-endian. PBR_ID and RPID keep bits 11:0 (a PID is 12
  * bits, Table 3-10), Memory Req Opcode bits 3:0, Flags bits 5:1; byte 1Bh
- * is reserved. Event, the type, the trigger and the GrpID go as given.
+ * is reserved. Event, the type and the GrpID go as given, and so does the
+ * trigger of GFD Extent List Change, which Table 8-240 has no row for.
  */
 static int test_cmd_gfd_enhanced_event_notification(void)
 {
@@ -26181,6 +26182,65 @@ static int test_cmd_gfd_enhanced_event_notification(void)
 	ASSERT_TRUE(read_le64(&payload[0x20]) == 0x0102030405060708ULL,
 		    "Timestamp at 20h");
 	ASSERT_EQ(req.pbr_id, 0xf123, "the caller's input changed");
+	return 0;
+}
+
+/*
+ * the Notification Type Trigger: of FFh, the bits that CXL r4.0 Table
+ * 8-240 defines for the type; a type with no row there, Extent List
+ * Change or a reserved one, has it as given
+ */
+static int test_cmd_gfd_enhanced_event_notification_trigger(void)
+{
+	static const struct {
+		uint8_t type;
+		uint8_t trigger;
+	} t[] = {
+		{ CXLMI_GFD_NOTIFY_TYPE_NO_OP, 0x00 },
+		{ CXLMI_GFD_NOTIFY_TYPE_STANDARD_EVENT, 0x00 },
+		{ CXLMI_GFD_NOTIFY_TYPE_ACCESS_ERROR, 0x0f },
+		{ CXLMI_GFD_NOTIFY_TYPE_UNRECOGNIZED_REQUEST, 0x03 },
+		{ CXLMI_GFD_NOTIFY_TYPE_UNEXPECTED_PACKET, 0x00 },
+		{ CXLMI_GFD_NOTIFY_TYPE_INVALID_INPUT, 0x00 },
+		{ CXLMI_GFD_NOTIFY_TYPE_PERSISTENT_FLUSH_FAILURE, 0x07 },
+		{ CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_NON_FATAL, 0x0f },
+		{ CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_FATAL, 0x03 },
+		{ CXLMI_GFD_NOTIFY_TYPE_HEALTH_ALERTS, 0x1f },
+		{ CXLMI_GFD_NOTIFY_TYPE_EXTENT_LIST_CHANGE, 0xff },
+		{ 0x0b, 0xff },
+		{ 0xff, 0xff },
+	};
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(t); i++) {
+		struct cxlmi_cmd_gfd_enhanced_event_notification_req req = {
+			.notification_type = t[i].type,
+			.trigger = 0xff,
+		};
+		uint8_t payload[0x40];
+		size_t payload_size = sizeof(payload);
+		int rc;
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x01, 0x07,
+					CXLMI_RET_SUCCESS, NULL, 0);
+		rc = cxlmi_cmd_gfd_enhanced_event_notification(test_ep, NULL,
+							       &req);
+		cxlmi_mock_get_last_command(test_ep, NULL, NULL, payload,
+					    &payload_size);
+		teardown();
+
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		ASSERT_EQ(payload_size, 0x28, "request payload is 28h bytes");
+		ASSERT_EQ(payload[0x04], t[i].type, "the type, as given");
+		if (payload[0x05] != t[i].trigger) {
+			fprintf(stderr,
+				"\n    ASSERT FAILED: type %02xh: trigger %02xh, expected %02xh\n",
+				t[i].type, payload[0x05], t[i].trigger);
+			return 1;
+		}
+		ASSERT_EQ(req.trigger, 0xff, "the caller's input changed");
+	}
 	return 0;
 }
 
@@ -27007,6 +27067,7 @@ int main(void)
 	RUN_TEST(test_cmd_set_gam_buffer_masks);
 	RUN_TEST(test_cmd_set_gam_buffer_error);
 	RUN_TEST(test_cmd_gfd_enhanced_event_notification);
+	RUN_TEST(test_cmd_gfd_enhanced_event_notification_trigger);
 	RUN_TEST(test_cmd_gfd_enhanced_event_notification_pbr_id);
 	RUN_TEST(test_cmd_gfd_enhanced_event_notification_error);
 	RUN_TEST(test_cmd_gfd_to_gae_enhanced_event_notification);

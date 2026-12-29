@@ -638,6 +638,32 @@ CXLMI_EXPORT int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 #define GFD_NOTIFY_FLAGS	0x003e
 #define GFD_TO_GAE_NOTIFY_FLAGS	0x002e
 
+/*
+ * CXL r4.0 Table 8-240: the bits of the Notification Type Trigger that are
+ * defined for each GFD Notification Type, the others being reserved. A type
+ * with no row in the table, GFD Extent List Change or a reserved encoding,
+ * has no bit that the table reserves: its trigger goes as given.
+ */
+static uint8_t gfd_notify_trigger_defined(uint8_t type)
+{
+	static const uint8_t defined[] = {
+		[CXLMI_GFD_NOTIFY_TYPE_NO_OP]			= 0x00,
+		[CXLMI_GFD_NOTIFY_TYPE_STANDARD_EVENT]		= 0x00,
+		[CXLMI_GFD_NOTIFY_TYPE_ACCESS_ERROR]		= 0x0f,
+		[CXLMI_GFD_NOTIFY_TYPE_UNRECOGNIZED_REQUEST]	= 0x03,
+		[CXLMI_GFD_NOTIFY_TYPE_UNEXPECTED_PACKET]	= 0x00,
+		[CXLMI_GFD_NOTIFY_TYPE_INVALID_INPUT]		= 0x00,
+		[CXLMI_GFD_NOTIFY_TYPE_PERSISTENT_FLUSH_FAILURE] = 0x07,
+		[CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_NON_FATAL]	= 0x0f,
+		[CXLMI_GFD_NOTIFY_TYPE_EXEC_FAILURE_FATAL]	= 0x03,
+		[CXLMI_GFD_NOTIFY_TYPE_HEALTH_ALERTS]		= 0x1f,
+	};
+
+	if (type >= ARRAY_SIZE(defined))
+		return 0xff;
+	return defined[type];
+}
+
 CXLMI_EXPORT int cxlmi_cmd_gfd_enhanced_event_notification(
 	struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_gfd_enhanced_event_notification_req *in)
@@ -669,7 +695,8 @@ CXLMI_EXPORT int cxlmi_cmd_gfd_enhanced_event_notification(
 	req_pl->pbr_id = cpu_to_le16(in->pbr_id & CXLMI_PBR_PID_MASK);
 	req_pl->events = cpu_to_le16(in->events & CXLMI_EVENT_NOTIFY_DEFINED);
 	req_pl->notification_type = in->notification_type;
-	req_pl->trigger = in->trigger;
+	req_pl->trigger = in->trigger &
+		gfd_notify_trigger_defined(in->notification_type);
 	req_pl->rpid = cpu_to_le16(in->rpid & CXLMI_PBR_PID_MASK);
 	req_pl->dpa = cpu_to_le64(in->dpa);
 	req_pl->hpa = cpu_to_le64(in->hpa);
