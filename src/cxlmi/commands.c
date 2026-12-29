@@ -45,6 +45,24 @@ static bool cci_req_data_fits(struct cxlmi_endpoint *ep, const char *what,
 }
 
 /*
+ * Whether a response of @hdr bytes followed by the @data_sz bytes of data
+ * the caller asks for is one the library asks for (CCI_MAX_PAYLOAD): the
+ * response buffer is sized by their sum, which more would wrap in a 32-bit
+ * size_t, leaving the buffer shorter than what is read from it.
+ */
+static bool cci_rsp_data_fits(struct cxlmi_endpoint *ep, const char *what,
+			      size_t hdr, uint32_t data_sz)
+{
+	if (data_sz <= CCI_MAX_PAYLOAD - hdr)
+		return true;
+
+	cxlmi_msg(ep->ctx, LOG_ERR,
+		  "%s: %u bytes of data do not fit in a response\n",
+		  what, data_sz);
+	return false;
+}
+
+/*
  * A 2's complement 16-bit field (the temperatures of CXL r4.0 Tables 8-315
  * to 8-317), byte-swapped as the unsigned value of its bits: converting a
  * uint16_t above 7FFFh to int16_t is implementation-defined, copying the
@@ -994,6 +1012,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_log(struct cxlmi_endpoint *ep,
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
 
+	if (!cci_rsp_data_fits(ep, "Get Log", 0, in->length))
+		return -EINVAL;
+
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
 	if (!req)
@@ -1034,6 +1055,9 @@ CXLMI_EXPORT int cxlmi_cmd_get_log_cel(struct cxlmi_endpoint *ep,
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 0x18);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 4);
+
+	if (!cci_rsp_data_fits(ep, "Get Log", 0, in->length))
+		return -EINVAL;
 
 	req_sz = sizeof(*req) + sizeof(*in);
 	req = calloc(1, req_sz);
@@ -1247,6 +1271,10 @@ CXLMI_EXPORT int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
 	CXLMI_BUILD_BUG_ON(sizeof(*ret) != 8);
 	CXLMI_BUILD_BUG_ON(sizeof(ret->supported_feature_entries[0]) != 0x30);
+
+	if (!cci_rsp_data_fits(ep, "Get Supported Features", sizeof(*rsp_pl),
+			       in->count))
+		return -EINVAL;
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);
@@ -1763,6 +1791,9 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_lsa(struct cxlmi_endpoint *ep,
 	int rc;
 
 	CXLMI_BUILD_BUG_ON(sizeof(*in) != 8);
+
+	if (!cci_rsp_data_fits(ep, "Get LSA", 0, in->length))
+		return -EINVAL;
 
 	req_sz = sizeof(*req) + sizeof(*req_pl);
 	req = calloc(1, req_sz);

@@ -16904,7 +16904,8 @@ static int test_endian_get_supported_features_request(void)
 	uint8_t cmd_set, cmd;
 	int rc;
 
-	req.count = 0x12345678;
+	/* no more than a response carries, or it is not sent */
+	req.count = 0x000C5678;
 	req.starting_feature_index = 0xBEEF;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
@@ -16920,11 +16921,11 @@ static int test_endian_get_supported_features_request(void)
 	ASSERT_EQ(cmd_set, 0x05, "wrong command set");
 	ASSERT_EQ(cmd, 0x00, "wrong command");
 
-	/* count: 0x12345678 -> 78 56 34 12 (32-bit LE at offset 0) */
+	/* count: 0x000C5678 -> 78 56 0C 00 (32-bit LE at offset 0) */
 	ASSERT_EQ(cmd_payload[0], 0x78, "count byte 0 wrong");
 	ASSERT_EQ(cmd_payload[1], 0x56, "count byte 1 wrong");
-	ASSERT_EQ(cmd_payload[2], 0x34, "count byte 2 wrong");
-	ASSERT_EQ(cmd_payload[3], 0x12, "count byte 3 wrong");
+	ASSERT_EQ(cmd_payload[2], 0x0C, "count byte 2 wrong");
+	ASSERT_EQ(cmd_payload[3], 0x00, "count byte 3 wrong");
 
 	/* starting_feature_index: 0xBEEF -> EF BE (16-bit LE at offset 4) */
 	ASSERT_EQ(cmd_payload[4], 0xEF, "starting_feature_index byte 0 wrong");
@@ -19019,6 +19020,77 @@ static int test_longer_reply_requested_length(void)
 		teardown();
 		ASSERT_EQ(rc, -EPROTO, "fewer bytes than Length");
 	}
+	return 0;
+}
+
+/*
+ * A Length or Count is asked for in a response of the header and that many
+ * bytes: Get Log (0401h), of raw data and of the CEL, Get LSA (4102h) and
+ * Get Supported Features (0500h) send the largest a response can carry,
+ * CCI_PAYLOAD_MAX with the 8-byte header of 0500h, and refuse one byte
+ * more, or a value that would wrap the size, before sending.
+ */
+static int test_requested_length_limit(void)
+{
+	static const uint32_t over[] = { 1, UINT32_MAX - CCI_PAYLOAD_MAX };
+	uint8_t *pl, *ret;
+	unsigned int sent;
+	size_t i;
+	int rc, c;
+
+	pl = calloc(1, CCI_PAYLOAD_MAX);
+	/* a byte more than the largest, should one byte more be sent */
+	ret = malloc(CCI_PAYLOAD_MAX + 1);
+	if (!pl || !ret) {
+		free(pl);
+		free(ret);
+		ASSERT_TRUE(0, "allocation failed");
+	}
+	for (c = 0; c < 4; c++) {
+		struct cxlmi_cmd_get_log_req log = { .length = CCI_PAYLOAD_MAX };
+		struct cxlmi_cmd_memdev_get_lsa_req lsa = { .length = CCI_PAYLOAD_MAX };
+		struct cxlmi_cmd_get_supported_features_req sf = {
+			.count = CCI_PAYLOAD_MAX - 8,
+		};
+		uint8_t set = c == 2 ? 0x41 : c == 3 ? 0x05 : 0x04;
+		uint8_t cmd = c == 2 ? 0x02 : c == 3 ? 0x00 : 0x01;
+
+		for (i = 0; i <= ARRAY_SIZE(over); i++) {
+			if (setup()) {
+				free(pl);
+				free(ret);
+				ASSERT_TRUE(0, "setup failed");
+			}
+			/* Length bytes; of 0500h the header alone, no entry */
+			cxlmi_mock_set_response(test_ep, set, cmd,
+						CXLMI_RET_SUCCESS, pl,
+						c == 3 ? 8 : CCI_PAYLOAD_MAX);
+			if (i) {
+				log.length = CCI_PAYLOAD_MAX + over[i - 1];
+				lsa.length = log.length;
+				sf.count = log.length - 8;
+			}
+			rc = c == 0 ? cxlmi_cmd_get_log(test_ep, NULL, &log, ret) :
+			     c == 1 ? cxlmi_cmd_get_log_cel(test_ep, NULL, &log,
+							    (void *)ret) :
+			     c == 2 ? cxlmi_cmd_memdev_get_lsa(test_ep, NULL,
+							       &lsa, ret) :
+				      cxlmi_cmd_get_supported_features(test_ep,
+						NULL, &sf, (void *)ret);
+			cxlmi_mock_get_stats(test_ep, &sent, NULL);
+			teardown();
+			if (rc != (i ? -EINVAL : 0) || sent != (i ? 0 : 1)) {
+				fprintf(stderr,
+					"\n    ASSERT FAILED: %02x%02xh, %u more than the largest: rc %d, %u sent\n",
+					set, cmd, i ? over[i - 1] : 0, rc, sent);
+				free(pl);
+				free(ret);
+				return 1;
+			}
+		}
+	}
+	free(pl);
+	free(ret);
 	return 0;
 }
 
@@ -26754,6 +26826,7 @@ int main(void)
 	RUN_TEST(test_response_fmapi_switch_reserved_zeroed);
 	RUN_TEST(test_longer_reply_list_within_room);
 	RUN_TEST(test_longer_reply_requested_length);
+	RUN_TEST(test_requested_length_limit);
 	RUN_TEST(test_longer_reply_data);
 
 	TEST_SUITE("Mock Handler");
