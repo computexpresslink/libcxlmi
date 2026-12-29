@@ -493,6 +493,7 @@ The library's internal logging is set up when the context is created, to
 - [Event Notifications](docs/Notifications.md)
 - [Python Bindings](docs/Python.md)
 - [Testing](docs/Testing.md)
+- [Release Notes](docs/Release-Notes.md)
 
 ## FAQ
 
