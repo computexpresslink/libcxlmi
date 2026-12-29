@@ -26,6 +26,15 @@
 #include "fake-transport.h"
 #include "test-common.h"
 
+/* The endpoint's timeout, in ms */
+static unsigned int ep_timeout(struct cxlmi_endpoint *ep)
+{
+	unsigned int ms = 0;
+
+	cxlmi_endpoint_get_timeout(ep, &ms);
+	return ms;
+}
+
 /* the cxl-test-* programs' -P, -p, -l and -m options */
 TEST_DECLARE_TUNNEL_CONFIG;
 
@@ -830,7 +839,7 @@ static void test_short_send(struct env *e)
  */
 static void test_wrong_tag(struct env *e)
 {
-	unsigned int timeout = cxlmi_endpoint_get_timeout(e->ep[T_MCTP]);
+	unsigned int timeout = ep_timeout(e->ep[T_MCTP]);
 	struct cxlmi_cmd_identify_rsp id;
 	int t, rc, d, want;
 	size_t i;
@@ -903,7 +912,7 @@ static void test_hop_tags(struct env *e)
 static void test_late_reply(struct env *e)
 {
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
-	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	unsigned int timeout = ep_timeout(ep);
 	struct cxlmi_cmd_identify_rsp id;
 	int rc, n;
 	size_t i;
@@ -976,7 +985,7 @@ static void test_late_reply(struct env *e)
 static void test_stream_of_other_replies(struct env *e)
 {
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
-	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	unsigned int timeout = ep_timeout(ep);
 	struct cxlmi_cmd_identify_rsp id;
 	struct timespec t0, t1;
 	int rc;
@@ -1538,34 +1547,34 @@ static void test_cxlio_mem_request_length(struct env *e)
 static void test_timeout_limits(struct env *e)
 {
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
-	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	unsigned int timeout = ep_timeout(ep);
 	int rc;
 
 	check(timeout > 2000 && timeout <= 6000,
 	      "mctp default timeout %u ms", timeout);
 
 	rc = cxlmi_endpoint_set_timeout(ep, 2500);
-	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 2500,
+	check(rc == 0 && ep_timeout(ep) == 2500,
 	      "mctp timeout 2500 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 6000);
-	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 6000,
+	check(rc == 0 && ep_timeout(ep) == 6000,
 	      "mctp timeout 6000 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 6001);
-	check(rc == -EINVAL && cxlmi_endpoint_get_timeout(ep) == 6000,
+	check(rc == -EINVAL && ep_timeout(ep) == 6000,
 	      "mctp timeout 6001 ms: rc=%d, now %u", rc,
-	      cxlmi_endpoint_get_timeout(ep));
+	      ep_timeout(ep));
 	rc = cxlmi_endpoint_set_timeout(ep, 0x80000000u);
-	check(rc == -EINVAL && cxlmi_endpoint_get_timeout(ep) == 6000,
+	check(rc == -EINVAL && ep_timeout(ep) == 6000,
 	      "mctp timeout 2^31 ms: rc=%d", rc);
 	rc = cxlmi_endpoint_set_timeout(ep, 0);
-	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 0,
+	check(rc == 0 && ep_timeout(ep) == 0,
 	      "mctp timeout 0 (none): rc=%d", rc);
 	cxlmi_endpoint_set_timeout(ep, timeout);
 
 	ep = e->ep[T_IOCTL];
-	timeout = cxlmi_endpoint_get_timeout(ep);
+	timeout = ep_timeout(ep);
 	rc = cxlmi_endpoint_set_timeout(ep, 10000);
-	check(rc == 0 && cxlmi_endpoint_get_timeout(ep) == 10000,
+	check(rc == 0 && ep_timeout(ep) == 10000,
 	      "ioctl timeout 10000 ms: rc=%d", rc);
 	cxlmi_endpoint_set_timeout(ep, timeout);
 }
@@ -3329,7 +3338,7 @@ static void test_gae_proxy_timeout(struct env *e)
 		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
 	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
 	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
-	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	unsigned int timeout = ep_timeout(ep);
 	const uint8_t *rsp = proxy_buf + CXLMI_PROXY_BUFFER_RSP_OFFSET;
 	struct timespec t0, t1;
 	size_t len, i;
@@ -3394,7 +3403,7 @@ static void test_gae_proxy_long_timeout(struct env *e)
 		{ CXLMI_TUNNEL_HOP_GAE_PROXY, 0x45 });
 	struct cxlmi_cmd_memdev_identify_gfd_rsp gfd;
 	struct cxlmi_endpoint *ep = e->ep[T_IOCTL];
-	unsigned int timeout = cxlmi_endpoint_get_timeout(ep);
+	unsigned int timeout = ep_timeout(ep);
 	int rc;
 
 	if (proxy_set(ep, CXLMI_PROXY_BUFFER_SIZE) ||
@@ -3403,8 +3412,8 @@ static void test_gae_proxy_long_timeout(struct env *e)
 		check(false, "proxy buffer, FM-API, timeout");
 		return;
 	}
-	check(cxlmi_endpoint_get_timeout(ep) == 0x80000000u,
-	      "ioctl timeout 2^31 ms: %u", cxlmi_endpoint_get_timeout(ep));
+	check(ep_timeout(ep) == 0x80000000u,
+	      "ioctl timeout 2^31 ms: %u", ep_timeout(ep));
 	fake_reset();
 	fake.gae = 1;
 	fake.gae_busy = 2;
@@ -3909,7 +3918,7 @@ static void test_reply_status(struct env *e)
 	}
 
 	/* none from a proxy thread that timed out, and was cancelled */
-	n = cxlmi_endpoint_get_timeout(e->ep[T_MCTP]);
+	n = ep_timeout(e->ep[T_MCTP]);
 	cxlmi_endpoint_set_timeout(e->ep[T_MCTP], 50);
 	fake_reset();
 	fake.gae = 1;

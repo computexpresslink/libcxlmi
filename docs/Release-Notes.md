@@ -106,7 +106,9 @@ snapshot of the main branch needs these changes:
 - `struct cxlmi_tunnel_hop` is no longer packed: compare two paths with
   `cxlmi_tunnel_equal()`, not `memcmp()`.
 - An endpoint's timeout is unsigned, in `cxlmi_endpoint_set_timeout()` and
-  `cxlmi_endpoint_get_timeout()`.
+  `cxlmi_endpoint_get_timeout()`. The latter returns 0 or a negative errno,
+  and gives the timeout through a pointer: 0 is a timeout, and was also
+  what it returned for no endpoint.
 - The library's file name and SONAME changed to `libcxlmi.so.1`: relink.
 
 ### Known limits

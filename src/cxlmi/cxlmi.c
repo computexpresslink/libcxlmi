@@ -285,14 +285,14 @@ CXLMI_EXPORT void *cxlmi_endpoint_get_userdata(const struct cxlmi_endpoint *ep)
 	return ep->userdata;
 }
 
-CXLMI_EXPORT unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep)
+CXLMI_EXPORT int cxlmi_endpoint_get_timeout(const struct cxlmi_endpoint *ep,
+					    unsigned int *timeout_ms)
 {
-	if (!ep) {
-		errno = EINVAL;
-		return 0;
-	}
+	if (!ep || !timeout_ms)
+		return -EINVAL;
 
-	return ep->timeout_ms;
+	*timeout_ms = ep->timeout_ms;
+	return 0;
 }
 
 static bool cxlmi_ep_has_quirk(struct cxlmi_endpoint *ep, unsigned long quirk)

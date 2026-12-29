@@ -3887,14 +3887,26 @@ static int test_endpoint_userdata(void)
 /* A mock endpoint is not held to the MCTP transport's timeout limit */
 static int test_mock_timeout(void)
 {
-	unsigned int timeout;
+	unsigned int timeout = 0;
 
 	ASSERT_EQ(setup(), 0, "setup failed");
-	timeout = cxlmi_endpoint_get_timeout(test_ep);
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep, &timeout), 0, "get");
 	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, timeout), 0,
 		  "setting the default back");
 	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 10000), 0, "10000 ms");
-	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep), 10000, "timeout");
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep, &timeout), 0, "get");
+	ASSERT_EQ(timeout, 10000, "timeout");
+	/* 0 waits for ever: a timeout, and told apart from a failure */
+	ASSERT_EQ(cxlmi_endpoint_set_timeout(test_ep, 0), 0, "0 ms");
+	timeout = 1;
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep, &timeout), 0, "get 0");
+	ASSERT_EQ(timeout, 0, "timeout of 0");
+	timeout = 77;
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(NULL, &timeout), -EINVAL,
+		  "no endpoint");
+	ASSERT_EQ(timeout, 77, "left as it was");
+	ASSERT_EQ(cxlmi_endpoint_get_timeout(test_ep, NULL), -EINVAL,
+		  "nowhere to put it");
 	ASSERT_EQ(cxlmi_endpoint_set_timeout(NULL, 1000), -EINVAL, "no endpoint");
 	teardown();
 	return 0;

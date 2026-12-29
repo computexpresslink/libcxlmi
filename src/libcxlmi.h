@@ -184,12 +184,13 @@ int cxlmi_endpoint_probe(struct cxlmi_endpoint *ep);
  * cxlmi_endpoint_get_timeout - get the current timeout value for CXL
  * responses
  * @ep: endpoint object
+ * @timeout_ms: Where to put the timeout, in milliseconds; 0 waits for ever
  *
- * Returns the current timeout value, in milliseconds, for this endpoint.
- * For no @ep, it returns 0 with errno set to EINVAL: an unsigned value
- * cannot be a negative errno.
+ * Return: 0, or -EINVAL if @ep or @timeout_ms is NULL; @timeout_ms is then
+ * left as it was.
  */
-unsigned int cxlmi_endpoint_get_timeout(struct cxlmi_endpoint *ep);
+int cxlmi_endpoint_get_timeout(const struct cxlmi_endpoint *ep,
+			       unsigned int *timeout_ms);
 
 /**
  * cxlmi_endpoint_set_timeout - set a timeout for CXL responses

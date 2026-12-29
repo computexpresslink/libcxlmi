@@ -40,12 +40,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = 'src/cxlmi'
 HEADERS = ['src/libcxlmi.h', 'src/cxlmi/mock.h']
 
-# They return a pointer, or an unsigned value, and so set errno; or they
+# They return a pointer, and so set errno; or they
 # keep errno as it was for such a caller
 SETS_ERRNO = {
     'cxlmi_new_ctx', 'cxlmi_open_mctp', 'cxlmi_open', 'cxlmi_open_mock',
     'cxlmi_endpoint_desc', 'cxlmi_endpoint_get_devname',
-    'cxlmi_endpoint_get_userdata', 'cxlmi_endpoint_get_timeout',
+    'cxlmi_endpoint_get_userdata',
     'init_endpoint', 'uuid_name',
     # keep errno across what they do: see each
     'cxlmi__msg', 'mock_delay', 'notify_close',
@@ -126,8 +126,8 @@ def check_header(path, errors):
     for m in re.finditer(r'/\*.*?\*/', text, re.S):
         block = m.group(0)
         d = DECL.match(text, m.end())
-        # only the functions that return int: the others return NULL or
-        # an unsigned value, with errno
+        # only the functions that return int: the others return NULL,
+        # with errno
         if not d or d.group(1).split() != ['int']:
             continue
         flat = re.sub(r'\s*\n\s*\*?\s*', ' ', block)

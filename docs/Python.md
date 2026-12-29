@@ -387,7 +387,7 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_close(ep)` - Close endpoint
 
 #### Endpoint Configuration
-- `cxlmi.cxlmi_endpoint_get_timeout(ep)` - Get timeout in milliseconds
+- `cxlmi.cxlmi_endpoint_get_timeout(ep, timeout_ms)` - Get the timeout in milliseconds, in a `c_uint` passed by reference; 0, or `-errno.EINVAL`
 - `cxlmi.cxlmi_endpoint_set_timeout(ep, timeout_ms)` - Set timeout
 - `cxlmi.cxlmi_tunnel_equal(a, b)` - Whether two tunnel paths have the same hops; None is no tunnel, the same as a zeroed path
 - `cxlmi.cxlmi_endpoint_set_proxy_buffer(ep, va, bus_addr, len)` - Give a GAE endpoint the DMA-able memory that commands sent through a `CXLMI_TUNNEL_HOP_GAE_PROXY` hop use; NULL and 0 for none
@@ -442,7 +442,8 @@ ep = cxlmi.cxlmi_open_mctp(ctx, 0, 8)  # net 0, EID 8
 ep = cxlmi.cxlmi_open(ctx, b"mem0")
 
 # Get/set timeout
-timeout = cxlmi.cxlmi_endpoint_get_timeout(ep)
+timeout = ctypes.c_uint()
+cxlmi.cxlmi_endpoint_get_timeout(ep, ctypes.byref(timeout))
 cxlmi.cxlmi_endpoint_set_timeout(ep, 5000)  # 5 seconds
 
 # A probe on opening that failed leaves FM-API off: probe again. Retry
