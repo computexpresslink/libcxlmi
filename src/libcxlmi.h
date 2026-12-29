@@ -927,28 +927,6 @@ bool cxlmi_tunnel_equal(const struct cxlmi_tunnel_info *a,
  * Definitions for Generic Component Commands, per CXL r4.0 Table 8-215.
  */
 
-/**
- * cxlmi_cmd_identify() - Identify (0001h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the component's IDs, Maximum Supported Message Size and Component
- *	Type.
- *
- * Maximum Supported Message Size is n, for 2^n bytes, n from 8 to 10:
- * the largest Message Payload of a request the component takes (CXL r4.0
- * Table 8-216), each CCI its own. The library does not check a request
- * against it: the component returns Invalid Payload Length for one that
- * exceeds it. A caller sizes to it the requests whose payload it chooses
- * the size of, such as Clear Event Records (0101h), Transfer FW (0201h),
- * Security Send (4600h) and vendor commands. Through a tunnel, the
- * payload of each hop's request is the message it carries, 0Ch bytes of
- * CCI message header (Table 7-16) and its payload, after a 4-byte header
- * for a Tunnel Management Command (5300h, Table 7-39) or a 6-byte one for
- * Fabric Crawl Out (5701h, Table 7-115): each hop adds 10h or 12h bytes
- * to the payload the component before it receives.
- *
- * Return: 0 on success, a CXL return code, or a negative errno.
- */
 int cxlmi_cmd_identify(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,
 		       struct cxlmi_cmd_identify_rsp *ret);
@@ -970,61 +948,17 @@ int cxlmi_cmd_request_bg_op_abort(struct cxlmi_endpoint *ep,
  * room for. It is the library's, not a limit of the specification.
  */
 #define CXLMI_MAX_SUPPORTED_EVENT_RECORDS 20
-/**
- * cxlmi_cmd_get_event_records() - Get Event Records (0100h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Event Log to read.
- * @ret: the output payload, with room for @max_records records.
- * @max_records: the number of records @ret has room for; 0 for none.
- *
- * The device returns as many records as fit in its output payload (CXL
- * r4.0 Section 8.2.10.2.2), and the request has no field to ask for
- * fewer. A device that returns more than @max_records fails the command
- * with -EOVERFLOW: the records stay in the Event Log until Clear Event
- * Records (0101h) clears them, so a retry with more room can read them.
- * More room than a message can carry is taken as the room a message
- * carries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
- * if the device returns more than @max_records records, or -EPROTO if
- * fewer than it reports.
- */
 int cxlmi_cmd_get_event_records(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_get_event_records_req *in,
 				struct cxlmi_cmd_get_event_records_rsp *ret,
 				size_t max_records);
-/**
- * cxlmi_cmd_clear_event_records() - Clear Event Records (0101h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Event Log, Clear Event Flags (bit 0, Clear All Events), Number of
- *	Event Record Handles, and that many handles. Bits 7:1 of Clear Event
- *	Flags are reserved, and sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_clear_event_records(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_clear_event_records_req *in);
 int cxlmi_cmd_get_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_get_event_interrupt_policy_rsp *ret);
-/**
- * cxlmi_cmd_set_event_interrupt_policy() - Set Event Interrupt Policy
- * (0103h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the Interrupt Settings of each Event Log: Interrupt Mode in bits
- *	1:0, and for the four of 00h-03h the FW Interrupt Message Number in
- *	bits 7:4 (CXL r4.0 Table 8-235). Bits 3:2, and bits 7:2 of the
- *	Dynamic Capacity Event Log's, are reserved, and sent as 0. The
- *	Dynamic Capacity byte, not part of the Minimum Input Payload Length,
- *	is left out when it is 0 then.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_set_event_interrupt_policy(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_set_event_interrupt_policy_req *in);
@@ -1056,43 +990,10 @@ enum cxlmi_event_notify {
 int cxlmi_cmd_get_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_get_mctp_event_interrupt_policy_rsp *ret);
-/**
- * cxlmi_cmd_set_mctp_event_interrupt_policy() - Set MCTP Event Interrupt
- * Policy (0105h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the Event Interrupt Settings to set, &enum cxlmi_event_notify.
- *	Bits 14:5 are reserved, and sent as 0.
- * @ret: the output payload, the policy as set (CXL r4.0 Table 8-236), or
- *	NULL. A successful reply without it fails with -EPROTO.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_set_mctp_event_interrupt_policy(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_req *in,
 			      struct cxlmi_cmd_set_mctp_event_interrupt_policy_rsp *ret);
-/**
- * cxlmi_cmd_event_notification() - Event Notification (0106h).
- * @ep: endpoint, that of the agent the notification goes to
- * @ti: tunnel information, or NULL
- * @in: the Event bitmask, &enum cxlmi_event_notify. Bits 14:5 are
- *	reserved, and sent as 0.
- *
- * A notification that a component sends from its MCTP-based CCI to the
- * agent that set its MCTP Event Interrupt Policy, CXL r4.0 Section
- * 8.2.10.2.8: for code that plays a component, such as a test or an
- * emulator. "It is only sent by CXL components. Any commands of this type
- * received by a CXL component's MCTP-based CCI shall be silently
- * discarded." To receive it, see cxlmi_notify_enable().
- *
- * "The recipient of this message may optionally acknowledge a
- * notification by returning a response." The library waits for that
- * response as for any other: -ETIMEDOUT may mean that the notification
- * was delivered, but not acknowledged.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_event_notification(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_event_notification_req *in);
@@ -1145,46 +1046,10 @@ enum cxlmi_gfd_notification_type {
 #define CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_VALID	(1 << 5)
 #define CXLMI_GFD_NOTIFY_MEM_REQ_OPCODE_MASK	0x0f
 
-/**
- * cxlmi_cmd_gfd_enhanced_event_notification() - GFD Enhanced Event
- *	Notification (0107h).
- * @ep: endpoint, that of the component the notification goes to
- * @ti: tunnel information, or NULL
- * @in: the notification. PBR_ID and RPID are sent with bits 11:0, Memory
- *	Req Opcode with bits 3:0, Flags with bits 5:1 (CXLMI_GFD_NOTIFY_*),
- *	Event with bits 4:0 and 15 (CXLMI_EVENT_NOTIFY_DEFINED), and byte
- *	1Bh as 0; the GFD Notification Type, the Notification Type Trigger
- *	and the GrpID as given.
- *
- * A request that a GFD sends to the FM, CXL r4.0 Section 8.2.10.2.9: for
- * code that plays a GFD, such as a test or an emulator. How it reaches an
- * FM is not specified, and libcxlmi does not receive it: cxlmi_notify
- * delivers only Event Notification (0106h).
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_gfd_enhanced_event_notification(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_gfd_enhanced_event_notification_req *in);
 
-/**
- * cxlmi_cmd_gfd_to_gae_enhanced_event_notification() - GFD to GAE Enhanced
- *	Event Notification (0108h).
- * @ep: endpoint, that of the component the notification goes to
- * @ti: tunnel information, or NULL
- * @in: the notification. PBR_ID and RPID are sent with bits 11:0, Memory
- *	Req Opcode with bits 3:0, and Flags with bits 2, 3 and 5
- *	(CXLMI_GFD_NOTIFY_*) and bit 1, Request Associated, set.
- *
- * A notification that a GFD sends to a host's GAE, CXL r4.0 Section
- * 8.2.10.2.10: for code that plays a GFD, such as a test or an emulator.
- * A GAE receives it as a GAM VDM, not as a CCI command (Sections 3.1.11.6
- * and 7.7.2.7), and writes its payload to the GAM Buffer: the struct is
- * also the layout of a GAM Buffer entry, whose fields are little-endian
- * there. See cxlmi_cmd_get_gam_buffer().
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_gfd_to_gae_enhanced_event_notification(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_gfd_to_gae_enhanced_event_notification_req *in);
@@ -1203,44 +1068,10 @@ int cxlmi_cmd_gfd_to_gae_enhanced_event_notification(struct cxlmi_endpoint *ep,
 	((uint8_t)((v) >> CXLMI_GAM_BUFFER_INDEX_SHIFT))
 #define CXLMI_GAM_ENTRY_SIZE		0x20
 
-/**
- * cxlmi_cmd_get_gam_buffer() - Get GAM Buffer (0109h).
- * @ep: endpoint, a GAE: a switch Mailbox CCI, or its MCTP CCI
- * @ti: tunnel information, or NULL
- * @ret: the GAM Buffer value, CXLMI_GAM_BUFFER_*: Valid, Buffer Overflow,
- *	the GAM Buffer Address and the Head Index, the index at which the GAE
- *	writes the next entry. Reserved bits are returned as 0.
- *
- * The GAM Buffer is a circular buffer in host memory, of
- * CXLMI_GAM_ENTRY_SIZE-byte entries, into which the GAE writes the payload
- * of each GFD Async Message (GAM) VDM it receives, CXL r4.0 Sections
- * 3.1.11.6 and 7.7.2.7 (the text of Section 8.2.10.2.11 cites Section
- * 3.1.11.7 and Table 8-240 for them). An entry is the payload of GFD to
- * GAE Enhanced Event Notification, Table 8-241, little-endian. The buffer
- * is empty when the Head Index equals the Tail Index; the specification
- * does not say how many entries it has.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_get_gam_buffer(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_get_gam_buffer_rsp *ret);
 
-/**
- * cxlmi_cmd_set_gam_buffer() - Set GAM Buffer (010Ah).
- * @ep: endpoint, a GAE: a switch Mailbox CCI, or its MCTP CCI
- * @ti: tunnel information, or NULL
- * @in: the GAM Buffer value, CXLMI_GAM_BUFFER_*: Valid, Clear Overflow,
- *	the GAM Buffer Address, a bus address the GAE writes to, and the
- *	Tail Index, the index up to which the host has read entries.
- *	Reserved bits are sent as 0.
- *
- * Sets where the GAE writes GAM entries, and moves the Tail Index past the
- * entries read, CXL r4.0 Section 7.7.2.7: an entry is not overwritten
- * until the Tail Index has moved past it. See cxlmi_cmd_get_gam_buffer().
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_set_gam_buffer(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_set_gam_buffer_req *in);
@@ -1436,24 +1267,6 @@ int cxlmi_notify_get_enabled(struct cxlmi_endpoint *ep, uint16_t *events);
 int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_get_fw_info_rsp *ret);
-/**
- * cxlmi_cmd_transfer_fw() - Transfer FW (0201h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Action, Slot and Offset, followed by @data_sz bytes of the FW
- *	package, sent as given.
- * @data_sz: size of @in->data.
- *
- * "FW packages and all parts of each FW package shall be 128-byte
- * aligned", and Offset is "Expressed in multiples of 128 bytes" (CXL r4.0
- * Section 8.2.10.3.2, Table 8-245): the library checks neither, and the
- * device answers a part that is not.
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
- * transfer as a background operation; another CXL return code; or a
- * negative errno: -EINVAL if the request is longer than Message Payload
- * Length can give, 1FFFFFh bytes (Table 7-16).
- */
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_transfer_fw_req *in, size_t data_sz);
@@ -1481,26 +1294,6 @@ int cxlmi_cmd_set_timestamp(struct cxlmi_endpoint *ep,
  * not a limit of the specification.
  */
 #define CXLMI_MAX_SUPPORTED_LOGS 7
-/**
- * cxlmi_cmd_get_supported_logs() - Get Supported Logs (0400h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the output payload, with room for @max_entries entries.
- * @max_entries: the number of entries @ret has room for; 0 for none.
- *
- * The list is the device's (CXL r4.0 Table 8-249), and may hold logs
- * other than those Table 8-250 defines; the request has no field to ask
- * for fewer entries. A device that returns more than @max_entries fails the
- * command with -EOVERFLOW; a retry with more room reads them, or Get
- * Supported Logs Sub-List, cxlmi_cmd_get_supported_logs_sublist(), reads
- * the list in parts, where the component supports it (it is optional on
- * a mailbox, Table 8-215). More room than a message can carry is taken
- * as the room a message carries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
- * if the device returns more than @max_entries entries, or -EPROTO if
- * fewer than it reports.
- */
 int cxlmi_cmd_get_supported_logs(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_get_supported_logs_rsp *ret,
@@ -1558,120 +1351,29 @@ int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_get_supported_features_req *in,
 	struct cxlmi_cmd_get_supported_features_rsp *ret);
-/**
- * cxlmi_cmd_get_feature() - Get Feature (0501h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the Feature, Offset, Count and Selection.
- * @ret: the number of bytes of Feature Data returned, and the data. It
- *	must have room for @in->count bytes of feature_data.
- *
- * The command "returns the bytes specified in the input payload by the
- * Count payload field", and when Offset + Count runs past the Feature's
- * size, "the Device shall return the data from Offset to the maximum size
- * of the Feature" (CXL r4.0 Section 8.2.10.6.2): @ret->num_bytes is the
- * number of bytes returned, at most @in->count, and the rest of the
- * @in->count bytes of @ret->feature_data are zeroed. Read a Feature larger
- * than one response in parts, advancing Offset.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_get_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_get_feature_req *in,
 	struct cxlmi_cmd_get_feature_rsp *ret);
-/**
- * cxlmi_cmd_set_feature() - Set Feature (0502h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the Feature, its flags, Offset and Version, followed by
- *	@feature_data_sz bytes of Feature Data, sent as given. Set Feature
- *	Flags bits 31:4 are reserved, and sent as 0.
- * @feature_data_sz: size of @in->feature_data.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
- * if the request is longer than Message Payload Length can give, 1FFFFFh
- * bytes (CXL r4.0 Table 7-16).
- */
 int cxlmi_cmd_set_feature(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_set_feature_req *in,
 	size_t feature_data_sz);
 
-/**
- * cxlmi_cmd_perform_maintenance() - Perform Maintenance (0600h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Maintenance Operation Class and Subclass, followed by @params_sz
- *	bytes of the operation's parameters (for example Table 8-285 for
- *	sPPR), sent as given: multi-byte fields must already be little-endian.
- * @params_sz: size of @in->params, 0 for an operation without parameters.
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device starts the
- * operation in the background, over MCTP or through a tunnel (sent
- * directly through the kernel's mailbox ioctl, the kernel handles a
- * background operation itself and does not report it started); another CXL return code; or a negative errno:
- * -EINVAL if the parameters do not fit in a request.
- */
 int cxlmi_cmd_perform_maintenance(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_perform_maintenance_req *in,
 	size_t params_sz);
 
-/**
- * cxlmi_cmd_identify_pbr_component() - Identify PBR Component (0700h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the component's PID and the PIDs and UUIDs of its primary and
- *	secondary FMs. Each PID is bits 11:0 of its field, FFFh if none is
- *	assigned or registered.
- *
- * Return: 0 on success; a CXL return code; or a negative errno on failure.
- */
 int cxlmi_cmd_identify_pbr_component(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_identify_pbr_component_rsp *ret);
 
-/**
- * cxlmi_cmd_claim_ownership() - Claim Ownership (0701h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Operation (00h Register Primary FM and assign PID, 01h Register
- *	Secondary FM, 02h Update PID, 03h Promote Secondary FM; 04h-FFh are
- *	reserved), sent as given; the PID and UUID of the requesting FM, used
- *	by operations 00h and 01h; and the PID to assign to the device, used
- *	by operations 00h and 02h. Each PID is bits 11:0 of its field; bits
- *	15:12 are sent as 0.
- * @ret: the PIDs and UUIDs of the primary and secondary FMs. Each PID is
- *	bits 11:0 of its field, FFFh if no FM is registered.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the device
- * refuses the operation; or a negative errno on failure.
- */
 int cxlmi_cmd_claim_ownership(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_claim_ownership_req *in,
 	struct cxlmi_cmd_claim_ownership_rsp *ret);
 
-/**
- * cxlmi_cmd_read_cdat() - Read CDAT (0702h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Target PID (bits 11:0, used only by PBR switches), Start Byte and
- *	Number of Bytes of the CDAT to read.
- * @ret: Total CDAT Size, Number of Bytes returned, and the CDAT data. It
- *	must have room for @in->num_bytes bytes of cdat_data.
- *
- * The device may return fewer bytes than asked for: @ret->num_bytes is the
- * number returned, and the rest of the @in->num_bytes bytes are zeroed.
- * Read a CDAT larger than one response in pieces, advancing Start Byte,
- * until Total CDAT Size bytes have been read.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * @in->num_bytes does not fit in a response, -EOVERFLOW if the device
- * reports more bytes than @in->num_bytes, or -EPROTO if it reports more
- * bytes than it returned.
- */
 int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_read_cdat_req *in,
@@ -1681,19 +1383,6 @@ int cxlmi_cmd_read_cdat(struct cxlmi_endpoint *ep,
  * Definitions for Memory Device Commands, per CXL r4.0 Table 8-308.
  */
 
-/**
- * cxlmi_cmd_memdev_identify() - Identify Memory Device (4000h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the output payload of CXL r4.0 Table 8-309, in CPU order.
- *
- * A CXL 2.0 device's reply is 43h bytes, without the Dynamic Capacity
- * Event Log Size, which then reads 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO
- * if the reply is shorter than 43h bytes, or is 44h bytes, ending inside
- * the Dynamic Capacity Event Log Size.
- */
 int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_identify_rsp *ret);
@@ -1701,19 +1390,6 @@ int cxlmi_cmd_memdev_identify(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_partition_info(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_get_partition_info_rsp *ret);
-/**
- * cxlmi_cmd_memdev_set_partition_info() - Set Partition Info (4101h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Volatile Capacity, and Flags: bit 0 Immediate; bits 7:1 are
- *	reserved, and sent as 0.
- *
- * The input payload is 9 bytes (CXL r4.0 Table 8-311). Over the Linux
- * mailbox ioctl it goes as 0Ah bytes, padded with a zero byte, the only
- * size the kernel takes for it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_partition_info(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_set_partition_info_req *in);
@@ -1721,17 +1397,6 @@ int cxlmi_cmd_memdev_get_lsa(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_memdev_get_lsa_req *in,
 			     void *ret);
-/**
- * cxlmi_cmd_memdev_set_lsa() - Set LSA (4103h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Offset, followed by @data_sz bytes of data, sent as given.
- * @data_sz: size of @in->data.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
- * if the request is longer than Message Payload Length can give, 1FFFFFh
- * bytes (CXL r4.0 Table 7-16).
- */
 int cxlmi_cmd_memdev_set_lsa(struct cxlmi_endpoint *ep,
 			     struct cxlmi_tunnel_info *ti,
 			     struct cxlmi_cmd_memdev_set_lsa_req *in,
@@ -1743,30 +1408,12 @@ int cxlmi_cmd_memdev_get_health_info(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_alert_config(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_get_alert_config_rsp *ret);
-/**
- * cxlmi_cmd_memdev_set_alert_config() - Set Alert Configuration (4202h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Valid and Enable Alert Actions, a bit for each of the five
- *	thresholds in bits 4:0, and the thresholds. Bits 7:5 of both are
- *	reserved, and sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_alert_config(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_set_alert_config_req *in);
 int cxlmi_cmd_memdev_get_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_get_shutdown_state_rsp *ret);
-/**
- * cxlmi_cmd_memdev_set_shutdown_state() - Set Shutdown State (4204h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: State: bit 0 Dirty; bits 7:1 are reserved, and sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_set_shutdown_state_req *in);
@@ -1777,29 +1424,6 @@ int cxlmi_cmd_memdev_set_shutdown_state(struct cxlmi_endpoint *ep,
  * library's, not a limit of the specification.
  */
 #define CXLMI_MAX_POISON_RECORDS 256
-/**
- * cxlmi_cmd_memdev_get_poison_list() - Get Poison List (4300h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Poison List Flags and Get Poison List Physical Address, and its
- *	Length, the range to read the Poison List of. Bits 5:1 of the
- *	first qword are reserved, and sent as 0.
- * @ret: the output payload, with room for @max_records Media Error
- *	 Records.
- * @max_records: the number of records @ret has room for; 0 for none.
- *
- * The request limits the range the records are of, not their number
- * (CXL r4.0 Table 8-320). A device that returns more than @max_records
- * fails the command with -EOVERFLOW. The device sent them, and if it has
- * more, the next request may carry on past them: Restart Request
- * (CXLMI_POISON_LIST_RESTART_REQUEST) reads the list from its first entry
- * again, where the device supports it (Table 8-321, Restart Ack). More
- * room than a message can carry is taken as the room a message carries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
- * if the device returns more than @max_records records, or -EPROTO if
- * fewer than it reports.
- */
 int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 					struct cxlmi_tunnel_info *ti,
 					struct cxlmi_cmd_memdev_get_poison_list_req *in,
@@ -1837,27 +1461,6 @@ int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
  * library's, not a limit of the specification.
  */
 #define CXLMI_MAX_SCAN_MEDIA_RECORDS 256
-/**
- * cxlmi_cmd_memdev_get_scan_media_results() - Get Scan Media Results
- * (4305h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the output payload, with room for @max_records Media Error
- *	 Records.
- * @max_records: the number of records @ret has room for; 0 for none.
- *
- * The request has no input payload, so cannot limit the number of
- * records, and the list may take several calls, the device setting More
- * Media Error Records while it has more (CXL r4.0 Section 8.2.10.9.4.6).
- * A device that returns more than @max_records fails the command with
- * -EOVERFLOW: the device sent them, and the next call may return the
- * ones after them. More room than a message can carry is taken as the
- * room a message carries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW
- * if the device returns more than @max_records records, or -EPROTO if
- * fewer than it reports.
- */
 int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_tunnel_info *ti,
 				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
@@ -1901,62 +1504,10 @@ int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti,
 			       struct cxlmi_cmd_memdev_media_operations_sanitize_req *in);
 
-/**
- * cxlmi_cmd_memdev_security_send() - Security Send (4600h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Security Protocol and SP Specific, followed by @data_sz bytes of
- *	data, sent as given.
- * @data_sz: size of @in->data.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL
- * if the request is longer than Message Payload Length can give, 1FFFFFh
- * bytes (CXL r4.0 Table 7-16).
- */
 int cxlmi_cmd_memdev_security_send(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_security_send_req *in,
 				   size_t data_sz);
-/**
- * cxlmi_cmd_memdev_security_receive() - Security Receive (4601h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Security Protocol and SP Specific, sent as given, whatever the
- *	Security Protocol.
- * @ret: Buffer for the Data, the output payload; NULL if and only if
- *	 *@ret_size is 0.
- * @ret_size: On entry the size of @ret in bytes, which is the longest Data
- *	      accepted, at most 1FFFFFh (a CCI message's Message Payload
- *	      Length is 21 bits, CXL r4.0 Table 7-16); on success, set to the
- *	      length of the Data the device returned. Not changed on failure.
- *
- * The Data's format depends on the Security Protocol (CXL r4.0 Section
- * 8.2.10.9.7.2, see the SFSC), and its length varies (Table 8-342). As
- * the request (Table 8-341) has no allocation length, the device cannot
- * be told the size of @ret, and returns its Data whatever that size is.
- * Data longer than *@ret_size fails the command with -EOVERFLOW: the reply
- * is well formed, but there is no room for it. The device sent it, so it
- * is lost to the caller, and whether it can be received again depends on
- * the Security Protocol. A malformed reply, such as one whose Message
- * Payload Length is not its length, or one a transport cut short before
- * the library could check it, fails with -EPROTO. On success, the bytes
- * of @ret past the Data are set to 0.
- *
- * The reply is received into room for one byte more than *@ret_size, to
- * tell Data that fills @ret from Data that does not fit, on every
- * transport. Over the Linux mailbox ioctl, no more is asked for than the
- * mailbox payload size, which /sys/bus/cxl/devices/memX/payload_max
- * gives, the most the kernel copies out, so a buffer of that size takes a
- * reply that fills the mailbox. The kernel also refuses
- * Security Passthrough (46h) sent directly as a raw command, with -EPERM,
- * unless its raw_allow_all debugfs option is set.
- *
- * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
- * device did not complete the command; a negative errno on any other
- * failure: -EINVAL if the arguments do not fit together (nothing is sent),
- * -EOVERFLOW if the Data is longer than *@ret_size, -EPROTO if the reply
- * is malformed.
- */
 int cxlmi_cmd_memdev_security_receive(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
 			      struct cxlmi_cmd_memdev_security_receive_req *in,
@@ -1983,17 +1534,6 @@ int cxlmi_cmd_memdev_passphrase_secure_erase(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_memdev_get_sld_qos_control(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_memdev_get_sld_qos_control_rsp *ret);
-/**
- * cxlmi_cmd_memdev_set_sld_qos_control() - Set SLD QoS Control (4701h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: QoS Telemetry Control (CXLMI_SLD_QOS_*: bit 0 Egress Port Congestion
- *	Enable, bit 1 Temporary Throughput Reduction Enable; bits 7:2 are
- *	reserved, and sent as 0), Egress Moderate and Severe Percentage, and
- *	Backpressure Sample Interval.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_sld_qos_control(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_memdev_set_sld_qos_control_req *in);
@@ -2057,472 +1597,97 @@ int cxlmi_cmd_memdev_release_dc(struct cxlmi_endpoint *ep,
  * directly, over MCTP they go out as CXL CCI messages.
  */
 
-/**
- * cxlmi_cmd_memdev_identify_gfd() - Identify GFD (4900h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: the number of Device Media Partitions (DMPs, 1 to 4), of DC
- *	Regions (1 to 8) and of Memory Group IDs; the supported Add Capacity
- *	Selection Policies (CXLMI_GFD_ADD_POLICY_*, bits 3:0, bit 3 as the
- *	GFD returns it, though it must be 0) and Release Capacity Removal
- *	Policies (CXLMI_GFD_RELEASE_POLICY_*); the QoS Telemetry Capability
- *	(CXLMI_GFD_QOS_CAP_*); the Sanitize on Release Configuration Support
- *	Mask, a bit per region; the Supported Block Size Mask of each region
- *	and DMP, valid below the region and DMP counts; and the Total
- *	Dynamic, Volatile Only and Persistent Only Capacity, in bytes: the
- *	GFD reports them in multiples of 256 MB, read as a count of 256 MB
- *	units, as the other Dynamic Capacity commands are. CXL r4.0 is
- *	ambiguous here: "in multiples of 256 MB" may also mean a byte count,
- *	the reading Tables 8-347 08h and 8-363 10h give the related Decode
- *	Length. Reserved bits and bytes are returned as 0.
- *
- * CXL r4.0 Table 8-353 has no row for 7Ch-8Bh, between Volatile Only
- * Capacity (74h, 8 bytes) and Persistent Only Capacity (8Ch), likely an
- * erratum. The library follows the table as printed: 7Ch-8Bh are taken
- * as reserved, and the reply is 94h bytes. A GFD that puts Persistent
- * Only Capacity at 7Ch instead, in an 84h-byte reply, fails the command
- * with -EPROTO.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the reply is shorter than 94h bytes.
- */
 int cxlmi_cmd_memdev_identify_gfd(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_identify_gfd_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_status() - Get GFD Status (4901h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: status, Device Fatal, FW Halt, Media Status and Reset Needed
- *	(CXLMI_GFD_STATUS_*); the Negotiated Link Mode
- *	(CXLMI_GFD_LINK_MODE_MASK); the Maximum and Negotiated Link Width,
- *	the Supported Link Speeds Vector and the Max and Current Link Speed
- *	(each CXLMI_LINK_FIELD_MASK, in the encoding of the PCIe Link
- *	Capabilities and Status registers); the LTSSM State, the First
- *	Negotiated Lane Number and the Link State Flags (bits 3:0). Reserved
- *	bits are returned as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the reply is shorter than 0Bh bytes.
- */
 int cxlmi_cmd_memdev_get_gfd_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_status_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_dc_region_config() - Get GFD DC Region
- *	Configuration (4902h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Region Count, the most regions to return, sent as given, and
- *	Starting Region Index, the first to return. Reserved bytes are sent
- *	as 0.
- * @ret: Number of Available Regions, Number of Regions Returned, each
- *	region's configuration, and the Total Number of Supported Extents,
- *	Number of Available Extents, Total Number of Supported Tags and
- *	Number of Available Tags. Of a region: Base, Decode Length (in bytes;
- *	the GFD reports it in multiples of 256 MB, read as a count of 256 MB
- *	units), Length and Block Size; attributes (CXLMI_DC_REGION_ATTR1_*);
- *	and sanitize_on_release (CXLMI_DC_REGION_SANITIZE_ON_RELEASE).
- *	Reserved bits and bytes are returned as 0. It has room for 8 regions,
- *	the most a GFD has.
- *
- * CXL r4.0 is ambiguous about the unit of Decode Length: Table 8-347 08h
- * calls it "the device-assigned number of bytes of DPA ... in multiples of
- * 256 MB", and Table 8-363 10h expects DMP Length, in bytes, to be the
- * same as DMP Decode Length, both of which read it as a byte count.
- * libcxlmi reads it as a count of 256 MB units, as it does for Get Dynamic
- * Capacity Configuration (4800h) and Get Host DC Region Config (5601h), in
- * each GFD command that takes or returns a Decode Length: 4902h, 4903h,
- * 4905h and 4906h.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more regions than @in->region_cnt or than 8, or -EPROTO if
- * the reply is too short for the regions it reports and the counters after
- * them.
- */
 int cxlmi_cmd_memdev_get_gfd_dc_region_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_config_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gfd_dc_region_config() - Set GFD DC Region
- *	Configuration (4903h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Region ID (0 to 7), Block Size, sanitize_on_release
- *	(CXLMI_DC_REGION_SANITIZE_ON_RELEASE), Base, Decode Length, in bytes,
- *	a multiple of 256 MB (sent as a count of 256 MB units, as Get GFD DC
- *	Region Configuration returns it), and Length. Reserved bits and bytes
- *	are sent as 0.
- *
- * The GFD fails the command with Unsupported if the Sanitize on Release
- * setting differs from the region's and is not configurable for it (the
- * Sanitize on Release Configuration Support Mask of Identify GFD).
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the Decode Length is not a multiple of 256 MB (nothing is sent).
- */
 int cxlmi_cmd_memdev_set_gfd_dc_region_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_dc_region_config_req *in);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_dmp_config() - Get GFD DMP Configuration (4905h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: DMP Count, the most Device Media Partition configurations to return,
- *	sent as given, and Starting DMP Index, the first to return. Reserved
- *	bytes are sent as 0.
- * @ret: Number of Available DMPs, Number of DMP Configurations Returned,
- *	and each DMP's Base, Decode Length (in bytes, as for Get GFD DC Region
- *	Configuration), Length, Block Size, attributes
- *	(CXLMI_DC_REGION_ATTR1_*), DMP Index and sanitize_on_release
- *	(CXLMI_DC_REGION_SANITIZE_ON_RELEASE). Reserved bits and bytes are
- *	returned as 0. It has room for 4 DMPs, the most a GFD has.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more DMPs than @in->dmp_cnt or than 4, or -EPROTO if fewer
- * than it reports.
- */
 int cxlmi_cmd_memdev_get_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_dmp_config_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dmp_config_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gfd_dmp_config() - Set GFD DMP Configuration (4906h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: DMP Count, Starting DMP Index, and DMP Count DMP configurations:
- *	Base, Decode Length, in bytes, a multiple of 256 MB (sent as a count
- *	of 256 MB units, a reading of CXL r4.0 explained at Get GFD DC Region
- *	Configuration), Length, Block Size, attributes, DMP Index and
- *	sanitize_on_release. The command does not set the media attributes,
- *	which are the GFD's; they and the DMP Index, which CXL r4.0 does not
- *	say how the GFD weighs against Starting DMP Index, are sent as given.
- *	Reserved bits and bytes are sent as 0.
- *
- * Meant for the initial configuration of a GFD, or for a DMP whose DPA
- * range no GDT entry maps; the GFD fails it with Invalid Input if a Memory
- * Group is active in the range.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * a Decode Length is not a multiple of 256 MB (nothing is sent).
- */
 int cxlmi_cmd_memdev_set_gfd_dmp_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_dmp_config_req *in);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists() - Get GFD DC Region Extent
- *	Lists (4904h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: GrpID, the Memory Group whose extents to return; Extent Count, the
- *	most to return, 0 for the totals only; and Starting Extent Index.
- *	Reserved bytes are sent as 0.
- * @ret: GrpID, Starting Extent Index, Returned Extent Count, Total Extent
- *	Count, Extent List Generation Number, and the extents returned: each
- *	extent's Starting DPA (bits 5:0, reserved, returned as 0), Length,
- *	Tag and Shared Extent Sequence. Reserved bytes are returned as 0.
- *	The caller allocates it with room for @in->extent_count extents.
- *
- * An Extent Count past what a response can carry is sent brought down to
- * that.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more extents than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_gfd_dc_add() - GFD Dynamic Capacity Add (4907h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: GrpID, the Memory Group to add to (created if new);
- *	selection_policy, enum cxlmi_gfd_selection_policy; Region Number;
- *	Length; Tag; Extent Count; Max Response Extent List Size, the most
- *	extents to return; and Extent Count extents, each with its Starting
- *	DPA (bits 5:0 are reserved), Length, Tag and Shared Extent Sequence.
- *	Region Number and Tag are reserved for Prescriptive, Length for
- *	Prescriptive and Enable Shared Access, and Extent Count and the
- *	extents are present only for Prescriptive (CXL r4.0 Table 8-365):
- *	all are sent as given, whatever the policy, and so is a reserved
- *	Selection Policy. Reserved bits and bytes are sent as 0.
- *	For Prescriptive, CXL r4.0 does not say what tag the capacity gets.
- * @ret: the Memory Group's extents after the add, as for Get GFD DC Region
- *	Extent Lists: all of them, unless more than Max Response Extent List
- *	Size. If Total Extent Count is more than Returned Extent Count, read
- *	the rest with cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists(). The
- *	caller allocates it with room for @in->max_rsp_extents extents.
- *
- * The GFD adds all of the capacity or none of it. A Max Response Extent
- * List Size past what a response can carry is sent brought down to that.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the extents do not fit in a request (nothing is sent); -EOVERFLOW if the
- * GFD returns more extents than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_gfd_dc_add(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_add_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_gfd_dc_release() - GFD Dynamic Capacity Release (4908h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: GrpID, the Memory Group to release capacity from; flags, the
- *	Removal Policy (CXLMI_GFD_REMOVAL_*, under
- *	CXLMI_GFD_REMOVAL_POLICY_MASK) and CXLMI_GFD_RELEASE_SANITIZE;
- *	Length; Tag, the capacity to release for Tag-based; Extent Count; Max
- *	Response Extent List Size; and Extent Count extents, as for
- *	cxlmi_cmd_memdev_gfd_dc_add(). Length and Tag are reserved for
- *	Prescriptive, and Extent Count and the extents are present only for
- *	Prescriptive (CXL r4.0 Table 8-367): all are sent as given, whatever
- *	the policy, and so is a reserved Removal Policy. Reserved bits and
- *	bytes are sent as 0.
- * @ret: the Memory Group's extents after the release, as for
- *	cxlmi_cmd_memdev_gfd_dc_add(). The caller allocates it with room for
- *	@in->max_rsp_extents extents.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * the extents do not fit in a request (nothing is sent); -EOVERFLOW if the
- * GFD returns more extents than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_gfd_dc_release(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_release_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_dc_region_extent_lists_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_gfd_dc_add_reference() - GFD Dynamic Capacity Add
- *	Reference (4909h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Tag, of the sharable capacity the FM is to hold a reference on, so
- *	that it is neither sanitized, freed nor reallocated while no extent
- *	list maps it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_gfd_dc_add_reference(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_add_reference_req *in);
 
-/**
- * cxlmi_cmd_memdev_gfd_dc_remove_reference() - GFD Dynamic Capacity Remove
- *	Reference (490Ah).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Tag, of the sharable capacity whose reference the FM drops. With no
- *	extent list left that maps it, the capacity is freed, and sanitized
- *	if so set.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_gfd_dc_remove_reference(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_remove_reference_req *in);
 
-/**
- * cxlmi_cmd_memdev_gfd_dc_list_tags() - GFD Dynamic Capacity List Tags
- *	(490Bh).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Starting Index, the first tag to return, and Max Tags, the most to
- *	return, 0 for the Generation Number and the total only.
- * @ret: Generation Number, Total Number of Tags, num_tags_returned, and
- *	the tags returned: each one's Tag and flags
- *	(CXLMI_GFD_TAG_FM_HOLDS_REFERENCE). The response does not count the
- *	tags it returns (Bytes 8h-Bh are Reserved): num_tags_returned is the
- *	count its length gives. Reserved bits and bytes are returned as 0.
- *	The caller allocates it with room for @in->max_tags tags.
- *
- * A Max Tags past what a response can carry is sent brought down to that.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the response is not as long as some number of whole tags, -EOVERFLOW if
- * it is longer than Max Tags tags.
- */
 int cxlmi_cmd_memdev_gfd_dc_list_tags(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_req *in,
 	struct cxlmi_cmd_memdev_gfd_dc_list_tags_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_sat_entry() - Get GFD SAT Entry (490Ch).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: SAT Entry Count, the most SAT entries to return (1 to 4096), and
- *	Starting RPID Index, the RPID of the first. Reserved bytes are sent
- *	as 0.
- * @ret: Number of SAT Entries Returned, Starting RPID Index, and a
- *	GrpAccVec for each RPID from it: bit k set if the RPID has access to
- *	Memory Group k. It is returned as the GFD gives it: the bits past the
- *	Number of Memory Groups of Identify GFD are reserved. The caller
- *	allocates it with room for @in->sat_entry_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more entries than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_get_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_sat_entry_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_sat_entry_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gfd_sat_entry() - Set GFD SAT Entry (490Dh).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: SAT Update Count, and as many updates: each an RPID (bits 11:0)
- *	and the GrpAccVec to give it, sent as given, with
- *	CXLMI_GFD_SAT_NOTIFY_RPID to have the GFD notify the RPID. Reserved
- *	bits are sent as 0.
- *
- * Each update is atomic, but not the command: one that fails may have made
- * some of the updates. Read them back with
- * cxlmi_cmd_memdev_get_gfd_sat_entry().
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_gfd_sat_entry(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_sat_entry_req *in);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_qos_control() - Get GFD QoS Control (490Eh).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: QoS Telemetry Control (CXLMI_GFD_QOS_*_EN), Egress Moderate and
- *	Severe Percentages, Backpressure Sample Interval, ReqCmpBasis and
- *	Completion Collection Interval. Reserved bits are returned as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_get_gfd_qos_control(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_qos_control_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gfd_qos_control() - Set GFD QoS Control (490Fh).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the parameters to set, as cxlmi_cmd_memdev_get_gfd_qos_control()
- *	returns them. Reserved bits are sent as 0; a value out of its range
- *	is the GFD's to refuse.
- * @ret: the parameters set, as the GFD returns them.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_gfd_qos_control(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_qos_control_req *in,
 	struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_qos_status() - Get GFD QoS Status (4910h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: Backpressure Average Percentage.
- *
- * Mandatory if the GFD supports Egress Port Congestion (the QoS Telemetry
- * Capabilities of Identify GFD).
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_get_gfd_qos_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_qos_status_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gfd_qos_bw_limit() - Get GFD QoS BW Limit (4911h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Number of RPIDs, at least 1, and Start RPID (bits 11:0). Reserved
- *	bits are sent as 0.
- * @ret: Number of RPIDs, Start RPID, and a QoS Limit Fraction for each
- *	RPID from it. Reserved bits are returned as 0. The caller allocates it
- *	with room for @in->num_rpids fractions.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more fractions than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_get_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_req *in,
 	struct cxlmi_cmd_memdev_get_gfd_qos_bw_limit_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gfd_qos_bw_limit() - Set GFD QoS BW Limit (4912h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Number of RPIDs, Start RPID (bits 11:0), and a QoS Limit Fraction
- *	for each RPID from it. Reserved bits are sent as 0.
- * @ret: the limits set, as for cxlmi_cmd_memdev_get_gfd_qos_bw_limit(). The
- *	caller allocates it with room for @in->num_rpids fractions.
- *
- * The GFD fails the command with Internal Error if it set the limits of
- * some of the RPIDs only.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more fractions than were sent, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *in,
 	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_get_gdt_config() - Get GDT Configuration (4913h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: RPID (bits 11:0), the host's PBR_ID; GDT Count, the most GDT
- *	entries to return (up to 8), 0 for the Total GDT Count only; and
- *	Starting GDT Index. Reserved bits and bytes are sent as 0.
- * @ret: RPID, Starting GDT Index, Returned GDT Count, Total GDT Count,
- *	and the entries returned: each one's GDT Index, valid
- *	(CXLMI_GDT_ENTRY_VALID), coh (CXLMI_GDT_ENTRY_COH), HPABase, DPABase,
- *	DPALen, Intlv, Gran and Way. Reserved bits and bytes are returned as
- *	0. The caller allocates it with room for @in->gdt_count entries.
- *
- * A host's command: a GFD refuses it on its FM interface with Unsupported.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GFD returns more entries than asked for, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_memdev_get_gdt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_get_gdt_config_req *in,
 	struct cxlmi_cmd_memdev_get_gdt_config_rsp *ret);
 
-/**
- * cxlmi_cmd_memdev_set_gdt_config() - Set GDT Configuration (4914h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: RPID (bits 11:0), GDT Count (1 to 8), Starting GDT Index, and GDT
- *	Count entries, as cxlmi_cmd_memdev_get_gdt_config() returns them. Each
- *	entry's GDT Index, which CXL r4.0 does not say how the GFD weighs
- *	against Starting GDT Index, is sent as given. Reserved bits and bytes
- *	are sent as 0.
- *
- * A host's command: a GFD refuses it on its FM interface with Unsupported.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_memdev_set_gdt_config_req *in);
@@ -2571,26 +1736,6 @@ int cxlmi_cmd_fmapi_get_domain_validation_sv(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_get_domain_validation_sv_req *in,
 			struct cxlmi_cmd_fmapi_get_domain_validation_sv_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_vcs_info() - Get Virtual CXL Switch Info (5200h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Start vPPB, vPPB List Limit and Number of VCSs, each at least 1,
- *	then that many VCS IDs.
- * @ret: room for 4 + @in->num_vcs * (4 + 4 * @in->vppb_list_limit) bytes.
- *
- * Each VCS information block in @ret holds
- * CXLMI_VCS_INFO_NUM_ENTRIES(block, @in->vppb_list_limit) vPPB entries,
- * so the blocks differ in size; cxlmi_fmapi_vcs_info_block() finds them.
- * On success the library has checked that the reply holds the blocks.
- * Bytes after them, fields appended by a later revision (CXL r4.0 Section
- * 8.2.10), are not returned: bytes of @ret past the blocks are set to 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EINVAL if
- * vPPB List Limit or Number of VCSs is 0, -EOVERFLOW if the reply's Number
- * of VCSs is more than @in->num_vcs, or -EPROTO if the reply does not hold
- * Number of VCSs blocks.
- */
 int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 				 struct cxlmi_tunnel_info *ti,
 				 struct cxlmi_cmd_fmapi_get_vcs_info_req *in,
@@ -2644,26 +1789,6 @@ int cxlmi_cmd_fmapi_send_ld_cxlio_config_request(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_req *in,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_config_request_rsp *ret);
-/**
- * cxlmi_cmd_fmapi_send_ld_cxlio_mem_request() - Send LD CXL.io Memory
- * Request (5302h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the request, followed, for a write (Bit[23] of the field at 01h
- *	set), by @in->transaction_len bytes of Transaction Data. A read
- *	sends none: Transaction Data is "Valid only for write transactions"
- *	(CXL r4.0 Table 7-43). Transaction Length is sent as given, above
- *	its "maximum of 4 KB (1000h)" too: the device answers that. Bits
- *	11:0 and 22:20 of the field at 01h are reserved, and sent as 0.
- * @ret: Return Size, and for a read the Return Data: it must have room for
- *	@in->transaction_len bytes of return_data. For a write
- *	(Bit[23] of the field at 01h set), Return Data is not valid and is
- *	not copied.
- *
- * Return: the CXL return code, or a negative errno; -EOVERFLOW if a
- * read's Return Size is more than was asked for, -EPROTO if it is more than
- * the reply carries.
- */
 int cxlmi_cmd_fmapi_send_ld_cxlio_mem_request(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_send_ld_cxlio_mem_request_req *in,
@@ -2763,19 +1888,6 @@ int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp *ret);
-/**
- * cxlmi_cmd_fmapi_set_dc_region_config() - Set DC Region Configuration
- * (5602h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: the Region ID, Region Block Size and Sanitize on Release to set.
- *	Bits 7:1 of the Sanitize on Release byte are reserved, and sent as 0.
- * @ret: the response payload, in the request's layout (CXL r4.0 Table
- *	7-69), or NULL. A successful reply without all of it fails with
- *	-EPROTO.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_set_dc_region_config_req *in,
@@ -2809,476 +1921,108 @@ int cxlmi_cmd_fmapi_dc_list_tags(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_dc_list_tags_req *in,
 			struct cxlmi_cmd_fmapi_dc_list_tags_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_identify_pbr_switch() - Identify PBR Switch (5700h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @ret: GAE Support Map (bit n set if VCS n has a GAE instance), Number of
- *	DRTs, Number of RGTs, and the dynamic routing modes supported: bit 0
- *	Random, bit 1 Congestion Avoidance, bit 2 Advanced Congestion
- *	Avoidance, bit 6 Vendor-specific Routing Mode 1, bit 7 Vendor-specific
- *	Routing Mode 2; bits 5:3, reserved, are returned as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_identify_pbr_switch(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_identify_pbr_switch_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_fabric_crawl_out() - Fabric Crawl Out (5701h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Target Type (0h Port Number, 1h PBR-ID), Target (the egress port
- *	number in bits 7:0 for Target Type 0h, the target PID in bits 11:0
- *	for Target Type 1h; the other bits are sent as 0; a reserved Target
- *	Type, and Target with it, are sent as given), Command Size, and
- *	the Management Command: Command Size bytes of a complete request
- *	message in the CCI Message Format, header included, built by the
- *	caller.
- * @ret: Response Length, and the Response Message: the response in the
- *	CCI Message Format, header included. It must have room for
- *	@ret_msg_size bytes of response_message.
- * @ret_msg_size: the longest Response Message accepted, in bytes.
- *
- * The response message is returned as is: its header holds the return
- * code of the tunneled command, which may fail while Fabric Crawl Out
- * succeeds. The bytes of @ret->response_message past Response Length are
- * set to 0.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the target is
- * a nonexistent switch port or a PID with no valid DRT entry; or a
- * negative errno: -EINVAL if Command Size is less than a CCI message
- * header or @ret_msg_size does not fit in a response,
- * -EOVERFLOW if the Response Length is more than @ret_msg_size, or -EPROTO
- * if it is more than the switch returned or less than a CCI message header
- * (0Ch bytes).
- */
 int cxlmi_cmd_fmapi_fabric_crawl_out(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_fabric_crawl_out_req *in,
 	struct cxlmi_cmd_fmapi_fabric_crawl_out_rsp *ret,
 	size_t ret_msg_size);
 
-/**
- * cxlmi_cmd_fmapi_get_pbr_link_partner_info() - Get PBR Link Partner Info
- *	(5702h).
- * @ep: endpoint
- * @ti: tunnel information, or NULL
- * @in: Number of Ports, and the Port ID List of that many ports.
- * @ret: Number of Ports, and a Link Partner Info block for each, as
- *	reported in the latest Link Partner Info VDM received on the port.
- *	In each block, pid_device_type holds the PID in bits 11:0 and the
- *	Device Type in bits 15:12. It must have room for @in->num_ports
- *	blocks.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more blocks than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_pbr_link_partner_info(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_req *in,
 	struct cxlmi_cmd_fmapi_get_pbr_link_partner_info_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_pid_target_list() - Get PID Target List (5703h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Start Index of the first target to return, and Number of Targets,
- *	the most targets to return.
- * @ret: Total Number of Targets the switch supports, Number of Targets
- *	returned, and a Target List entry for each: Target ID, Target Type
- *	(bits 2:0: 0h Fabric Port, 1h Host Edge Port, 2h Downstream Edge
- *	Port), Instance ID, VCS ID (valid only for a Host Edge Port),
- *	Physical Port ID, and the PID currently assigned (bits 11:0, FFFh if
- *	unassigned). Reserved bits are returned as 0. It must have room for
- *	@in->num_targets entries.
- *
- * The list does not include the PID assigned to the switch itself with
- * Claim Ownership.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more targets than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_pid_target_list(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pid_target_list_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_target_list_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_configure_pid_assignment() - Configure PID Assignment
- *	(5704h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Operation (bits 2:0: 0h Assign PID, 1h Clear PID), Number of
- *	Targets, and a PID Assignment List of that many entries: the PID
- *	(bits 11:0), the Target ID as reported by Get PID Target List, and
- *	the Instance ID. Reserved bits are sent as 0; a reserved Operation
- *	is sent as given.
- *
- * The switch does not update its DRT entries for the PIDs assigned or
- * cleared: use Set DRT for that.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if a target is
- * invalid or a PID is already assigned to another target in the switch;
- * or a negative errno.
- */
 int cxlmi_cmd_fmapi_configure_pid_assignment(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_pid_assignment_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_pid_binding() - Get PID Binding (5705h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Target VCS, and Target vPPB (reserved when the binding target is a
- *	Host ES VCS).
- * @ret: the PID of the remote binding target (bits 11:0, FFFh if unbound),
- *	and the Latency Entry Base Unit, Latency Entry, BW Entry Base Unit
- *	and BW Entry of the path between host and target device, as in the
- *	ACPI HMAT System Locality Latency and Bandwidth Information
- *	Structure, valid only when the binding target is a Downstream ES VCS.
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
- * command in the background, in which case @ret is not written; another
- * CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_get_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pid_binding_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_binding_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_configure_pid_binding() - Configure PID Binding (5706h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Operation (bits 2:0: 0h Bind, 1h Unbind), Target VCS, Target vPPB
- *	(reserved when the binding target is a Downstream ES VCS), the PID of
- *	the remote binding target (bits 11:0), and the Latency Entry Base
- *	Unit, Latency Entry, BW Entry Base Unit and BW Entry of the path
- *	between host and target device, as in the ACPI HMAT System Locality
- *	Latency and Bandwidth Information Structure (reserved when the
- *	binding target is a Host ES VCS). Reserved bits and bytes are sent
- *	as 0; a reserved Operation, Target vPPB and the latency and
- *	bandwidth fields are sent as given.
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
- * command in the background; another CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_configure_pid_binding(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_pid_binding_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_table_descriptors() - Get Table Descriptors (5707h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: Start Index of the first descriptor to return, and Number of
- *	Descriptors, the most descriptors to return. No more are asked for
- *	than fit in one CCI message.
- * @ret: Start Index, Number of Descriptors returned, and a descriptor of
- *	each DPID Routing Table or Routing Group Table: Table Type (bits 1:0:
- *	0h DRT, 1h RGT), Table Index, and the Active Port Mask, a bit per
- *	physical port that uses the table. Reserved bits and bytes are
- *	returned as 0. It must have room for @in->num_descriptors entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more descriptors than were requested, or -EPROTO if fewer
- * than it reports.
- */
 int cxlmi_cmd_fmapi_get_table_descriptors(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_table_descriptors_req *in,
 	struct cxlmi_cmd_fmapi_get_table_descriptors_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_drt() - Get DRT (5708h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: DRT Index of the DPID Routing Table to read, Number of Entries, the
- *	most entries to return, and Start Entry, the first to return.
- *	Reserved bytes are sent as 0.
- * @ret: DRT Index, Number of Entries returned, Start Entry, the Associated
- *	RGT Index, and each DRT entry: Entry Type (bits 1:0: 0h Invalid, 1h
- *	Physical Port number, 2h RGT index) and Routing Target, the physical
- *	port or RGT entry index. Reserved bits and bytes are returned as 0.
- *	It must have room for @in->num_entries entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_drt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_drt_req *in,
 	struct cxlmi_cmd_fmapi_get_drt_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_drt() - Set DRT (5709h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: DRT Index of the DPID Routing Table to configure, Number of
- *	Entries, Start Entry, and a DRT Entry List of that many entries, in
- *	the format of Get DRT. Reserved bits and bytes are sent as 0; the
- *	reserved Entry Type, 3h, is sent as given.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_drt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_drt_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_rgt() - Get RGT (570Ah).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: RGT Index of the Routing Group Table to read, Number of Entries,
- *	the most entries to return, and Start Entry, the first to return.
- *	Reserved bytes are sent as 0.
- * @ret: RGT Index, Number of Entries returned, Start Entry, and each RGT
- *	entry: eight Egress Port physical port numbers; highest_entry, with
- *	the Highest Valid Entry (bits 2:0) and Highest Primary Entry (bits
- *	5:3) indices into them; and dynamic_routing, with the Dynamic Routing
- *	Mode (bits 2:0: 0h Random, 1h Congestion Avoidance, 2h Advanced
- *	Congestion Avoidance, 6h-7h vendor specific) and the Mix Setting
- *	(bits 5:3). Reserved bits and bytes are returned as 0. It must have
- *	room for @in->num_entries entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_rgt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_rgt_req *in,
 	struct cxlmi_cmd_fmapi_get_rgt_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_rgt() - Set RGT (570Bh).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: RGT Index of the Routing Group Table to configure, Number of
- *	Entries, Start Entry, and an RGT Entry List of that many entries, in
- *	the format of Get RGT. Reserved bits and bytes are sent as 0; the
- *	Dynamic Routing Mode is sent as given.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_rgt(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_rgt_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_ldst_idt_caps() - Get LDST/IDT Capabilities (570Ch).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance: 0 for the USP, 1 and above for the DSP vPPBs in
- *	increasing Device Number, Function Number order.
- * @ret: vPPB Instance, Number of Segments (0 or a power of 2), LDST Segment
- *	Size (bits 2:0, LSegSz in the FSegSz encoding), Number of IDT
- *	entries, Number of Completer ID-Based Re-Router entries, the Local
- *	PID of the vPPB (bits 11:0, FFFh if unassigned), and the Fabric Base
- *	and Fabric Limit HPAs of the LDST. Reserved bits are returned as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_get_ldst_idt_caps(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_req *in,
 	struct cxlmi_cmd_fmapi_get_ldst_idt_caps_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_ldst_idt_config() - Set LDST/IDT Configuration
- *	(570Dh).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, LDST Segment Size (bits 2:0, LSegSz in the FSegSz
- *	encoding), and the FabricBase and FabricLimit HPAs of the LDST, both
- *	aligned to the segment size; a value of 0 disables the LDST/IDT
- *	decoder. Reserved bits are sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_ldst_idt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_ldst_idt_config_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_ldst_segment_entries() - Get LDST Segment Entries
- *	(570Eh).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance (0 for the USP, 1 and above for the DSP vPPBs), Seg
- *	Count, the most entries to return, and Starting Segment Index, the
- *	first to return; segment 0 maps the HPA at FabricBase. Reserved bytes
- *	are sent as 0.
- * @ret: Seg Count returned, Starting Segment Index, and each LDST Segment
- *	Entry: valid (bit 0 Valid Entry, bit 1 Enable PCIe Segment), intlv
- *	(Interleave Mode, bits 3:0), gran (Interleave Granularity, bits 3:0),
- *	and dpid_ix (bits 11:0), the DPID if Interleave Mode is 0, else the
- *	index of the IDT entry of the first device in the interleave set.
- *	Reserved bits and bytes are returned as 0. It must have room for
- *	@in->seg_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_ldst_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_req *in,
 	struct cxlmi_cmd_fmapi_get_ldst_segment_entries_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_ldst_segment_entries() - Set LDST Segment Entries
- *	(570Fh).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, Seg Count, Starting Segment Index, and a Segment List
- *	of that many entries, in the format of Get LDST Segment Entries.
- *	Reserved bits and bytes are sent as 0; reserved Interleave Mode and
- *	Granularity encodings are sent as given.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if access to a
- * DPID is not enabled in the LDST Access Vector; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_ldst_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_ldst_segment_entries_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries() - Get LDST IDT DPID Entries
- *	(5710h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, LDST IDT Entry Count, the most entries to return,
- *	and Starting LDST IDT Entry Index, the first to return. Reserved
- *	bytes are sent as 0.
- * @ret: LDST IDT Entry Count returned, Starting LDST IDT Entry Index, and
- *	the DPID (bits 11:0) of the target device of each IDT entry.
- *	Reserved bits are returned as 0. It must have room for
- *	@in->idt_entry_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_req *in,
 	struct cxlmi_cmd_fmapi_get_ldst_idt_dpid_entries_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries() - Set LDST IDT DPID Entries
- *	(5711h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, LDST IDT Entry Count, Starting LDST IDT Entry Index,
- *	and that many DPIDs (bits 11:0), from 8h. Reserved bits and bytes
- *	are sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_ldst_idt_dpid_entries_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_cid_rerouter_entries() - Get Completer ID-Based
- *	Re-Router Entries (5712h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, Completer ID-Based Re-Router Entry Count, the most
- *	entries to return, and Starting Entry Index, the first to return.
- *	Reserved bytes are sent as 0.
- * @ret: Entry Count returned, Starting Entry Index, and each entry: dpid,
- *	the PID of the requester (bits 11:0) and Enable PCIe Segment (bit
- *	12); the Requester PCIe Segment, valid if Enable PCIe Segment is set;
- *	the Requester Bus Number; and requester_devfn, the Requester Function
- *	(bits 2:0) and Device (bits 7:3) Numbers. Reserved bits are returned
- *	as 0. It must have room for @in->entry_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_cid_rerouter_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_req *in,
 	struct cxlmi_cmd_fmapi_get_cid_rerouter_entries_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_cid_rerouter_entries() - Set Completer ID-Based
- *	Re-Router Entries (5713h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, Completer ID-Based Re-Router Entry Count, Starting
- *	Entry Index, and an Entry List of that many entries, in the format
- *	of Get Completer ID-Based Re-Router Entries. Reserved bits and bytes
- *	are sent as 0.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if access to a
- * DPID is not enabled in the LDST Access Vector; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_cid_rerouter_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_cid_rerouter_entries_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_ldst_access_vector() - Get LDST Access Vector
- *	(5714h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: Start Byte, the offset into the LDST Access Vector (LAV), and
- *	Number of Bytes, the most bytes to return. No more are asked for
- *	than fit in one CCI message.
- * @ret: Number of Bytes returned, and the Vector Data from Start Byte: bit
- *	n of the LAV set if LDST and ID-Based Re-Router access to PID n is
- *	enabled. It must have room for @in->num_bytes bytes.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector; or a negative errno: -EOVERFLOW if the switch returns
- * more bytes than were requested, or -EPROTO if fewer than it reports.
- */
 int cxlmi_cmd_fmapi_get_ldst_access_vector(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_ldst_access_vector_req *in,
 	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_vcs_ldst_access_vector() - Get VCS LDST Access
- *	Vector (5715h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID of the VCS to query, Start Byte and Number of Bytes, as for
- *	Get LDST Access Vector. Reserved bytes are sent as 0.
- * @ret: as for Get LDST Access Vector, the LAV of the VCS. It must have
- *	room for @in->num_bytes bytes.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector; or a negative errno: -EOVERFLOW if the switch returns
- * more bytes than were requested, or -EPROTO if fewer than it reports.
- */
 int cxlmi_cmd_fmapi_get_vcs_ldst_access_vector(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_vcs_ldst_access_vector_req *in,
 	struct cxlmi_cmd_fmapi_get_ldst_access_vector_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_configure_vcs_ldst_access() - Configure VCS LDST Access
- *	(5716h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID of the VCS to configure, and pid_operation: the PID of the
- *	LDST or Completer ID-Based Re-Router target (bits 11:0) and the
- *	Operation (bits 14:12: 0h enables, 1h disables access to the PID in
- *	the LAV). Reserved bits and bytes are sent as 0; a reserved
- *	Operation is sent as given.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_vcs_ldst_access_req *in);
@@ -3292,266 +2036,58 @@ int cxlmi_cmd_fmapi_configure_vcs_ldst_access(struct cxlmi_endpoint *ep,
  * API message type.
  */
 
-/**
- * cxlmi_cmd_fmapi_identify_gae() - Identify GAE (5800h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: Start vPPB Instance (0 for the GAE, 1 and above for the DSP vPPBs
- *	in increasing Device Number, Function Number order) and Number of
- *	vPPBs, the most entries to return.
- * @ret: pid_support, the Total Number of Supported Enabled PIDs (bits
- *	11:0, CXLMI_GAE_ENABLED_PIDS_MASK) and the
- *	CXLMI_GAE_*_SUPPORTED bits; the Total Number of Supported and the
- *	Number of Available proxy threads; Start vPPB Instance, Number of
- *	vPPBs returned, and the Number of FAST Segments of each. Reserved
- *	bits and bytes are returned as 0. It must have room for
- *	@in->num_vppbs entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GAE returns more vPPBs than were requested, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_fmapi_identify_gae(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_identify_gae_req *in,
 	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_pid_interrupt_vector() - Get PID Interrupt Vector
- *	(5801h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: Start Byte, the offset into the 200h-byte PID Interrupt Vector,
- *	Number of Bytes, the most bytes to return, and flags,
- *	CXLMI_GAE_PID_IRQ_CLEAR_ON_READ or 0; reserved bits are sent as 0.
- *	No more bytes are asked for than fit in one CCI message.
- * @ret: Number of Bytes returned, and the Vector Data from Start Byte: bit
- *	n of the vector set if the GAE received a GAM from PID n since it
- *	was last cleared. It must have room for @in->num_bytes bytes.
- *
- * Clear on Read clears the whole vector when the command completes, not
- * only the bytes returned (CXL r4.0 Table 7-161): a read of part of it
- * loses the bits of the rest, so read all 200h bytes to clear it. A reply
- * the library refuses (-EOVERFLOW, -EPROTO) has cleared it too.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GAE returns more bytes than were requested, or -EPROTO if fewer than it
- * reports.
- */
 int cxlmi_cmd_fmapi_get_pid_interrupt_vector(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_interrupt_vector_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_pid_access_vectors() - Get PID Access Vectors
- *	(5802h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: Start Byte, the offset into the 400h-byte PID Access Vector, and
- *	Number of Bytes, the most bytes to return. No more are asked for
- *	than fit in one CCI message. The request is 8 bytes, Number of Bytes
- *	at 4h, although CXL r4.0 Table 7-164 prints it at 1h.
- * @ret: Number of Bytes returned, and the Vector Data from Start Byte: the
- *	GFD Mapping Vector at CXLMI_GAE_GMV_OFFSET, bit n set if FAST access
- *	to PID n is enabled, and the VendPrefixL0 Target Vector at
- *	CXLMI_GAE_VTV_OFFSET, bit n set if VendPrefixL0 access to PID n is.
- *	It must have room for @in->num_bytes bytes.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector; or a negative errno: -EOVERFLOW if the GAE returns more
- * bytes than were requested, or -EPROTO if fewer than it reports.
- */
 int cxlmi_cmd_fmapi_get_pid_access_vectors(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_fast_idt_caps() - Get FAST/IDT Capabilities (5803h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance: 0 for the GAE, 1 and above for the DSP vPPBs in
- *	increasing Device Number, Function Number order. Reserved bytes are
- *	sent as 0.
- * @ret: vPPB Instance, Number of Segments (0 or a power of 2), FAST Segment
- *	Size (bits 2:0, FSegSz, CXLMI_FAST_SEG_SIZE_MASK), Number of IDT
- *	entries, the CXLMI_VENDPREFIXL0_* enables, the Fabric Base and
- *	Fabric Limit HPAs of the FAST, and vPPB PID List Length PIDs (bits
- *	11:0) assigned to the vPPB; the rest of vppb_pid is 0. Reserved bits
- *	and bytes are returned as 0.
- *
- * Re-read a vPPB's capabilities after a Presence Detect Changed or a Link
- * Up on it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EPROTO if
- * the GAE returns fewer PIDs than it reports.
- */
 int cxlmi_cmd_fmapi_get_fast_idt_caps(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_fast_idt_caps_req *in,
 	struct cxlmi_cmd_fmapi_get_fast_idt_caps_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_fast_idt_config() - Set FAST/IDT Configuration
- *	(5804h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance (0 for the USP), FAST Segment Size (bits 2:0, FSegSz),
- *	the CXLMI_VENDPREFIXL0_* enables, and the FabricBase and FabricLimit
- *	HPAs of the FAST, both aligned to the segment size, FabricLimit
- *	greater than FabricBase; a value of 0 disables the FAST/IDT decoder.
- *	Reserved bits and bytes are sent as 0; the alignment is the GAE's to
- *	check.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_fast_idt_config(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_fast_idt_config_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_fast_segment_entries() - Get FAST Segment Entries
- *	(5805h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance (0 for the USP), Seg Count, the most entries to
- *	return, and Starting Segment Index, the first to return; segment 0
- *	maps the HPA at FabricBase. Reserved bytes are sent as 0.
- * @ret: Seg Count returned, Starting Segment Index, and each FAST Segment
- *	Entry: valid (CXLMI_FAST_SEG_VALID, CXLMI_FAST_SEG_GIM), intlv
- *	(Interleave Mode, bits 3:0), gran (Interleave Granularity, bits
- *	3:0), and dpid_ix (bits 11:0), the DPID if Interleave Mode is 0,
- *	else the index of the IDT entry of the first GFD in the interleave
- *	set. Reserved bits and bytes are returned as 0. It must have room
- *	for @in->seg_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GAE returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_fast_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_fast_segment_entries_req *in,
 	struct cxlmi_cmd_fmapi_get_fast_segment_entries_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_fast_segment_entries() - Set FAST Segment Entries
- *	(5806h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, Seg Count, Starting Segment Index, and a Segment List
- *	of that many entries, in the format of Get FAST Segment Entries.
- *	Reserved bits and bytes are sent as 0; reserved Interleave Mode and
- *	Granularity encodings are sent as given.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the DPID of a
- * G-FAM segment is not enabled in the GFD Mapping Vector, or that of a GIM
- * segment in the VendPrefixL0 Target Vector; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_fast_segment_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_fast_segment_entries_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_idt_dpid_entries() - Get IDT DPID Entries (5807h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, IDT Entry Count, the most entries to return, and
- *	Starting IDT Entry Index, the first to return. Reserved bytes are
- *	sent as 0.
- * @ret: IDT Entry Count returned, Starting IDT Entry Index, and the DPID
- *	(bits 11:0) of the GFD of each IDT entry. Reserved bits are returned
- *	as 0. It must have room for @in->idt_entry_count entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the GAE returns more entries than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_get_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_req *in,
 	struct cxlmi_cmd_fmapi_get_idt_dpid_entries_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_idt_dpid_entries() - Set IDT DPID Entries (5808h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: vPPB Instance, IDT Entry Count, Starting IDT Entry Index, and that
- *	many DPIDs (bits 11:0), from 8h. Reserved bits and bytes are sent as
- *	0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_idt_dpid_entries(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_idt_dpid_entries_req *in);
 
-/**
- * cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd() - Proxy GFD Management Command
- *	(5809h).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: PBR-ID, the PID (bits 11:0) of the target GFD; the bus address and
- *	size of the request, a CCI message (CXL r4.0 Figure 7-19, header
- *	included, little-endian); and the bus address and size of the room
- *	for the response, a CCI message too. Both are in host memory that
- *	the GAE can reach, which the caller owns; the addresses are sent as
- *	given. Reserved bits are sent as 0.
- * @ret: the Command Sequence Number of the proxy thread (bits 2:0) and
- *	the Number of Available Threads. Reserved bits are returned as 0.
- *
- * Success starts the proxy thread CXLMI_GAE_PROXY_THREAD(@in->pbr_id,
- * @ret->csn): it is done when cxlmi_cmd_fmapi_get_proxy_thread_status() no
- * longer reports it in progress, and the GFD's response is then in the
- * response buffer, its return code in its header. Only one thread may be
- * outstanding for a PID. Sizes above CXLMI_GAE_PROXY_MAX_MSG are left to
- * the GAE. To send a GFD command from a host without building the messages,
- * see %CXLMI_TUNNEL_HOP_GAE_PROXY.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if a thread for
- * the PID is outstanding or the GMV does not enable the PID, or Resources
- * Exhausted if no thread is available; or a negative errno: -EINVAL if
- * either size is less than a CCI message header (12 bytes), and nothing is
- * sent.
- */
 int cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_req *in,
 	struct cxlmi_cmd_fmapi_proxy_gfd_mgmt_cmd_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_proxy_thread_status() - Get Proxy Thread Status
- *	(580Ah).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: the Thread Handle, CXLMI_GAE_PROXY_THREAD(). Bit 15 is sent as 0.
- * @ret: In Progress (CXLMI_GAE_PROXY_IN_PROGRESS), set while the GAE
- *	tracks the thread, and the Number of Available Threads. Reserved bits
- *	and bytes are returned as 0.
- *
- * A thread not in progress has completed or been cancelled: it does not
- * tell whether the GFD's command succeeded, which the response in host
- * memory does.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_get_proxy_thread_status(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_proxy_thread_status_req *in,
 	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_cancel_proxy_thread() - Cancel Proxy Thread (580Bh).
- * @ep: endpoint, a switch Mailbox CCI operating as a GAE
- * @ti: tunnel information, or NULL
- * @in: the Thread Handle, CXLMI_GAE_PROXY_THREAD(). Bit 15 is sent as 0.
- * @ret: the Number of Available Threads.
- *
- * The GAE stops tracking the thread and discards what belongs to it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_cancel_proxy_thread(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req *in,
@@ -3564,140 +2100,31 @@ int cxlmi_cmd_fmapi_cancel_proxy_thread(struct cxlmi_endpoint *ep,
  * 58h set.
  */
 
-/**
- * cxlmi_cmd_fmapi_identify_vcs_gae() - Identify VCS GAE (5900h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID, Start vPPB Instance (0 for the GAE, 1 and above for the DSP
- *	vPPBs) and Number of vPPBs, the most entries to return.
- * @ret: as for cxlmi_cmd_fmapi_identify_gae(), of the GAE of the VCS. It
- *	must have room for @in->num_vppbs entries.
- *
- * Return: 0 on success; a CXL return code; or a negative errno: -EOVERFLOW if
- * the switch returns more vPPBs than were requested, or -EPROTO if fewer than
- * it reports.
- */
 int cxlmi_cmd_fmapi_identify_vcs_gae(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_identify_vcs_gae_req *in,
 	struct cxlmi_cmd_fmapi_identify_gae_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_get_vcs_pid_access_vectors() - Get VCS PID Access Vectors
- *	(5901h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID, Start Byte, the offset into the 400h-byte PID Access Vector,
- *	and Number of Bytes, the most bytes to return. No more are asked for
- *	than fit in one CCI message. Reserved bytes are sent as 0.
- * @ret: as for cxlmi_cmd_fmapi_get_pid_access_vectors(), of the GAE of the
- *	VCS. It must have room for @in->num_bytes bytes.
- *
- * Return: 0 on success; a CXL return code, Invalid Input if the byte range
- * exceeds the vector or the VCS has no GAE; or a negative errno: -EOVERFLOW
- * if the switch returns more bytes than were requested, or -EPROTO if fewer
- * than it reports.
- */
 int cxlmi_cmd_fmapi_get_vcs_pid_access_vectors(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_vcs_pid_access_vectors_req *in,
 	struct cxlmi_cmd_fmapi_get_pid_access_vectors_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_configure_vcs_pid_access() - Configure VCS PID Access
- *	(5902h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID; the PID (bits 11:0) of a GFD or VendPrefixL0 target and the
- *	Operation (bits 14:12, enum cxlmi_gae_pid_operation, shifted by
- *	CXLMI_GAE_PID_OP_SHIFT): enable or disable the PID's access in the
- *	GMV or the VTV, or update its latency and bandwidth; and the ACPI
- *	HMAT Latency and Bandwidth Entry Base Units and Entries of the path
- *	from the host to the target. The HMAT fields are reserved for the
- *	two disable operations; they are sent as given, as is a reserved
- *	Operation (above 4). Bit 15 and reserved bytes are sent as 0.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_configure_vcs_pid_access(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_configure_vcs_pid_access_req *in);
 
-/**
- * cxlmi_cmd_fmapi_get_vendprefixl0_state() - Get VendPrefixL0 State (5903h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID of the VCS to which the GAE or vPPB belongs.
- * @ret: the CXLMI_VENDPREFIXL0_* enables of the VCS. Reserved bits are
- *	returned as 0.
- *
- * Only a PBR switch that supports VendPrefixL0 implements it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_get_vendprefixl0_state(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_req *in,
 	struct cxlmi_cmd_fmapi_get_vendprefixl0_state_rsp *ret);
 
-/**
- * cxlmi_cmd_fmapi_set_vendprefixl0_state() - Set VendPrefixL0 State (5904h).
- * @ep: endpoint, a PBR switch
- * @ti: tunnel information, or NULL
- * @in: VCS ID, and the CXLMI_VENDPREFIXL0_* enables to set for it.
- *	Reserved bits and bytes are sent as 0.
- *
- * Only a PBR switch that supports VendPrefixL0 implements it.
- *
- * Return: 0 on success; a CXL return code; or a negative errno.
- */
 int cxlmi_cmd_fmapi_set_vendprefixl0_state(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_set_vendprefixl0_state_req *in);
 
-
-/**
- * cxlmi_cmd_vendor_specific() - Send a vendor specific command.
- * @ep: Endpoint to send the command to.
- * @ti: Tunnel to send the command through, or NULL to send it directly.
- * @opcode: Command opcode, C000h to FFFFh.
- * @in: Input payload, or NULL if there is none.
- * @in_size: Size of @in in bytes; 0 if and only if @in is NULL, and at
- *	     most 1FFFFFh, as for @ret_size.
- * @ret: Buffer for the output payload, or NULL if none is expected.
- * @ret_min: The shortest output payload, in bytes, that is not an error;
- *	     0 if @ret is NULL.
- * @ret_size: NULL if @ret is NULL. Otherwise, on entry the size of @ret
- *	      in bytes, which is the longest output payload accepted, at
- *	      least @ret_min and at most 1FFFFFh (a CCI message's Message
- *	      Payload Length is 21 bits, CXL r4.0 Table 7-16); on success,
- *	      set to the size of the output payload the component returned.
- *	      Not changed on failure.
- *
- * The CCI message carries the length of its payload, so the output payload
- * may be anywhere from @ret_min to *@ret_size bytes. For an output payload
- * of fixed size, pass that size as both @ret_min and *@ret_size. On success,
- * the bytes of @ret past the output payload are set to 0.
- *
- * The library does not know the layout of a vendor command's output
- * payload, so it cannot tell a field appended to it (CXL r4.0 Section
- * 8.2.10) from the rest: a reply longer than *@ret_size, or any payload
- * when @ret is NULL, fails the command with -EOVERFLOW: it is well formed,
- * but there is no room for it. A malformed reply, such as one whose
- * Message Payload Length is not its length, or one a transport cut short
- * before the library could check it, fails with -EPROTO. The reply is
- * received into room for one byte more than *@ret_size, to tell one that
- * fills @ret from one that does not fit, on every transport. Over the
- * Linux mailbox ioctl, no more is asked for than the mailbox payload size,
- * which /sys/bus/cxl/devices/memX/payload_max gives, the most the kernel
- * copies out, so a buffer of that size takes a reply that fills the
- * mailbox.
- *
- * Return: 0 on success; a CXL return code (&enum cxlmi_cmd_retcode) if the
- * component did not complete the command; a negative errno on any other
- * failure, including a reply shorter than @ret_min or malformed (-EPROTO),
- * a reply longer than *@ret_size (-EOVERFLOW) and arguments that do not
- * fit together (-EINVAL).
+/*
+ * Vendor specific commands.
  */
 int cxlmi_cmd_vendor_specific(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti,
