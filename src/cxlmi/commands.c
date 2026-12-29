@@ -987,7 +987,6 @@ CXLMI_EXPORT int cxlmi_cmd_get_log(struct cxlmi_endpoint *ep,
 				   void *ret)
 {
 	struct cxlmi_cmd_get_log_req *req_pl;
-	struct cxlmi_cmd_get_log_rsp *rsp_pl;
 	_cleanup_free_ struct cxlmi_cci_msg  *req = NULL;
 	_cleanup_free_ struct cxlmi_cci_msg *rsp = NULL;
 	ssize_t req_sz, rsp_sz;
@@ -1016,8 +1015,7 @@ CXLMI_EXPORT int cxlmi_cmd_get_log(struct cxlmi_endpoint *ep,
 	if (rc)
 		return rc;
 
-	rsp_pl = (void *)rsp->payload;
-	memcpy(ret, rsp_pl, in->length);
+	memcpy(ret, rsp->payload, in->length);
 
 	return rc;
 }

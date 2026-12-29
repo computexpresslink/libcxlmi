@@ -410,11 +410,6 @@ struct cxlmi_cmd_get_log_req {
 	uint32_t length;
 } __attribute__((packed));
 
-struct cxlmi_cmd_get_log_rsp {
-	uint16_t opcode;
-	uint16_t command_effect;
-} __attribute__((packed));
-
 struct cxlmi_cmd_get_log_cel_rsp {
 	uint16_t opcode;
 	uint16_t command_effect;
