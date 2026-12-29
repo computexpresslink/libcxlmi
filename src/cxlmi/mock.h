@@ -194,10 +194,10 @@ struct cxlmi_mock_req {
  *                  &cxlmi_mock_rsp.bad says
  */
 enum cxlmi_mock_action {
-	CXLMI_MOCK_PASS,
-	CXLMI_MOCK_REPLY,
-	CXLMI_MOCK_LOST,
-	CXLMI_MOCK_BAD,
+	CXLMI_MOCK_PASS = 0,
+	CXLMI_MOCK_REPLY = 1,
+	CXLMI_MOCK_LOST = 2,
+	CXLMI_MOCK_BAD = 3,
 };
 
 /**
@@ -214,11 +214,11 @@ enum cxlmi_mock_action {
  * its Message Payload Length says too (CXL r4.0 Table 7-16).
  */
 enum cxlmi_mock_bad {
-	CXLMI_MOCK_BAD_TAG,
-	CXLMI_MOCK_BAD_CATEGORY,
-	CXLMI_MOCK_BAD_OPCODE,
-	CXLMI_MOCK_BAD_LENGTH,
-	CXLMI_MOCK_BAD_TRUNCATED,
+	CXLMI_MOCK_BAD_TAG = 0,
+	CXLMI_MOCK_BAD_CATEGORY = 1,
+	CXLMI_MOCK_BAD_OPCODE = 2,
+	CXLMI_MOCK_BAD_LENGTH = 3,
+	CXLMI_MOCK_BAD_TRUNCATED = 4,
 };
 
 /**
