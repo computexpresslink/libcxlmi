@@ -388,17 +388,12 @@ VAR_FIX(cxlmi_cmd_get_log, cxlmi_cmd_get_log_req, in->length = LOG_LEN(p))
 VAR_RET(cxlmi_cmd_get_log, cxlmi_cmd_get_log_req, in->length)
 VAR_CALL(cxlmi_cmd_get_log)
 
-/*
- * 0401h, the CEL: Length / 4 entries. The library zeroes one entry
- * whatever the Length, so a Length under 4 gets room for one.
- */
+/* 0401h, the CEL: Length / 4 entries, and nothing for a Length under 4 */
 VAR_IN(cxlmi_cmd_get_log_cel, sizeof(struct cxlmi_cmd_get_log_req))
 VAR_FIX(cxlmi_cmd_get_log_cel, cxlmi_cmd_get_log_req, in->length = LOG_LEN(p))
 VAR_RET(cxlmi_cmd_get_log_cel, cxlmi_cmd_get_log_req,
-	(in->length < sizeof(struct cxlmi_cmd_get_log_cel_rsp) ?
-	 sizeof(struct cxlmi_cmd_get_log_cel_rsp) :
-	 in->length / sizeof(struct cxlmi_cmd_get_log_cel_rsp) *
-	 sizeof(struct cxlmi_cmd_get_log_cel_rsp)))
+	in->length / sizeof(struct cxlmi_cmd_get_log_cel_rsp) *
+	sizeof(struct cxlmi_cmd_get_log_cel_rsp))
 VAR_CALL(cxlmi_cmd_get_log_cel)
 
 /* 0405h: room for Maximum Supported Log Entries */

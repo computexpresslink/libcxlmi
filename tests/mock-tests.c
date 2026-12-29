@@ -9932,6 +9932,52 @@ static int test_edge_get_log_cel_empty(void)
 	return 0;
 }
 
+/*
+ * Get Log of the CEL writes the Length / 4 entries it decodes and nothing
+ * else: a result of exactly Length bytes is not written past, and the
+ * bytes of a Length that is not of whole entries are left alone.
+ */
+static int test_get_log_cel_exact_buffer(void)
+{
+	static const uint32_t lengths[] = { 0, 2, 3, 4, 6 };
+	uint8_t pl[8] = { 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00 };
+	size_t i, k;
+	int rc;
+
+	for (i = 0; i < ARRAY_SIZE(lengths); i++) {
+		struct cxlmi_cmd_get_log_req req = { .length = lengths[i] };
+		struct cxlmi_cmd_get_log_cel_rsp *ret;
+		uint8_t guard[8];
+
+		/* exactly Length bytes: a sanitizer sees a write past them */
+		ret = malloc(req.length);
+		if (setup()) {
+			free(ret);
+			ASSERT_TRUE(0, "setup failed");
+		}
+		cxlmi_mock_set_response(test_ep, 0x04, 0x01, CXLMI_RET_SUCCESS,
+					pl, req.length);
+		rc = cxlmi_cmd_get_log_cel(test_ep, NULL, &req, ret);
+		free(ret);
+		if (rc) {
+			teardown();
+			ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		}
+
+		memset(guard, 0x5a, sizeof(guard));
+		cxlmi_mock_set_response(test_ep, 0x04, 0x01, CXLMI_RET_SUCCESS,
+					pl, req.length);
+		rc = cxlmi_cmd_get_log_cel(test_ep, NULL, &req, (void *)guard);
+		teardown();
+		ASSERT_EQ(rc, CXLMI_RET_SUCCESS, "command failed");
+		if (req.length >= 4)
+			ASSERT_EQ(guard[0], 0x01, "the first entry's Opcode");
+		for (k = req.length / 4 * 4; k < sizeof(guard); k++)
+			ASSERT_EQ(guard[k], 0x5a, "wrote past the entries");
+	}
+	return 0;
+}
+
 /* Test get_scan_media_results with zero errors */
 static int test_edge_get_scan_media_results_empty(void)
 {
@@ -27256,6 +27302,7 @@ int main(void)
 	RUN_TEST(test_edge_fmapi_get_qos_bw_limit_empty);
 	RUN_TEST(test_edge_get_supported_features_empty);
 	RUN_TEST(test_edge_get_log_cel_empty);
+	RUN_TEST(test_get_log_cel_exact_buffer);
 	RUN_TEST(test_edge_get_scan_media_results_empty);
 
 	TEST_SUITE("Edge Cases - Boundary Values");

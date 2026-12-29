@@ -1057,8 +1057,8 @@ CXLMI_EXPORT int cxlmi_cmd_get_log_cel(struct cxlmi_endpoint *ep,
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_get_log_cel_rsp *)rsp->payload;
-	memset(ret, 0, sizeof(*ret));
 
+	/* whole entries alone: @ret may be of no more than Length bytes */
 	for (i = 0; i < in->length / sizeof(*rsp_pl); i++) {
 		ret[i].opcode = le16_to_cpu(rsp_pl[i].opcode);
 		ret[i].command_effect =
