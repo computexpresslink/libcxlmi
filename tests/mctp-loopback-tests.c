@@ -87,6 +87,7 @@ enum fault {
 	F_NONE,
 	F_DROP,		/* no reply */
 	F_LATE,		/* reply after LATE_MS, past the library's timeout */
+	F_LATE_ONCE,	/* F_LATE, its payload marked, the first time only */
 	F_BADTAG,	/* reply with another CCI tag */
 	F_BADCAT,	/* reply is not marked as a response */
 	F_BADOP,	/* reply to another command */
@@ -330,6 +331,7 @@ static int responder_bind(uint8_t type)
 static void responder_reply(const struct responder *r, int sd, bool fmapi)
 {
 	static uint8_t rx[4096], tx[4096];
+	static bool late_once;
 	struct cci_msg *req = (void *)rx, *rsp = (void *)tx;
 	struct sockaddr_mctp peer = { 0 };
 	socklen_t peer_len = sizeof(peer);
@@ -390,6 +392,15 @@ static void responder_reply(const struct responder *r, int sd, bool fmapi)
 	switch (fault_for(r, opcode)) {
 	case F_DROP:
 		return;
+	case F_LATE_ONCE:
+		if (late_once)
+			break;
+		late_once = true;
+		/* told from the reply to the same command sent again */
+		rsp->payload[0] ^= 0xff;
+		nanosleep(&(struct timespec){ .tv_nsec = LATE_MS * 1000000L },
+			  NULL);
+		break;
 	case F_LATE:
 	case F_LONG_LATE:
 		nanosleep(&(struct timespec){ .tv_nsec = LATE_MS * 1000000L },
@@ -980,6 +991,63 @@ out:
 }
 
 /*
+ * A reply that comes too late, when no command waits on its socket, stays
+ * queued there. The two sockets of an endpoint share the Message Tags, of
+ * 8 bits: after 255 commands on the FM-API socket, which do not read the
+ * CCI one, the same command has the late reply's tag again. It must get its
+ * own reply, not the late one, which the responder marked.
+ */
+static void test_late_reply_tag_reused(void)
+{
+	struct responder r = {
+		.is_switch = true,
+		.nr_faults = 1,
+		.faults = { { 0x0300, F_LATE_ONCE } },
+	};
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw;
+	struct cxlmi_cmd_get_timestamp_rsp ts;
+	struct cxlmi_ctx *ctx = new_ctx();
+	struct cxlmi_endpoint *ep;
+	pid_t pid = start(&r);
+	int before = failures, rc, i;
+
+	ep = cxlmi_open_mctp(ctx, NET, EID);
+	CHECK(ep, "cannot open the endpoint");
+	if (!ep)
+		goto out;
+	CHECK(cxlmi_endpoint_has_fmapi(ep), "FM-API is not enabled");
+	CHECK(cxlmi_endpoint_set_timeout(ep, 300) == 0, "cannot set timeout");
+
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == -ETIMEDOUT, "late reply: %d", rc);
+	/* the late reply is queued */
+	nanosleep(&(struct timespec){ .tv_nsec = 300000000L }, NULL);
+
+	for (i = 0; i < 255; i++) {
+		rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
+		if (rc)
+			break;
+	}
+	CHECK(rc == 0, "FM-API command %d after a late reply: %d", i, rc);
+
+	memset(&ts, 0, sizeof(ts));
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == 0 && ts.timestamp == TIMESTAMP,
+	      "timestamp with the tag of a late reply: %d, %016llx",
+	      rc, (unsigned long long)ts.timestamp);
+
+	memset(&ts, 0, sizeof(ts));
+	rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+	CHECK(rc == 0 && ts.timestamp == TIMESTAMP,
+	      "timestamp after it: %d, %016llx",
+	      rc, (unsigned long long)ts.timestamp);
+out:
+	responder_stop(pid);
+	cxlmi_free_ctx(ctx);
+	report("late reply, its tag used again", before);
+}
+
+/*
  * Replies longer than the command knows, their fields appended by a later
  * revision (CXL r4.0 Section 8.2.10), through the kernel's AF_MCTP: each
  * is received whole, however longer than the command's buffer, and taken;
@@ -1254,6 +1322,7 @@ int main(void)
 	test_commands(false);
 	test_bad_replies();
 	test_late_reply();
+	test_late_reply_tag_reused();
 	test_long_replies();
 	test_too_long_reply();
 	test_reply_type();

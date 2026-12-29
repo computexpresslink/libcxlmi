@@ -160,6 +160,11 @@ struct fake_cxl {
 	 */
 	int hold_reply;
 	/*
+	 * A held reply is not sent before the reply to the next command on
+	 * the socket: only fake_send_held() sends it.
+	 */
+	int keep_held;
+	/*
 	 * If > 0, send no reply, but for this many ms a reply with another
 	 * tag every 20 ms, from a child process: replies to other requests
 	 * that keep coming. fake_wait() waits for the child.
@@ -263,6 +268,13 @@ void fake_reset(void);
 
 /* wait for the child sending fake.stream_ms replies, if any */
 void fake_wait(void);
+
+/*
+ * Send the reply fake.hold_reply held back, now: it came too late, with no
+ * command waiting, and stays queued on its socket. Returns 0, or -1 with
+ * errno ENOENT if no reply is held.
+ */
+int fake_send_held(void);
 
 /*
  * Queue @msg on the fake MCTP socket bound for @type most recently, as a

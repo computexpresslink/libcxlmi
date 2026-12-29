@@ -429,7 +429,7 @@ struct cxlmi_transport_mctp {
 	int	fmapi_sd;
 	struct sockaddr_mctp addr;
 	struct sockaddr_mctp fmapi_addr;
-	int tag;
+	uint8_t tag;
 };
 
 #define MCTP_TYPE_CXL_FMAPI 0x7

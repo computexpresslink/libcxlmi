@@ -977,6 +977,133 @@ static void test_late_reply(struct env *e)
 	cxlmi_endpoint_set_timeout(ep, timeout);
 }
 
+/* the commands of test_late_reply_tag_reused(), and the socket each is on */
+enum { K_IDENTIFY, K_TIMESTAMP, K_SWITCH, K_TUNNEL, K_NR };
+static const char *const kname[K_NR] = {
+	"Identify (08h)", "Get Timestamp (08h)",
+	"Identify Switch Device (07h)", "Identify through SWITCH(3) (07h)",
+};
+
+/*
+ * Send the command @kind, answered with a payload of @mark bytes. *@tag is
+ * the Message Tag of the request sent on the socket, and *@got the first
+ * byte of the payload the command returned.
+ */
+static int send_marked(struct cxlmi_endpoint *ep, int kind, uint8_t mark,
+		       uint8_t *tag, uint8_t *got)
+{
+	struct cxlmi_tunnel_info ti = tunnels[0].ti;
+	struct cxlmi_cmd_fmapi_identify_sw_device_rsp sw = { 0 };
+	struct cxlmi_cmd_get_timestamp_rsp ts = { 0 };
+	struct cxlmi_cmd_identify_rsp id = { 0 };
+	uint8_t pl[0x49];
+	int rc;
+
+	memset(pl, mark, sizeof(pl));
+	fake.inner_pl = pl;
+	switch (kind) {
+	case K_TIMESTAMP:
+		fake.inner_pl_len = 8;
+		rc = cxlmi_cmd_get_timestamp(ep, NULL, &ts);
+		*got = ts.timestamp & 0xff;
+		break;
+	case K_SWITCH:
+		fake.inner_pl_len = sizeof(sw);
+		rc = cxlmi_cmd_fmapi_identify_sw_device(ep, NULL, &sw);
+		*got = sw.ingress_port_id;
+		break;
+	default:
+		rc = cxlmi_cmd_identify(ep, kind == K_TUNNEL ? &ti : NULL, &id);
+		*got = id.vendor_id & 0xff;
+		break;
+	}
+	*tag = kind == K_TUNNEL ? fake.hop[0].tag : fake.inner_tag;
+	fake.inner_pl = NULL;
+	return rc;
+}
+
+/*
+ * A reply that comes after its command timed out, when no command waits on
+ * its socket, stays queued there. The Message Tag has 8 bits, and the two
+ * sockets of an endpoint take theirs from one counter: by the time a later
+ * request on that socket has the late reply's tag again, the reply must be
+ * gone, or it is taken as the answer, and with the same opcode its payload
+ * is returned as the command's. So what is queued on a socket when a
+ * request is sent on it is discarded: "Requesters may discard responses
+ * that arrive after the command timeout period has lapsed" (CXL r4.0
+ * Section 9.20.2).
+ *
+ * @late times out, and its reply comes; @filler is sent until the next
+ * request of @again has the tag @late had, and @again must get its own
+ * reply, as must the command after it. With @after, the late reply comes
+ * only once the fillers, on its own socket, are answered.
+ */
+static void late_reply_tag_reused(struct cxlmi_endpoint *ep, int late,
+				  int filler, int again, bool after)
+{
+	uint8_t late_tag, tag, got;
+	int rc, n, step = again == K_TUNNEL ? 2 : 1;
+
+	fake_reset();
+	fake.hold_reply = 1;
+	rc = send_marked(ep, late, 0x11, &late_tag, &got);
+	check(rc == -ETIMEDOUT, "mctp %s, reply held back: rc=%d",
+	      kname[late], rc);
+	if (!after)
+		check(fake_send_held() == 0, "mctp %s: no reply was held",
+		      kname[late]);
+
+	/* a tunnelled command takes a tag for itself, then its hop's */
+	tag = late_tag;
+	for (n = 0; n < 256 && (uint8_t)(tag + step) != late_tag; n++) {
+		fake_reset();
+		fake.keep_held = after;
+		rc = send_marked(ep, filler, 0x22, &tag, &got);
+		if (rc || got != 0x22)
+			break;
+	}
+	check(rc == 0 && got == 0x22 && (uint8_t)(tag + step) == late_tag,
+	      "mctp %s, %d of %s after it: rc=%d, payload %02x, tag %02x of %02x",
+	      kname[late], n, kname[filler], rc, got, tag, late_tag);
+	if (after)
+		check(fake_send_held() == 0, "mctp %s: no reply was held",
+		      kname[late]);
+
+	fake_reset();
+	rc = send_marked(ep, again, 0x33, &tag, &got);
+	check(tag == late_tag, "mctp %s after %s: tag %02x, not %02x again",
+	      kname[again], kname[late], tag, late_tag);
+	check(rc == 0 && got == 0x33,
+	      "mctp %s with the tag of a late reply to %s, %s: rc=%d, payload %02x, not %02x",
+	      kname[again], kname[late],
+	      after ? "queued last" : "queued first", rc, got, 0x33);
+
+	fake_reset();
+	rc = send_marked(ep, again, 0x44, &tag, &got);
+	check(rc == 0 && got == 0x44,
+	      "mctp %s, the command after: rc=%d, payload %02x, not %02x",
+	      kname[again], rc, got, 0x44);
+}
+
+static void test_late_reply_tag_reused(struct env *e)
+{
+	struct cxlmi_endpoint *ep = e->ep[T_MCTP];
+	unsigned int timeout = ep_timeout(ep);
+
+	check(cxlmi_endpoint_set_timeout(ep, 50) == 0, "cannot set the timeout");
+	/* queued on one socket while the other sends: either way round */
+	late_reply_tag_reused(ep, K_IDENTIFY, K_SWITCH, K_IDENTIFY, false);
+	late_reply_tag_reused(ep, K_SWITCH, K_IDENTIFY, K_SWITCH, false);
+	/* the reply to a hop, which carries the command's */
+	late_reply_tag_reused(ep, K_TUNNEL, K_IDENTIFY, K_TUNNEL, false);
+	/* its tag alone: it answers another opcode */
+	late_reply_tag_reused(ep, K_IDENTIFY, K_SWITCH, K_TIMESTAMP, false);
+	/* on one socket: it comes after the last command that would skip it */
+	late_reply_tag_reused(ep, K_IDENTIFY, K_IDENTIFY, K_IDENTIFY, true);
+	late_reply_tag_reused(ep, K_TUNNEL, K_SWITCH, K_TUNNEL, true);
+	cxlmi_endpoint_set_timeout(ep, timeout);
+}
+
 /*
  * Replies to other requests that keep coming do not make a command wait
  * past its timeout, counted from when it was sent; once they stop, the
@@ -4041,6 +4168,7 @@ int main(void)
 	test_hop_tags(&e);
 	test_reply_status(&e);
 	test_late_reply(&e);
+	test_late_reply_tag_reused(&e);
 	test_ld_allocations_length(&e);
 	test_set_dc_region_config_length(&e);
 	test_security_receive_length(&e);

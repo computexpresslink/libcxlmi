@@ -198,6 +198,22 @@ static void fake_stream(int peer, ssize_t (*real_send)(int, const void *,
 	_exit(0);
 }
 
+int fake_send_held(void)
+{
+	ssize_t (*real_send)(int, const void *, size_t, int);
+
+	if (held_peer < 0) {
+		errno = ENOENT;
+		return -1;
+	}
+	real_send = (ssize_t (*)(int, const void *, size_t, int))
+		dlsym(RTLD_NEXT, "send");
+	if (real_send(held_peer, heldbuf, held_len, 0) < 0)
+		return -1;
+	held_peer = -1;
+	return 0;
+}
+
 void fake_reset(void)
 {
 	int oh = fake.open_hits, ih = fake.ioctl_hits;
@@ -760,7 +776,7 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len,
 	for (i = 0; i < sizeof(fds) / sizeof(fds[0]); i++) {
 		if (fds[i].kind == FAKE_MCTP && fds[i].fd == fd) {
 			/* a reply that came too late goes first */
-			if (held_peer == fds[i].peer) {
+			if (held_peer == fds[i].peer && !fake.keep_held) {
 				if (real_send(held_peer, heldbuf, held_len, 0) < 0)
 					return -1;
 				held_peer = -1;

@@ -711,6 +711,38 @@ static int mctp_check_rsp_size(struct cxlmi_endpoint *ep, size_t len)
 	return -EPROTO;
 }
 
+/*
+ * Send the request @req of @req_sz bytes on the MCTP socket @sd, to @addr.
+ * What is queued on @sd is discarded first: commands to an endpoint are not
+ * sent concurrently, so it is the reply to an earlier request, which timed
+ * out ("Requesters may discard responses that arrive after the command
+ * timeout period has lapsed", CXL r4.0 Section 9.20.2). Left queued, it
+ * would be taken as the reply to a later request, once the Message Tag, of
+ * 8 bits and shared by the endpoint's sockets, comes round to its own.
+ *
+ * Returns what sendto() does.
+ */
+static ssize_t mctp_send_req(struct cxlmi_endpoint *ep, int sd,
+			     const struct sockaddr_mctp *addr,
+			     const struct cxlmi_cci_msg *req, size_t req_sz)
+{
+	struct pollfd pollfds[1] = { { .fd = sd, .events = POLLIN } };
+	struct cxlmi_cci_msg late;
+	int i;
+
+	/* a peer is owed 8 replies at most, one per MCTP tag: more is a flood */
+	for (i = 0; i <= MCTP_TAG_MASK && poll(pollfds, 1, 0) > 0; i++) {
+		if (recvfrom(sd, &late, sizeof(late), MSG_TRUNC | MSG_DONTWAIT,
+			     NULL, NULL) < 0)
+			break;
+		cxlmi_msg(ep->ctx, LOG_WARNING,
+			  "Discarding a reply that came too late\n");
+	}
+
+	return sendto(sd, req, req_sz, 0, (const struct sockaddr *)addr,
+		      sizeof(*addr));
+}
+
 static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 			    struct cxlmi_cci_msg *req_msg, size_t req_msg_sz,
 			    struct cxlmi_cci_msg *rsp_msg, size_t rsp_msg_sz,
@@ -725,8 +757,7 @@ static int send_mctp_direct(struct cxlmi_endpoint *ep, bool fmapi,
 
 	memset(rsp_msg, 0, rsp_msg_sz);
 
-	if (sendto(sd, req_msg, req_msg_sz, 0,
-		   (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+	if (mctp_send_req(ep, sd, &addr, req_msg, req_msg_sz) < 0) {
 		rc = -errno;
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "Failed to send on MCTP socket: %s\n", strerror(-rc));
@@ -1091,9 +1122,8 @@ static int send_mctp_tunnel(struct cxlmi_endpoint *ep,
 		goto out;
 	}
 
-	len = sendto(mctp->fmapi_sd, t.msg[0], t.size[0], 0,
-		     (struct sockaddr *)&mctp->fmapi_addr,
-		     sizeof(mctp->fmapi_addr));
+	len = mctp_send_req(ep, mctp->fmapi_sd, &mctp->fmapi_addr, t.msg[0],
+			    t.size[0]);
 	if (len != (ssize_t)t.size[0]) {
 		/* sent in part: no errno from sendto() */
 		rc = len < 0 ? -errno : -EIO;
