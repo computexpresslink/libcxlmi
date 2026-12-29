@@ -5720,8 +5720,10 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint
 	ret->host_id = le16_to_cpu(rsp_pl->host_id);
 	ret->num_regions = rsp_pl->num_regions;
 	ret->regions_returned = rsp_pl->regions_returned;
+	/* no more than were asked for, nor than the 8 there is room for */
 	if (!cci_list_fits(ep, "DC regions", ret->regions_returned,
-			   ARRAY_SIZE(ret->region_configs))) {
+			   min_t(uint8_t, in->region_cnt,
+				 ARRAY_SIZE(ret->region_configs)))) {
 		ret->regions_returned = 0;
 		return -EOVERFLOW;
 	}
@@ -8361,8 +8363,10 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 
 	ret->num_regions = rsp_pl->num_regions;
 	ret->regions_returned = rsp_pl->regions_returned;
+	/* no more than were asked for, nor than the 8 there is room for */
 	if (!cci_list_fits(ep, "DC regions", ret->regions_returned,
-			   ARRAY_SIZE(ret->region_configs))) {
+			   min_t(uint8_t, in->region_cnt,
+				 ARRAY_SIZE(ret->region_configs)))) {
 		ret->regions_returned = 0;
 		return -EOVERFLOW;
 	}

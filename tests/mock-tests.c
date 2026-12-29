@@ -1560,6 +1560,53 @@ static int test_cmd_memdev_get_dc_config(void)
 				ret.num_tags_available, 1);
 }
 
+/*
+ * Region Count is "The maximum number of region configuration structures
+ * to return in the output payload" (CXL r4.0 Table 8-345): more Regions
+ * Returned than that is refused, as is a reply that does not hold them
+ */
+static int test_cmd_memdev_get_dc_config_region_count(void)
+{
+	static const struct {
+		uint8_t asked, returned;
+		size_t cut;	/* bytes off the end of the reply */
+		int rc;
+		const char *what;
+	} cases[] = {
+		{ 2, 2, 0, 0, "as many regions as asked for" },
+		{ 4, 2, 0, 0, "fewer regions than asked for" },
+		{ 1, 2, 0, -EOVERFLOW, "more regions than asked for" },
+		{ 2, 2, 0x10 + 1, -EPROTO, "a reply cut in its second region" },
+		{ 9, 8, 0, 0, "8 regions for a Region Count of 9" },
+		{ 9, 9, 0, -EOVERFLOW, "9 regions for a Region Count of 9" },
+	};
+	struct cxlmi_cmd_memdev_get_dc_config_req req = {0};
+	struct cxlmi_cmd_memdev_get_dc_config_rsp ret;
+	uint8_t rsp[DC_REGIONS_RSP_SZ(8, 9)];
+	size_t i, len;
+	int rc;
+
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		memset(rsp, 0, sizeof(rsp));
+		rsp[0] = 8;	/* Number of Available Regions */
+		rsp[1] = cases[i].returned;	/* Regions Returned */
+		len = dc_regions_rsp(rsp, 8, cases[i].returned);
+		req.region_cnt = cases[i].asked;
+		memset(&ret, 0x5a, sizeof(ret));
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x48, 0x00, CXLMI_RET_SUCCESS,
+					rsp, len - cases[i].cut);
+		rc = cxlmi_cmd_memdev_get_dc_config(test_ep, NULL, &req, &ret);
+		teardown();
+
+		ASSERT_EQ(rc, cases[i].rc, cases[i].what);
+		ASSERT_EQ(ret.regions_returned,
+			  rc ? 0 : cases[i].returned, cases[i].what);
+	}
+	return 0;
+}
+
 /* ============================================================
  * FM-API Physical Switch Commands (0x51)
  * ============================================================ */
@@ -3435,6 +3482,53 @@ static int test_cmd_fmapi_get_host_dc_region_config(void)
 				ret.num_extents_available,
 				ret.num_tags_supported,
 				ret.num_tags_available, 1);
+}
+
+/*
+ * Region Count is "The maximum number of region configurations to return
+ * in the output payload" (CXL r4.0 Table 7-66): a longer Region
+ * Configuration List is refused, as is a reply that does not hold it
+ */
+static int test_cmd_fmapi_get_host_dc_region_config_region_count(void)
+{
+	static const struct {
+		uint8_t asked, returned;
+		size_t cut;	/* bytes off the end of the reply */
+		int rc;
+		const char *what;
+	} cases[] = {
+		{ 2, 2, 0, 0, "as many regions as asked for" },
+		{ 4, 2, 0, 0, "fewer regions than asked for" },
+		{ 1, 2, 0, -EOVERFLOW, "more regions than asked for" },
+		{ 2, 2, 0x10 + 1, -EPROTO, "a reply cut in its second region" },
+		{ 9, 8, 0, 0, "8 regions for a Region Count of 9" },
+		{ 9, 9, 0, -EOVERFLOW, "9 regions for a Region Count of 9" },
+	};
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_req req = {0};
+	struct cxlmi_cmd_fmapi_get_host_dc_region_config_rsp ret;
+	uint8_t rsp[DC_REGIONS_RSP_SZ(4, 9)];
+	size_t i, len;
+	int rc;
+
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		memset(rsp, 0, sizeof(rsp));
+		rsp[2] = 8;	/* Number of Available Regions */
+		rsp[3] = cases[i].returned;	/* Number of Regions Returned */
+		len = dc_regions_rsp(rsp, 4, cases[i].returned);
+		req.region_cnt = cases[i].asked;
+		memset(&ret, 0x5a, sizeof(ret));
+
+		ASSERT_EQ(setup(), 0, "setup failed");
+		cxlmi_mock_set_response(test_ep, 0x56, 0x01, CXLMI_RET_SUCCESS,
+					rsp, len - cases[i].cut);
+		rc = cxlmi_cmd_fmapi_get_host_dc_region_config(test_ep, NULL, &req, &ret);
+		teardown();
+
+		ASSERT_EQ(rc, cases[i].rc, cases[i].what);
+		ASSERT_EQ(ret.regions_returned,
+			  rc ? 0 : cases[i].returned, cases[i].what);
+	}
+	return 0;
 }
 
 /*
@@ -27019,6 +27113,7 @@ int main(void)
 
 	TEST_SUITE("DCD Config Commands");
 	RUN_TEST(test_cmd_memdev_get_dc_config);
+	RUN_TEST(test_cmd_memdev_get_dc_config_region_count);
 	RUN_TEST(test_cmd_memdev_get_dc_extent_list);
 	RUN_TEST(test_cmd_memdev_add_dc_response);
 	RUN_TEST(test_cmd_memdev_release_dc);
@@ -27147,6 +27242,7 @@ int main(void)
 	TEST_SUITE("FM-API DCD Management Commands");
 	RUN_TEST(test_cmd_fmapi_get_dcd_info);
 	RUN_TEST(test_cmd_fmapi_get_host_dc_region_config);
+	RUN_TEST(test_cmd_fmapi_get_host_dc_region_config_region_count);
 	RUN_TEST(test_cmd_fmapi_set_dc_region_config);
 	RUN_TEST(test_cmd_fmapi_set_dc_region_config_payload);
 	RUN_TEST(test_cmd_fmapi_get_dc_region_extent_lists);
