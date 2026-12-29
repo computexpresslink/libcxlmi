@@ -1265,13 +1265,6 @@ int cxlmi_cmd_get_fw_info(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_transfer_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_transfer_fw_req *in, size_t data_sz);
-/*
- * Activate FW (0202h)
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
- * activation as a background operation; another CXL return code; or a
- * negative errno.
- */
 int cxlmi_cmd_activate_fw(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_activate_fw_req *in);
@@ -1302,40 +1295,13 @@ int cxlmi_cmd_get_log_capabilities(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_clear_log(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_clear_log_req *in);
-/*
- * Populate Log (0404h), which a device may run as a background operation
- * (CXL r4.0 Section 8.2.10.5.5)
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs it as a
- * background operation; another CXL return code; or a negative errno.
- */
 int cxlmi_cmd_populate_log(struct cxlmi_endpoint *ep,
 			   struct cxlmi_tunnel_info *ti,
 			   struct cxlmi_cmd_populate_log_req *in);
-/*
- * @ret has room for @in->max_supported_log_entries entries. A device that
- * returns more fails the command with -EOVERFLOW, and a reply that holds
- * fewer than it reports with -EPROTO.
- */
 int cxlmi_cmd_get_supported_logs_sublist(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_get_supported_logs_sublist_req *in,
 			  struct cxlmi_cmd_get_supported_logs_sublist_rsp *ret);
-/*
- * @in->count is "Count in bytes of the supported Feature data to return in
- * the output payload. The device can return fewer bytes than requested, but
- * shall not return more bytes than requested." (CXL r4.0 Table 8-274). The
- * spec does not say whether that includes the 8 bytes of the output payload
- * before the Supported Feature Entries (Table 8-275). QEMU's emulated device
- * and the Linux driver count them in. For N entries of 30h bytes, pass
- * 8 + N * 30h and give @ret room for N entries: a device that counts the
- * header returns at most N entries, and so does one that does not, since 8
- * is less than 30h.
- *
- * @ret has room for @in->count / 30h entries. A device that reports more
- * fails the command with -EOVERFLOW, and a reply that holds fewer than it
- * reports with -EPROTO.
- */
 int cxlmi_cmd_get_supported_features(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_get_supported_features_req *in,
@@ -1412,12 +1378,6 @@ int cxlmi_cmd_memdev_get_poison_list(struct cxlmi_endpoint *ep,
 					struct cxlmi_cmd_memdev_get_poison_list_req *in,
 					struct cxlmi_cmd_memdev_get_poison_list_rsp *ret,
 					size_t max_records);
-/*
- * Inject Poison (4301h), Clear Poison (4302h), Get Scan Media
- * Capabilities (4303h) and Scan Media (4304h) send the DPA of @in with
- * bits 5:0, which are reserved, as 0; Scan Media sends bits 7:1 of Scan
- * Media Flags as 0 too.
- */
 int cxlmi_cmd_memdev_inject_poison(struct cxlmi_endpoint *ep,
 				   struct cxlmi_tunnel_info *ti,
 				   struct cxlmi_cmd_memdev_inject_poison_req *in);
@@ -1428,13 +1388,6 @@ int cxlmi_cmd_memdev_get_scan_media_capabilities(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti,
 				  struct cxlmi_cmd_memdev_get_scan_media_capabilities_req *in,
 				  struct cxlmi_cmd_memdev_get_scan_media_capabilities_rsp *ret);
-/*
- * Scan Media (4304h)
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the scan
- * as a background operation; another CXL return code; or a negative
- * errno.
- */
 int cxlmi_cmd_memdev_scan_media(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_memdev_scan_media_req *in);
@@ -1443,40 +1396,14 @@ int cxlmi_cmd_memdev_get_scan_media_results(struct cxlmi_endpoint *ep,
 				     struct cxlmi_cmd_memdev_get_scan_media_results_rsp *ret,
 				     size_t max_records);
 
-/*
- * Sanitize (4400h)
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs the
- * sanitize as a background operation; another CXL return code; or a
- * negative errno.
- */
 int cxlmi_cmd_memdev_sanitize(struct cxlmi_endpoint *ep,
 			      struct cxlmi_tunnel_info *ti);
 int cxlmi_cmd_memdev_secure_erase(struct cxlmi_endpoint *ep,
 				  struct cxlmi_tunnel_info *ti);
-/*
- * Media Operation (4402h): @in's Media Operation Class and Subclass, and
- * its DPA Range Count, are sent as given. Discovery is Class 00h,
- * Subclass 00h, and "Requests shall always specify a DPA Range Count of
- * 0" (CXL r4.0 Table 8-331); the device answers Invalid Input otherwise.
- * Sanitize and Zero, Class 01h with Subclass 00h and 01h, take
- * cxlmi_cmd_memdev_media_operations_sanitize().
- *
- * @ret has room for @in->discovery_osa.num_ops entries. A device that
- * returns more fails the command with -EOVERFLOW, and a reply that holds
- * fewer than it reports with -EPROTO.
- */
 int cxlmi_cmd_memdev_media_operations_discovery(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_media_operations_discovery_req *in,
 			struct cxlmi_cmd_memdev_media_operations_discovery_rsp *ret);
-/*
- * The Starting DPA of each DPA Range of @in goes out with bits 5:0, which
- * are reserved, as 0.
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the device runs it as a
- * background operation; another CXL return code; or a negative errno.
- */
 int cxlmi_cmd_memdev_media_operations_sanitize(struct cxlmi_endpoint *ep,
 			       struct cxlmi_tunnel_info *ti,
 			       struct cxlmi_cmd_memdev_media_operations_sanitize_req *in);
@@ -1518,39 +1445,14 @@ int cxlmi_cmd_memdev_get_sld_qos_status(struct cxlmi_endpoint *ep,
 				struct cxlmi_tunnel_info *ti,
 				struct cxlmi_cmd_memdev_get_sld_qos_status_rsp *ret);
 
-/*
- * @ret has room for 8 region configurations, as a DCD "shall report
- * between 1 and 8 regions" (CXL r4.0 Table 8-346 00h). A device that
- * returns more fails the command with -EOVERFLOW, and a reply that does
- * not hold the configurations it reports and the counts after them with
- * -EPROTO. Each Region Decode Length, "in multiples of 256 MB" (Table
- * 8-347 08h), is returned in bytes: the count of 256 MB units the device
- * returns, times 256 MB, as QEMU and Linux read it (the text is ambiguous:
- * see cxlmi_cmd_memdev_identify_gfd()).
- */
 int cxlmi_cmd_memdev_get_dc_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_get_dc_config_req *in,
 			struct cxlmi_cmd_memdev_get_dc_config_rsp *ret);
-/*
- * @ret has room for @in->extent_count extents, the caller's: the device
- * returns at most that many, and fewer when the rest do not fit in its
- * response. An Extent Count past what a response can carry is sent
- * brought down to that. 0 asks for none, for the Total Extent Count and
- * Generation Number alone. A device that returns more extents than were
- * asked for fails the command with -EOVERFLOW, and a reply that holds
- * fewer than it reports with -EPROTO.
- */
 int cxlmi_cmd_memdev_get_dc_extent_list(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_memdev_get_dc_extent_list_req *in,
 			struct cxlmi_cmd_memdev_get_dc_extent_list_rsp *ret);
-/*
- * Add Dynamic Capacity Response (4802h) and Release Dynamic Capacity
- * (4803h) send Flags bit 0, More (CXLMI_DC_RESPONSE_MORE), as given, and
- * Flags bits 7:1 and bits 5:0 of each Updated Extent's Starting DPA,
- * which are reserved, as 0 (CXL r4.0 Tables 8-350 to 8-352).
- */
 int cxlmi_cmd_memdev_add_dc_response(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_memdev_add_dc_response_req *in);
@@ -1675,13 +1577,6 @@ int cxlmi_cmd_memdev_set_gdt_config(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_identify_sw_device(struct cxlmi_endpoint *ep,
 		       struct cxlmi_tunnel_info *ti,
 		       struct cxlmi_cmd_fmapi_identify_sw_device_rsp *ret);
-/*
- * @ret has room for @in->num_ports blocks. The reply's Number of Ports,
- * "Number of port information blocks returned" (CXL r4.0 Table 7-20), may
- * be fewer: @ret->num_ports is that many. A device that returns more fails
- * the command with -EOVERFLOW, and a reply that holds fewer than it
- * reports with -EPROTO.
- */
 int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_phys_port_state_req *in,
@@ -1689,11 +1584,6 @@ int cxlmi_cmd_fmapi_get_phys_port_state(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_phys_port_control(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_phys_port_control_req *in);
-/*
- * Send PPB CXL.io Configuration Request (5103h) and Send LD CXL.io
- * Configuration Request (5301h) send bits 22:16 of the field at 1h, which
- * are reserved, as 0 (CXL r4.0 Tables 7-23 and 7-41).
- */
 int cxlmi_cmd_fmapi_send_ppb_cxlio_config_request(struct cxlmi_endpoint *ep,
 			  struct cxlmi_tunnel_info *ti,
 			  struct cxlmi_cmd_fmapi_send_ppb_cxlio_config_request_req *in,
@@ -1730,34 +1620,12 @@ int cxlmi_cmd_fmapi_get_vcs_info(struct cxlmi_endpoint *ep,
 struct cxlmi_cmd_fmapi_vcs_info_block *
 cxlmi_fmapi_vcs_info_block(struct cxlmi_cmd_fmapi_get_vcs_info_rsp *rsp,
 			   uint8_t vppb_list_limit, unsigned int index);
-/*
- * Bind vPPB (5201h)
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the bind
- * as a background operation; another CXL return code; or a negative
- * errno.
- */
 int cxlmi_cmd_fmapi_bind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_bind_vppb_req *in);
-/*
- * Unbind vPPB (5202h) sends bits 7:4 of the Unbind Option byte, which are
- * reserved, as 0 (CXL r4.0 Table 7-36).
- *
- * Return: 0 on success; CXLMI_RET_BACKGROUND if the switch runs the
- * unbind as a background operation; another CXL return code; or a
- * negative errno.
- */
 int cxlmi_cmd_fmapi_unbind_vppb(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_unbind_vppb_req *in);
-/*
- * Generate AER Event (5203h): aer_error bits 4:0 are the bit position of
- * the error in the AER Correctable (Severity 0) or Uncorrectable (Severity
- * 1) Error Status register, bit 31 is the Severity, and bits 30:5, which
- * are reserved, are sent as 0; aer_header is the TLP header to place in
- * the AER registers, sent as given with no byte swapping.
- */
 int cxlmi_cmd_fmapi_generate_aer_event(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_generate_aer_event_req *in);
@@ -1778,12 +1646,6 @@ int cxlmi_cmd_fmapi_get_ld_allocations(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_ld_allocations_req *in,
 			struct cxlmi_cmd_fmapi_get_ld_allocations_rsp *ret);
-/*
- * Set LD Allocations, and Get and Set QoS Allocated BW and QoS BW Limit:
- * @ret has room for @in->number_ld entries. A device that returns more
- * fails the command with -EOVERFLOW, and a reply that holds fewer than it
- * reports with -EPROTO.
- */
 int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_set_ld_allocations_req *in,
@@ -1791,10 +1653,6 @@ int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 int cxlmi_cmd_fmapi_get_qos_control(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
 				    struct cxlmi_cmd_fmapi_get_qos_control_rsp *ret);
-/*
- * Set QoS Control (5404h) sends bits 7:2 of QoS Telemetry Control, which
- * are reserved, as 0 (CXL r4.0 Table 7-52).
- */
 int cxlmi_cmd_fmapi_set_qos_control(struct cxlmi_endpoint *ep,
 				    struct cxlmi_tunnel_info *ti,
 				    struct cxlmi_cmd_fmapi_set_qos_control_req *in,
@@ -1819,48 +1677,18 @@ int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 			struct cxlmi_cmd_fmapi_set_qos_bw_limit_req *in,
 			struct cxlmi_cmd_fmapi_set_qos_bw_limit_rsp *ret);
 
-/*
- * LD Map Length is Min(LD Map List Limit, Number of LDs - Start LD ID)
- * (CXL r4.0 Table 7-61). A device whose LD Map Length is more than
- * @in->ld_map_list_limit fails the command with -EOVERFLOW, and one whose
- * reply holds fewer LD Map entries than LD Map Length with -EPROTO. @ret
- * then holds Number of LDs, Number of Heads and Start LD ID as the device
- * returned them, an LD Map Length of 0 and none of the LD Map.
- */
 int cxlmi_cmd_fmapi_get_multiheaded_info(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_get_multiheaded_info_req *in,
 			 struct cxlmi_cmd_fmapi_get_multiheaded_info_rsp *ret);
-/*
- * @ret has room for @in->num_heads blocks. A device that returns more
- * fails the command with -EOVERFLOW, and a reply that holds fewer than it
- * reports with -EPROTO.
- */
 int cxlmi_cmd_fmapi_get_head_info(struct cxlmi_endpoint *ep,
 			 struct cxlmi_tunnel_info *ti,
 			 struct cxlmi_cmd_fmapi_get_head_info_req *in,
 			 struct cxlmi_cmd_fmapi_get_head_info_rsp *ret);
 
-/*
- * Total Dynamic Capacity, "in multiples of 256 MB" (CXL r4.0 Table 7-65
- * 0Ch), is returned in bytes: the count of 256 MB units the device
- * returns, times 256 MB.
- */
 int cxlmi_cmd_fmapi_get_dcd_info(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_dcd_info_rsp *ret);
-/*
- * Get Host DC Region Configuration, Get DC Region Extent Lists and
- * Dynamic Capacity List Tags: @ret has room for 8 region configurations
- * (Number of Available Regions is as Get Dynamic Capacity Configuration
- * defines it, CXL r4.0 Table 7-67 2h: "between 1 and 8 regions"),
- * @in->extent_count extents, @in->tags_count tags. A device that returns
- * more fails the command with -EOVERFLOW, and a reply that holds fewer
- * than it reports (or, for the regions, not the counts after them) with
- * -EPROTO. Each Region Decode Length is returned in bytes, as Get
- * Dynamic Capacity Configuration returns it (Table 7-68 08h: "As defined
- * in Table 8-347").
- */
 int cxlmi_cmd_fmapi_get_host_dc_region_config(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_get_host_dc_region_config_req *in,
@@ -1873,14 +1701,6 @@ int cxlmi_cmd_fmapi_get_dc_region_extent_lists(struct cxlmi_endpoint *ep,
 	struct cxlmi_tunnel_info *ti,
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_req *in,
 	struct cxlmi_cmd_fmapi_get_dc_region_extent_lists_rsp *ret);
-/*
- * Initiate Dynamic Capacity Add (5604h) and Initiate Dynamic Capacity
- * Release (5605h) send bits 7:4 of the Selection Policy byte, bits 7:6 of
- * the release Flags, and bits 5:0 of each extent's Starting DPA, which are
- * reserved, as 0 (CXL r4.0 Tables 7-72, 7-73 and 8-230). The rest is sent
- * as given, whatever the policy: Extent Count and the extents too, which
- * the specification has present only for Prescriptive.
- */
 int cxlmi_cmd_fmapi_initiate_dc_add(struct cxlmi_endpoint *ep,
 			struct cxlmi_tunnel_info *ti,
 			struct cxlmi_cmd_fmapi_initiate_dc_add_req *in);
