@@ -88,9 +88,12 @@ int LLVMFuzzerInitialize(int *argc, char ***argv)
 	return 0;
 }
 
+/* the bits CXL r4.0 Table 8-236 defines: cxlmi_notify_enable() takes no other */
+#define EVENT_NOTIFY_DEFINED 0x801f
+
 static uint16_t events_of(uint16_t v)
 {
-	v &= CXLMI_EVENT_NOTIFY_DEFINED;
+	v &= EVENT_NOTIFY_DEFINED;
 	return v ? v : CXLMI_EVENT_NOTIFY_INFO;
 }
 

@@ -325,7 +325,7 @@ static int seeds_notify(fz_seed_fn fn, void *priv)
 	/* the handler gets the event records, 2 of them */
 	s.n = 0;
 	put8(&s, 2);
-	put16(&s, CXLMI_EVENT_NOTIFY_DEFINED);
+	put16(&s, 0x801f);	/* every bit Table 8-236 defines */
 	put_record(&s, FZ_REC_REPLY, 0, 0, NULL, 0);	/* 0105h */
 	put_notify_op(&s, 0x08, notification, sizeof(notification));
 	put8(&s, 2);	/* process: 0100h */

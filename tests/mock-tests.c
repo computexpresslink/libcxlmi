@@ -3654,13 +3654,6 @@ static int test_event_notify_bits(void)
 	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DCD, 1 << 4, "Bit[4]: Dynamic Capacity");
 	ASSERT_EQ(CXLMI_EVENT_NOTIFY_BG_OP, 1 << 15,
 		  "Bit[15]: Background Operation completed");
-	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DEFINED, 0x801f,
-		  "every defined bit, Bits[14:5] Reserved");
-	ASSERT_EQ(CXLMI_EVENT_NOTIFY_DEFINED,
-		  CXLMI_EVENT_NOTIFY_INFO | CXLMI_EVENT_NOTIFY_WARN |
-		  CXLMI_EVENT_NOTIFY_FAIL | CXLMI_EVENT_NOTIFY_FATAL |
-		  CXLMI_EVENT_NOTIFY_DCD | CXLMI_EVENT_NOTIFY_BG_OP,
-		  "the defined bits, together");
 	return 0;
 }
 

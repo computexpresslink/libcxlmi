@@ -459,6 +459,16 @@ struct cxlmi_notify;
  * checks, so that it is that of the last reply checked, and cleared by
  * send_cmd_cci() before a command is sent and when one fails with an errno
  */
+/*
+ * Every bit of enum cxlmi_event_notify that CXL r4.0 Tables 8-236 and
+ * 8-237 define; Bits[14:5] are Reserved. It is the library's, and no part
+ * of its API: it grows with the bits a later revision defines.
+ */
+#define CXLMI_EVENT_NOTIFY_DEFINED					\
+	(CXLMI_EVENT_NOTIFY_INFO | CXLMI_EVENT_NOTIFY_WARN |		\
+	 CXLMI_EVENT_NOTIFY_FAIL | CXLMI_EVENT_NOTIFY_FATAL |		\
+	 CXLMI_EVENT_NOTIFY_DCD | CXLMI_EVENT_NOTIFY_BG_OP)
+
 struct cxlmi_reply_status {
 	bool valid;
 	bool bo;

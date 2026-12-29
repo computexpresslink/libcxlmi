@@ -40,8 +40,6 @@ by `enum cxlmi_event_notify`:
 | 14:5      |                                | Reserved                                     |
 | 15        | `CXLMI_EVENT_NOTIFY_BG_OP`     | A Background Operation completed             |
 
-`CXLMI_EVENT_NOTIFY_DEFINED` is all the defined bits.
-
 What the CXL 4.0 text says about them, and what follows for a caller:
 
 - The component sends its notifications to "the agent that issued the Set
