@@ -124,11 +124,82 @@ static void test_same_path(void)
 	cxlmi_free_ctx(ctx);
 }
 
+/* Identify Memory Device (4000h) and Get Partition Info (4100h) replies */
+static void partition_replies(struct cxlmi_endpoint *ep, uint64_t vol_only,
+			      uint64_t align, uint8_t get_rc,
+			      uint64_t active_vmem, uint64_t next_vmem)
+{
+	uint8_t id[0x45] = { 0 }, part[0x20] = { 0 };
+
+	id[0x10] = 16;			/* Total Capacity */
+	id[0x18] = vol_only;		/* Volatile Only Capacity */
+	id[0x28] = align;		/* Partition Alignment */
+	part[0x00] = active_vmem;
+	part[0x10] = next_vmem;
+	cxlmi_mock_set_response(ep, 0x40, 0x00, CXLMI_RET_SUCCESS, id, sizeof(id));
+	cxlmi_mock_set_response(ep, 0x41, 0x00, get_rc, part,
+				get_rc ? 0 : sizeof(part));
+}
+
+/*
+ * Set Partition Info takes "The amount of partitionable capacity that
+ * shall be allocated to volatile capacity" (CXL r4.0 Table 8-311), and
+ * Get Partition Info gives "the sum of the device's Volatile Only capacity
+ * and the capacity that is partitioned for volatile use" (Table 8-310):
+ * the split as it is is the second less the Volatile Only Capacity. It is
+ * not written when it is not known, nor over a change that is pending.
+ */
+static void test_partition_same_volatile(void)
+{
+	struct cxlmi_ctx *ctx;
+	struct cxlmi_endpoint *ep = open_mock(&ctx);
+	uint64_t vol = ~0ULL;
+	const char *why;
+
+	CHECK(ep, "mock endpoint");
+	if (!ep)
+		return;
+
+	/* 2 volatile only, 3 of the partitionable capacity volatile */
+	partition_replies(ep, 2, 1, CXLMI_RET_SUCCESS, 5, 0);
+	why = partition_same_volatile(ep, NULL, &vol);
+	CHECK(!why && vol == 3, "5 active with 2 volatile only: %llu (%s)",
+	      (unsigned long long)vol, why ? why : "no reason");
+
+	/* a Get that failed says nothing of the split */
+	cxlmi_mock_clear_responses(ep);
+	partition_replies(ep, 2, 1, CXLMI_RET_INTERNAL, 5, 0);
+	why = partition_same_volatile(ep, NULL, &vol);
+	CHECK(why, "a split from a Get Partition Info that failed");
+
+	/* "there is no partitionable capacity", Partition Alignment 0 */
+	cxlmi_mock_clear_responses(ep);
+	partition_replies(ep, 2, 0, CXLMI_RET_SUCCESS, 2, 0);
+	why = partition_same_volatile(ep, NULL, &vol);
+	CHECK(why, "a split of a device with no partitionable capacity");
+
+	/* a change is pending: the same split again would undo it */
+	cxlmi_mock_clear_responses(ep);
+	partition_replies(ep, 2, 1, CXLMI_RET_SUCCESS, 5, 4);
+	why = partition_same_volatile(ep, NULL, &vol);
+	CHECK(why, "a split written over a pending change");
+
+	/* less active than is volatile only: not a split to write back */
+	cxlmi_mock_clear_responses(ep);
+	partition_replies(ep, 6, 1, CXLMI_RET_SUCCESS, 5, 0);
+	why = partition_same_volatile(ep, NULL, &vol);
+	CHECK(why, "a split of less than the Volatile Only Capacity");
+
+	cxlmi_close(ep);
+	cxlmi_free_ctx(ctx);
+}
+
 int main(void)
 {
 	test_finished_operation();
 	test_status_unknown();
 	test_same_path();
+	test_partition_same_volatile();
 
 	if (failures) {
 		fprintf(stderr, "%d failed\n", failures);

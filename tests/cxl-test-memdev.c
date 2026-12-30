@@ -579,18 +579,18 @@ static void test_get_dc_extent_list(struct cxlmi_endpoint *ep)
 
 static void test_set_partition_info(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_memdev_get_partition_info_rsp get_rsp = {0};
 	struct cxlmi_cmd_memdev_set_partition_info_req req = {0};
+	const char *why;
+	uint64_t vol;
 	int rc;
 
-	rc = cxlmi_cmd_memdev_get_partition_info(ep, get_tunnel_info(), &get_rsp);
-	if (is_unsupported(rc)) {
-		TEST_SKIP("set_partition_info", "get not supported");
+	/* the partitioning as it is, or nothing is written */
+	why = partition_same_volatile(ep, get_tunnel_info(), &vol);
+	if (why) {
+		TEST_SKIP("set_partition_info", why);
 		return;
 	}
-
-	/* Set same volatile capacity (safe operation) */
-	req.volatile_capacity = get_rsp.active_vmem;
+	req.volatile_capacity = vol;
 	req.flags = 0;
 
 	rc = cxlmi_cmd_memdev_set_partition_info(ep, get_tunnel_info(), &req);

@@ -165,6 +165,41 @@ static inline bool is_unsupported(int rc)
 }
 
 /*
+ * The Volatile Capacity that Set Partition Info (4101h) takes to leave the
+ * partitioning as it is: "The amount of partitionable capacity that shall
+ * be allocated to volatile capacity" (CXL r4.0 Table 8-311). That is not
+ * Get Partition Info's Active Volatile Capacity, which "is the sum of the
+ * device's Volatile Only capacity and the capacity that is partitioned for
+ * volatile use" (Table 8-310), but that less Identify Memory Device's
+ * Volatile Only Capacity. All three are in multiples of 256 MB.
+ *
+ * Returns NULL with the capacity in @vol, or why there is none to write:
+ * one of the two could not be read, the device has no partitionable
+ * capacity (Partition Alignment 0), or a change is pending, which the
+ * same partitioning again would undo.
+ */
+static inline const char *partition_same_volatile(struct cxlmi_endpoint *ep,
+						  struct cxlmi_tunnel_info *ti,
+						  uint64_t *vol)
+{
+	struct cxlmi_cmd_memdev_get_partition_info_rsp part = {0};
+	struct cxlmi_cmd_memdev_identify_rsp id = {0};
+
+	if (cxlmi_cmd_memdev_identify(ep, ti, &id))
+		return "identify failed";
+	if (!id.partition_align)
+		return "no partitionable capacity";
+	if (cxlmi_cmd_memdev_get_partition_info(ep, ti, &part))
+		return "get failed";
+	if (part.next_vmem || part.next_pmem)
+		return "a partition change is pending";
+	if (part.active_vmem < id.volatile_capacity)
+		return "less volatile capacity than is volatile only";
+	*vol = part.active_vmem - id.volatile_capacity;
+	return NULL;
+}
+
+/*
  * Convert return code to string for error messages
  */
 static inline const char *rc_str(int rc)
