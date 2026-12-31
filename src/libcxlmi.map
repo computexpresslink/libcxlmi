@@ -1,14 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # This file is part of libcxlmi.
-#
-# The version script of libcxlmi: every function the library exports, by
-# the version that first had it. A function is exported only if it is
-# listed here, and marked CXLMI_EXPORT where it is defined, and declared in
-# an installed header (scripts/check-exports.py checks that the three
-# agree). Until LIBCXLMI_1.0 is released, a new function goes in it. Once
-# a version is released, its list is never changed: a new function goes in
-# a new version, which inherits the last one.
 
 LIBCXLMI_1.0 {
 	global:
