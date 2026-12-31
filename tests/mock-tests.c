@@ -452,18 +452,17 @@ static int test_retcode_tostr_spec(void)
 static int test_retcode_tostr_unknown(void)
 {
 	/* not in Table 8-208: past 0020h, and not a code at all */
-	static const long long unknown[] = {
+	static const int unknown[] = {
 		0x21, 0x22, 0xFF, 0x100, 0xFFFF, 0x10000, 0x7FFFFFFF,
 		-1, -0x21, -0x7FFFFFFF - 1,
 	};
 	size_t i;
 
 	for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
-		const char *s = cxlmi_cmd_retcode_tostr(
-			(enum cxlmi_cmd_retcode)unknown[i]);
+		const char *s = cxlmi_cmd_retcode_tostr(unknown[i]);
 
 		if (!s || strcmp(s, RETCODE_UNKNOWN)) {
-			fprintf(stderr, "\n    %lld: got \"%s\", expected \"%s\"\n",
+			fprintf(stderr, "\n    %d: got \"%s\", expected \"%s\"\n",
 				unknown[i], s ? s : "(NULL)", RETCODE_UNKNOWN);
 			return 1;
 		}

@@ -2551,13 +2551,13 @@ CXLMI_EXPORT int cxlmi_scan(struct cxlmi_ctx *ctx)
 	return nopen;
 }
 
-CXLMI_EXPORT const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code)
+CXLMI_EXPORT const char *cxlmi_cmd_retcode_tostr(int code)
 {
 	/*
 	 * One case for each code of CXL r4.0 Table 8-208, 0000h-0020h, and no
 	 * default: -Wswitch then warns of an enumerator that has no string.
 	 */
-	switch (code) {
+	switch ((enum cxlmi_cmd_retcode)code) {
 	case CXLMI_RET_SUCCESS:
 		return "success";
 	case CXLMI_RET_BACKGROUND:

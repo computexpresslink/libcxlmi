@@ -73,6 +73,18 @@ done
 cat >"$tmp/tunnel.c" <<'EOF'
 #include <libcxlmi.h>
 
+/* a command's int goes to cxlmi_cmd_retcode_tostr() as it is */
+const char *why(struct cxlmi_endpoint *ep);
+const char *why(struct cxlmi_endpoint *ep)
+{
+	struct cxlmi_cmd_identify_rsp id;
+	int rc = cxlmi_cmd_identify(ep, CXLMI_NO_TUNNEL, &id);
+
+	if (rc > 0)
+		return cxlmi_cmd_retcode_tostr(rc);
+	return rc ? "not a return code" : cxlmi_cmd_retcode_tostr(CXLMI_RET_SUCCESS);
+}
+
 int f(struct cxlmi_endpoint *ep, int port, unsigned int ld);
 int f(struct cxlmi_endpoint *ep, int port, unsigned int ld)
 {

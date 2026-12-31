@@ -639,7 +639,7 @@ enum cxlmi_cmd_retcode {
 
 /**
  * cxlmi_cmd_retcode_tostr - Convert a CXL-defined return code to a string
- * @code: &cxlmi_cmd_retcode return code.
+ * @code: a command's return, when it is positive: a &cxlmi_cmd_retcode.
  *
  * Returned string is const, and should not be free()ed.
  *
@@ -656,7 +656,7 @@ enum cxlmi_cmd_retcode {
  * 8-208 does not define, such as one of a later revision or a negative
  * value, the string "unknown return code". Never NULL.
  */
-const char *cxlmi_cmd_retcode_tostr(enum cxlmi_cmd_retcode code);
+const char *cxlmi_cmd_retcode_tostr(int code);
 
 /**
  * enum cxlmi_event_record_type - The format of an event record
