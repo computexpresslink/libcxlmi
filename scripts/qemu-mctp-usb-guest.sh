@@ -83,6 +83,10 @@ finish() {
 		echo "CXLMI-RESULT: FAIL"
 	fi
 	sync
+	# The verdict is still on its way out of the serial console, and the
+	# kernel prints "sysrq: Power Off" ahead of it and powers off: give
+	# the line the time to be sent, or the host reads half of it
+	sleep 1
 	echo o > /proc/sysrq-trigger
 	sleep 5
 	exit 1
