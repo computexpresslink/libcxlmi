@@ -505,6 +505,11 @@ int main(int argc, char **argv)
         }
         cxlmi_close(ep);
     }
+    /* every endpoint was looked at, and is closed: none took the commands */
+    fprintf(stderr, "no endpoint supports FM-API DCD management\n");
+    rc = -1;
+    goto exit_free_ctx;
+
 create_dax_device:
     /* Create DAX Device if extents were added */
     if (get_extent_info(ep, false) > 0) {

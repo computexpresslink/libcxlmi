@@ -183,7 +183,7 @@ other payload argument is required. Some examples:
 
    ```C
    struct cxlmi_cmd_set_timestamp_req ts = {
-	  .timestamp = 946684800, /* Jan 1, 2000 */
+	  .timestamp = 946684800ULL * 1000000000, /* Jan 1, 2000, in ns */
    };
 
    err = cxlmi_cmd_set_timestamp(ep, NULL, &ts);

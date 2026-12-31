@@ -24,7 +24,7 @@ static int show_memdev_info(struct cxlmi_endpoint *ep)
 	if (rc)
 		return rc;
 
-	printf("FW revision: %s\n", id.fw_revision);
+	printf("FW revision: %.16s\n", id.fw_revision);
 	printf("total capacity: %" PRIu64 " Mb\n", 256 * id.total_capacity);
 	printf("\tvolatile: %" PRIu64 " Mb\n", 256 * id.volatile_capacity);
 	printf("\tpersistent: %" PRIu64 " Mb\n", 256 * id.persistent_capacity);
@@ -207,7 +207,7 @@ static int show_device_info(struct cxlmi_endpoint *ep)
 
 	printf("Firmware info:\n");
 	printf("\tslots supported: %d\n", fw_info.slots_supported);
-	printf("\trevision: %s\n", fw_info.fw_rev1);
+	printf("\trevision: %.16s\n", fw_info.fw_rev1);
 
 	return rc;
 }
@@ -254,7 +254,7 @@ static int play_with_device_timestamp(struct cxlmi_endpoint *ep)
 	uint64_t orig_ts;
 	struct cxlmi_cmd_get_timestamp_rsp get_ts;
 	struct cxlmi_cmd_set_timestamp_req set_ts = {
-		.timestamp = 946684800, /* Jan 1, 2000 */
+		.timestamp = 946684800ULL * 1000000000, /* Jan 1, 2000, in ns */
 	};
 
 	rc = cxlmi_cmd_get_timestamp(ep, NULL, &get_ts);
@@ -1098,6 +1098,7 @@ int main(int argc, char **argv)
 
 		printf("-------------------------------------------------\n");
 	}
+	rc = EXIT_SUCCESS;
 
 exit_free_ctx:
 	cxlmi_free_ctx(ctx);

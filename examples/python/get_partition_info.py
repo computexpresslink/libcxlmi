@@ -31,6 +31,9 @@ def send_get_partition_info(ep):
     # Get partition information
     part_info = struct_cxlmi_cmd_memdev_get_partition_info_rsp()
     ret = cxlmi_cmd_memdev_get_partition_info(ep, None, part_info)
+    if ret != 0:
+        print(f"Get Partition Info failed: rc = {ret}")
+        return ret
 
     print("CXL Memory Device Partition Information:")
     print()
@@ -41,9 +44,8 @@ def send_get_partition_info(ep):
     print(f"                      ({part_info.active_pmem * CXL_CAPACITY_MULTIPLIER} bytes)")
     print()
 
-    # Check if next partition is different
-    if (part_info.next_vmem != part_info.active_vmem or
-        part_info.next_pmem != part_info.active_pmem):
+    # Both Next capacities 0: no partition change is pending
+    if part_info.next_vmem != 0 or part_info.next_pmem != 0:
         print("Next Partition (pending change):")
         print(f"  Volatile Memory:    {format_capacity(part_info.next_vmem * CXL_CAPACITY_MULTIPLIER)}")
         print(f"                      ({part_info.next_vmem * CXL_CAPACITY_MULTIPLIER} bytes)")
@@ -53,6 +55,7 @@ def send_get_partition_info(ep):
         print("Note: A device reset is required to activate the new partition")
     else:
         print("Next Partition: Same as active (no pending changes)")
+    return 0
 
 def main():
     if len(sys.argv) > 2:
