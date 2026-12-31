@@ -8,9 +8,9 @@
  * or privileges. The mock endpoint cannot do this: send_cmd_cci() hands a
  * mock endpoint its command before choosing a transport.
  *
- * The test executable defines open(), open64(), close(), ioctl(), socket(),
- * sendto(), connect(), bind(), recvfrom(), opendir(), stat() and stat64()
- * (and __stat64_time64() on 32-bit glibc).
+ * The test executable defines open(), close(), ioctl(), socket(), sendto(),
+ * connect(), bind(), recvfrom(), opendir() and stat() (and, for glibc,
+ * open64() and stat64(), and __stat64_time64() when it is 32-bit).
  * libcxlmi calls them through its PLT (or directly, linked
  * statically), so these definitions win. Only /dev/cxl and its paths,
  * the memdevs' /sys/bus/cxl/devices/<name>/payload_max,
@@ -888,7 +888,10 @@ int sym(const char *path, int flags, ...)				\
 }
 
 FAKE_OPEN(open)
+#ifdef __GLIBC__
+/* glibc's name for open() with a 64-bit offset: musl has open() alone */
 FAKE_OPEN(open64)
+#endif
 
 /* what glibc's fortified open() calls, with no O_CREAT and so no mode */
 #define FAKE_OPEN_2(sym)						\
@@ -932,6 +935,10 @@ int close(int fd)
 #define IOCTL_REQ_T int
 #endif
 
+/*
+ * A request number has its top bits set for the direction, and is
+ * negative as musl's int: compare its 32 bits, not the value widened.
+ */
 #define FAKE_IOCTL_FN(sym)						\
 int sym(int fd, IOCTL_REQ_T req, ...);					\
 int sym(int fd, IOCTL_REQ_T req, ...)					\
@@ -943,10 +950,10 @@ int sym(int fd, IOCTL_REQ_T req, ...)					\
 	va_start(ap, req);						\
 	arg = va_arg(ap, void *);					\
 	va_end(ap);							\
-	if ((unsigned long)req == CXL_MEM_SEND_COMMAND &&		\
+	if ((unsigned int)req == (unsigned int)CXL_MEM_SEND_COMMAND &&		\
 	    fake_kind(fd) == FAKE_IOCTL)				\
 		return fake_send_command(arg);				\
-	if ((unsigned long)req == CXL_MEM_QUERY_COMMANDS &&		\
+	if ((unsigned int)req == (unsigned int)CXL_MEM_QUERY_COMMANDS &&		\
 	    fake_kind(fd) == FAKE_IOCTL)				\
 		return fake_query_commands(arg);			\
 	if (!real)							\
@@ -1007,7 +1014,9 @@ int sym(const char *path, struct type *st)				\
 }
 
 FAKE_STAT(stat, stat)
+#ifdef __GLIBC__
 FAKE_STAT(stat64, stat64)
+#endif
 
 #if defined(__GLIBC__) && __SIZEOF_LONG__ == 4
 /*

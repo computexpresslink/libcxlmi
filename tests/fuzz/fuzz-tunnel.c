@@ -383,7 +383,7 @@ int sym(int fd, IOCTL_REQ_T req, ...)					\
 	va_start(ap, req);						\
 	arg = va_arg(ap, void *);					\
 	va_end(ap);							\
-	if ((unsigned long)req == CXL_MEM_SEND_COMMAND &&		\
+	if ((unsigned int)req == (unsigned int)CXL_MEM_SEND_COMMAND &&		\
 	    fd >= 0 && fd == fake_fd)					\
 		return fake_send_command(arg);				\
 	if (!real)							\
