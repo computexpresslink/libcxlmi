@@ -155,3 +155,21 @@ __all__ += list(_CXLMI_ARRAY_MACROS) + [
     'CXLMI_CXLIO_FIELDS_SET', 'CXLMI_VPPB_BOUND_PID',
     'CXLMI_VCS_INFO_NUM_ENTRIES', 'CXLMI_GAE_PROXY_THREAD',
 ]
+
+
+def _array_parameters_are_pointers():
+    """A parameter declared as an array is a pointer in C: it takes NULL,
+    and an array of any length. clang2py gives it the array type, which
+    takes neither."""
+    for name in __all__:
+        f = globals().get(name)
+        # the functions of the library, not the types of its callbacks
+        if not isinstance(f, ctypes._CFuncPtr) or not f.argtypes:
+            continue
+        f.argtypes = [ctypes.POINTER(t._type_)
+                      if isinstance(t, type) and issubclass(t, ctypes.Array)
+                      else t for t in f.argtypes]
+
+
+_array_parameters_are_pointers()
+del _array_parameters_are_pointers

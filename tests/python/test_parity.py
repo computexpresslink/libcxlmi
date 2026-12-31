@@ -67,6 +67,35 @@ def functions():
     return sorted(set(n for n in names if not n.endswith('_t')))
 
 
+def prototypes():
+    """name: (return type, number of parameters, indexes of those declared
+    as arrays) of each function of the headers"""
+    protos = {}
+    for s in header_text():
+        s = strip_comments(s)
+        s = re.sub(r'^[ \t]*#[^\n]*(\\\n[^\n]*)*', ' ', s, flags=re.M)
+        for m in re.finditer(r'([\w \t\n\*]+?)\b(cxlmi_\w+)\s*\('
+                             r'([^()]*(?:\([^()]*\)[^()]*)*)\)\s*;', s):
+            ret, name, params = m.groups()
+            if name.endswith('_t') or 'typedef' in ret:
+                continue
+            ret = ' '.join(ret.split())
+            args, depth, cur = [], 0, ''
+            for c in params:
+                depth += c == '('
+                depth -= c == ')'
+                if c == ',' and depth == 0:
+                    args.append(cur.strip())
+                    cur = ''
+                else:
+                    cur += c
+            if cur.strip() and cur.strip() != 'void':
+                args.append(cur.strip())
+            protos[name] = ('void' if ret == 'void' else ret, len(args),
+                            [i for i, a in enumerate(args) if '[' in a])
+    return protos
+
+
 def structs():
     names = []
     for s in header_text():
@@ -145,6 +174,29 @@ class TestCoverage(unittest.TestCase):
         self.assertGreater(len(fns), 200)
         missing = [f for f in fns if not callable(getattr(cxlmi, f, None))]
         self.assertEqual(missing, [])
+
+    def test_signatures(self):
+        """Each function takes as many arguments as in C, returns nothing
+        only where C returns void, and takes None where C takes NULL: an
+        array parameter is a pointer in C"""
+        protos = prototypes()
+        self.assertGreater(len(protos), 200)
+        bad = []
+        for name, (ret, nargs, arrays) in sorted(protos.items()):
+            f = getattr(cxlmi, name)
+            if f.argtypes is None or len(f.argtypes) != nargs:
+                bad.append(f'{name}: {nargs} arguments in C, '
+                           f'argtypes {f.argtypes}')
+                continue
+            if (ret == 'void') != (f.restype is None):
+                bad.append(f'{name}: returns {ret} in C, {f.restype}')
+            for i in arrays:
+                try:
+                    f.argtypes[i].from_param(None)
+                except (TypeError, ctypes.ArgumentError):
+                    bad.append(f'{name}: argument {i} is an array in C '
+                               f'and does not take None: {f.argtypes[i]}')
+        self.assertEqual(bad, [])
 
     def test_structs(self):
         missing = [s for s in structs() if not hasattr(cxlmi, 'struct_' + s)]

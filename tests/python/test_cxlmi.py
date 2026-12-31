@@ -182,6 +182,9 @@ class TestUUIDs(unittest.TestCase):
         self.assertEqual(t, cxlmi.CXLMI_EVENT_RECORD_UNKNOWN)
         self.assertEqual(self.str(cxlmi.cxlmi_event_record_type_tostr(t)),
                          "unknown event record")
+        # as in C, no UUID is an unknown one
+        self.assertEqual(cxlmi.cxlmi_event_record_uuid_to_type(None),
+                         cxlmi.CXLMI_EVENT_RECORD_UNKNOWN)
 
 
 class TestFlexibleArrayStructures(unittest.TestCase):
