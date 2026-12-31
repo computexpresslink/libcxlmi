@@ -32,23 +32,23 @@ sysconfdir = join_paths(prefixdir, get_option('sysconfdir'))
 ################################################################################
 conf = configuration_data()
 
-if get_option('libdbus').disabled()
-    libdbus_dep = dependency('', required: false)
-else
-    # Check for libdbus availability. Optional, only required for MCTP dbus scan
-    libdbus_dep = dependency(
-	'dbus-1',
-	required: true,
-	fallback: ['dbus', 'libdbus_dep'],
-	default_options: [
-	    'default_library=static',
-	    'embedded_tests=false',
-	    'message_bus=false',
-	    'modular_tests=disabled',
-	    'tools=false',
-	],
-    )
+# libdbus is only needed to scan for MCTP endpoints. It is used when it is
+# there (auto), required with -Dlibdbus=enabled, and left out with
+# -Dlibdbus=disabled.
+libdbus_dep = dependency(
+    'dbus-1',
+    required: get_option('libdbus'),
+    fallback: ['dbus', 'libdbus_dep'],
+    default_options: [
+	'default_library=static',
+	'embedded_tests=false',
+	'message_bus=false',
+	'modular_tests=disabled',
+	'tools=false',
+    ],
+)
 
+if libdbus_dep.found()
     mctpd = get_option('mctpd').to_lower()
 
     if mctpd == ''

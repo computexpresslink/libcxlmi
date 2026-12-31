@@ -764,9 +764,13 @@ tests that fake the transports interpose libc's `open()` and `ioctl()`
 through `dlsym(RTLD_NEXT)`, which a static binary cannot do, and they
 crash.
 
-Also, to configure with dbus support to enable MCTP scanning:
+Scanning for MCTP endpoints, `cxlmi_scan_mctp()`, needs libdbus. It is
+built in when libdbus is found (`libdbus-1-dev` on Debian and Ubuntu);
+`-Dlibdbus=enabled` makes a build without it fail, and `-Dlibdbus=disabled`
+leaves it out. The MCTP transport itself does not need it. To choose the
+names of the MCTP daemon:
 ```
-meson setup -Dlibdbus=enabled -Dmctpd=(openbmc | codeconstruct) build
+meson setup -Dmctpd=(openbmc | codeconstruct) build
 ```
 mctpd has used two sets of D-Bus names: the OpenBMC ones (`xyz.openbmc_project.MCTP`) up to v1.1, and its
 own (`au.com.codeconstruct.MCTP1`) as of [mctpd v2](https://codeconstruct.com.au/docs/mctp-utils-v2-0-release/).

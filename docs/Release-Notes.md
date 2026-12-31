@@ -88,6 +88,9 @@ stable ABI: see [Python Bindings](Python.md).
 ### Build and targets
 
 - meson, as a shared or static library, or as a meson subproject.
+- Scanning for MCTP endpoints over D-Bus is built in when libdbus is
+  found: `-Dlibdbus=enabled` requires it, `-Dlibdbus=disabled` leaves it
+  out.
 - x86-64 and arm64, and 32-bit ARM, 32-bit x86 and 64-bit RISC-V with the
   cross files in `scripts/cross/`.
 - LGPL-2.1-or-later.
