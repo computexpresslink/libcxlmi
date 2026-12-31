@@ -92,6 +92,38 @@ jobs:
       - name: Run mock tests
         run: meson test -C build
 
+  build-musl:
+    name: Build (gcc, musl)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson musl-tools linux-libc-dev
+
+      # musl-gcc does not search /usr/include: give it the kernel's
+      # headers alone, after musl's own
+      - name: Kernel headers for musl
+        run: |
+          mkdir -p "$RUNNER_TEMP/kernel-headers"
+          ln -s /usr/include/linux /usr/include/asm-generic \
+            "/usr/include/$(gcc -print-multiarch)/asm" \
+            "$RUNNER_TEMP/kernel-headers/"
+
+      - name: Configure
+        run: meson setup build -Dlibdbus=disabled --werror
+        env:
+          CC: musl-gcc
+          CFLAGS: -idirafter ${{ runner.temp }}/kernel-headers
+
+      - name: Build
+        run: meson compile -C build
+
+      - name: Run mock tests
+        run: meson test -C build
+
   build-cross:
     name: Build (gcc, ${{ matrix.arch }} cross + qemu-user, ${{ matrix.name }})
     runs-on: ubuntu-24.04

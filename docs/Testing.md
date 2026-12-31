@@ -1500,6 +1500,8 @@ whatever else the build configuration enables. CI also runs the following, which
   `scripts/cross/qemu-arm.txt`, `scripts/cross/riscv64-linux-gnu.txt` with
   `scripts/cross/qemu-riscv64.txt`). See the cross-compiling section of the
   [README](../README.md).
+- **musl**: the library and the tests are built with `musl-gcc`, without
+  D-Bus, and the tests run.
 - **Sanitizers**: `meson test`, and `mctp-loopback-tests` as root, on a
   build with `-Db_sanitize=address`, and on one with
   `-Db_sanitize=undefined`, each with clang and with gcc. A report fails
