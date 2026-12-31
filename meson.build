@@ -221,6 +221,9 @@ if build_fuzz
     add_project_arguments('-fsanitize=fuzzer-no-link', language: 'c')
 endif
 
+# The tests and the Python bindings run scripts with it
+python3 = find_program('python3', required: false)
+
 subdir('ccan')
 subdir('src')
 # A parent project only wants the library.

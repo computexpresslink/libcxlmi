@@ -19,7 +19,7 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
     fuzz_targets += {
         'tunnel': {
             'sources': ['fuzz-tunnel.c'],
-            'deps': [cc.find_library('dl', required: false)],
+            'deps': [dl_dep],
         },
     }
 endif

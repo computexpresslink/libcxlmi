@@ -9,7 +9,7 @@ if python_option.disabled()
 endif
 
 # Find Python interpreter - don't require it yet if auto
-python = find_program('python3', required: false)
+python = python3
 if not python.found()
     if python_option.enabled()
         error('Python 3 not found but python=enabled')

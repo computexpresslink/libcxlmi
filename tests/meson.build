@@ -2,6 +2,12 @@
 #
 # This file is part of libcxlmi.
 #
+assert(python3.found(), 'python3 is needed to run the tests')
+
+# dlsym(), where the C library keeps it apart: for the tests that put a
+# fake transport under the library
+dl_dep = cc.find_library('dl', required: false)
+
 executable(
     'api-simple-tests',
     ['api-simple-tests.c'],
@@ -34,7 +40,7 @@ test('test-common-tests',
 # negative errno, and leave errno alone: no "return -1" (-EPERM), no errno
 # set or read to report an error, no log of errno (scripts/check-errno.py)
 test('errno-convention',
-    find_program('python3'),
+    python3,
     args: [files('../scripts/check-errno.py')],
 )
 
@@ -54,7 +60,7 @@ if not get_option('b_coverage') and get_option('b_sanitize') == 'none'
                 shared_cxlmi = cxlmi.get_shared_lib()
             endif
             test('exported-symbols',
-                find_program('python3'),
+                python3,
                 args: [files('../scripts/check-symbols.py'), shared_cxlmi,
                        nm.full_path()],
                 depends: shared_cxlmi,
@@ -66,7 +72,7 @@ if not get_option('b_coverage') and get_option('b_sanitize') == 'none'
                 static_cxlmi = cxlmi.get_static_lib()
             endif
             test('archive-symbols',
-                find_program('python3'),
+                python3,
                 args: [files('../scripts/check-symbols.py'), static_cxlmi,
                        nm.full_path()],
                 depends: static_cxlmi,
@@ -82,7 +88,7 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
     tunnel_tests = executable(
         'tunnel-tests',
         ['tunnel-tests.c', 'fake-transport.c'],
-        dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+        dependencies: [libcxlmi_dep, dl_dep],
         include_directories: [inc]
     )
 
@@ -93,7 +99,7 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
     ioctl_tests = executable(
         'ioctl-tests',
         ['ioctl-tests.c', 'fake-transport.c'],
-        dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+        dependencies: [libcxlmi_dep, dl_dep],
         include_directories: [inc]
     )
 
@@ -105,7 +111,7 @@ if conf.get('HAVE_LINUX_CXL_MEM_H') == 1
         notify_tests = executable(
             'notify-tests',
             ['notify-tests.c', 'fake-transport.c'],
-            dependencies: [libcxlmi_dep, cc.find_library('dl', required: false)],
+            dependencies: [libcxlmi_dep, dl_dep],
             include_directories: [inc]
         )
 
