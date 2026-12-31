@@ -572,12 +572,6 @@ constant that initializes a `uint8_t[16]` in payload order:
 - `2c255522-8ce4-11ec-b909-0242ac120002` – Media Test Results Short Log, `CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_SHORT`
 - `c1fe0b3e-7a00-448e-a24e-a6aabbfe587a` – Media Test Results Long Log, `CXLMI_LOG_UUID_MEDIA_TEST_RESULTS_LONG`
 
-To name a Log Identifier (NULL for one not listed):
-
-   ```C
-const char *cxlmi_log_uuid_tostr(const uint8_t uuid[16]);
-   ```
-
 ## Get Supported Logs (0400h)
 
 Return payload:
@@ -754,12 +748,6 @@ constant that initializes a `uint8_t[16]` in payload order:
 Set Feature also takes a Feature Identifier of all Fs, which stands for
 the Feature whose data is being transferred (Table 8-280). It names no
 Feature, so it has no constant.
-
-To name a Feature Identifier (NULL for one not listed):
-
-   ```C
-const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
-   ```
 
 ## Get Supported Features (0500h)
 

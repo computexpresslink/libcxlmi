@@ -45,8 +45,7 @@ typedef enum physical_port_control_opcode {
 static int parse_supported_logs(struct cxlmi_cmd_get_supported_logs_rsp *pl,
 				size_t *cel_size)
 {
-	const char *name;
-	int i;
+	int i, j;
 
 	*cel_size = 0;
 	printf("Get Supported Logs Response %d\n",
@@ -55,8 +54,14 @@ static int parse_supported_logs(struct cxlmi_cmd_get_supported_logs_rsp *pl,
 	for (i = 0; i < pl->num_supported_log_entries; i++) {
 		if (!memcmp(pl->entries[i].uuid, cel_uuid, sizeof(cel_uuid)))
 			*cel_size = pl->entries[i].log_size;
-		name = cxlmi_log_uuid_tostr(pl->entries[i].uuid);
-		printf("\t%s available\n", name ? name : "Unknown log");
+		/* the Log Identifier, as CXL r4.0 Table 8-250 writes it */
+		printf("\t");
+		for (j = 0; j < 16; j++)
+			printf("%s%02x", j == 4 || j == 6 || j == 8 || j == 10 ?
+			       "-" : "", pl->entries[i].uuid[j]);
+		printf(" available%s\n",
+		       memcmp(pl->entries[i].uuid, cel_uuid, sizeof(cel_uuid)) ?
+		       "" : " (CEL)");
 	}
 	if (*cel_size == 0) {
 		return -1;

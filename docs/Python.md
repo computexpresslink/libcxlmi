@@ -394,7 +394,6 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_endpoint_get_mctp_addr(ep, net, eid)` - Get the MCTP network and EID of an MCTP endpoint
 - `cxlmi.cxlmi_endpoint_get_transport(ep)` - How the endpoint is reached: `cxlmi.CXLMI_TRANSPORT_IOCTL`, `CXLMI_TRANSPORT_MCTP` or `CXLMI_TRANSPORT_MOCK`; `-errno.EINVAL` for no endpoint
 - `cxlmi.cxlmi_endpoint_get_devname(ep)` - A `POINTER(c_char)` to the `/dev/cxl/` name of an ioctl endpoint, such as "mem0"; NULL for any other (see [Memory Management](#memory-management))
-- `cxlmi.cxlmi_endpoint_desc(ep)` - A `POINTER(c_char)` to a description, such as "mctp: net 1 eid 9", that the caller must `free()` (see [Memory Management](#memory-management))
 - `cxlmi.cxlmi_endpoint_set_userdata(ep, data)` - Keep a pointer with the endpoint; the library never frees it, and Python must keep what it points to alive while it is set
 - `cxlmi.cxlmi_endpoint_get_userdata(ep)` - The pointer last set, or None
 - `cxlmi.cxlmi_endpoint_probe(ep)` - Probe the endpoint now (Identify), enabling FM-API for a Switch or a Type 3 Device; 0 on success, the CXL return code Identify was answered with (such as `CXLMI_RET_RETRY`), or a negative errno on failure
@@ -729,20 +728,6 @@ msg = cxlmi.string_cast(ptr)
 - If a C function allocates memory that the caller must free (rare and always documented in the C API), the bindings
   will generally expose a matching free function. Only call the free function if the C API specifies the caller owns
   the memory.
-
-  `cxlmi_endpoint_desc()` returns a string the caller must `free()`, with no free function of libcxlmi's. Do not give
-  it a `ctypes.c_char_p` restype: ctypes then converts the result to `bytes` and the pointer, needed to free it, is
-  lost. Keep the `POINTER(c_char)` and free it with libc's `free()`:
-
-```python
-libc = ctypes.CDLL(None)
-libc.free.argtypes = [ctypes.c_void_p]
-
-ptr = cxlmi.cxlmi_endpoint_desc(ep)
-if ptr:
-    desc = ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
-    libc.free(ctypes.cast(ptr, ctypes.c_void_p))
-```
 
   `cxlmi_endpoint_get_devname()` returns a string libcxlmi owns, valid until the endpoint is closed: do not free it.
 

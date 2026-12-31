@@ -2559,15 +2559,11 @@ static void test_fmapi_toggle(struct env *e)
 	fclose(log);
 }
 
-/*
- * Each endpoint tells how it is reached, the device of an ioctl one, and
- * a description of where it is
- */
+/* Each endpoint tells how it is reached, and the device of an ioctl one */
 static void test_endpoint_getters(struct env *e)
 {
 	struct cxlmi_endpoint *ep;
 	const char *name;
-	char *desc;
 	int err, rc;
 
 	ep = e->ep[T_IOCTL];
@@ -2576,10 +2572,6 @@ static void test_endpoint_getters(struct env *e)
 	name = cxlmi_endpoint_get_devname(ep);
 	check(name && !strcmp(name, "fake0"), "ioctl, devname %s",
 	      name ? name : "(null)");
-	desc = cxlmi_endpoint_desc(ep);
-	check(desc && !strcmp(desc, "ioctl: fake0"), "ioctl, desc %s",
-	      desc ? desc : "(null)");
-	free(desc);
 
 	ep = e->ep[T_MCTP];
 	rc = cxlmi_endpoint_get_transport(ep);
@@ -2589,10 +2581,6 @@ static void test_endpoint_getters(struct env *e)
 	err = errno;
 	check(!name && err == EINVAL, "mctp, devname %s errno=%d",
 	      name ? name : "(null)", err);
-	desc = cxlmi_endpoint_desc(ep);
-	check(desc && !strcmp(desc, "mctp: net 1 eid 8"), "mctp, desc %s",
-	      desc ? desc : "(null)");
-	free(desc);
 
 	/* each endpoint has its own userdata */
 	for (int t = 0; t < T_NR; t++) {

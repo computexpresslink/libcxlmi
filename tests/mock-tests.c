@@ -636,8 +636,8 @@ static int test_uuid_constants_spec(void)
 		ASSERT_EQ(parse_uuid(spec_uuids[i].spec, want), 0,
 			  "the spec string parses");
 		if (memcmp(want, spec_uuids[i].bytes, 16)) {
-			fprintf(stderr, "\n    %s: constant does not match\n",
-				spec_uuids[i].spec);
+			fprintf(stderr, "\n    %s (%s): constant does not match\n",
+				spec_uuids[i].spec, spec_uuids[i].name);
 			return 1;
 		}
 		for (j = 0; j < i; j++)
@@ -717,48 +717,6 @@ static int test_event_record_type_tostr_unknown(void)
 		}
 	}
 	return 0;
-}
-
-static int check_uuid_tostr(const char *(*tostr)(const uint8_t *),
-			    enum spec_uuid_kind kind)
-{
-	static const uint8_t nil[16];
-	size_t i;
-	const char *s;
-
-	for (i = 0; i < NR_SPEC_UUIDS; i++) {
-		errno = 0;
-		s = tostr(spec_uuids[i].bytes);
-		if (spec_uuids[i].kind != kind) {
-			ASSERT_TRUE(!s, "another kind's UUID has no name");
-			ASSERT_EQ(errno, ENOENT, "errno is ENOENT");
-			continue;
-		}
-		if (!s || strcmp(s, spec_uuids[i].name)) {
-			fprintf(stderr, "\n    %s: got \"%s\", expected \"%s\"\n",
-				spec_uuids[i].spec, s ? s : "(NULL)",
-				spec_uuids[i].name);
-			return 1;
-		}
-	}
-
-	errno = 0;
-	ASSERT_TRUE(!tostr(nil), "the nil UUID has no name");
-	ASSERT_EQ(errno, ENOENT, "errno is ENOENT");
-	errno = 0;
-	ASSERT_TRUE(!tostr(NULL), "NULL has no name");
-	ASSERT_EQ(errno, EINVAL, "errno is EINVAL");
-	return 0;
-}
-
-static int test_log_uuid_tostr(void)
-{
-	return check_uuid_tostr(cxlmi_log_uuid_tostr, SPEC_LOG);
-}
-
-static int test_feature_uuid_tostr(void)
-{
-	return check_uuid_tostr(cxlmi_feature_uuid_tostr, SPEC_FEATURE);
 }
 
 /* ============================================================
@@ -3836,6 +3794,12 @@ static int test_mock_mctp_addr(void)
 	ASSERT_EQ(eid, 0x42, "EID");
 	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, NULL, NULL), 0,
 		  "get with nowhere to put it");
+	/* the largest of each */
+	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 4294967295u, 255), 0,
+		  "set failed");
+	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(test_ep, &net, &eid), 0, "get failed");
+	ASSERT_EQ(net, 4294967295u, "largest network");
+	ASSERT_EQ(eid, 255, "largest EID");
 	teardown();
 	ASSERT_EQ(cxlmi_endpoint_get_mctp_addr(NULL, &net, &eid), -EINVAL,
 		  "no endpoint");
@@ -3845,8 +3809,6 @@ static int test_mock_mctp_addr(void)
 /* A mock endpoint is reached over the mock transport, and has no device */
 static int test_mock_endpoint_getters(void)
 {
-	char *desc;
-
 	ASSERT_EQ(setup(), 0, "setup failed");
 	ASSERT_EQ(cxlmi_endpoint_get_transport(test_ep), CXLMI_TRANSPORT_MOCK,
 		  "transport");
@@ -3854,27 +3816,6 @@ static int test_mock_endpoint_getters(void)
 	ASSERT_TRUE(cxlmi_endpoint_get_devname(test_ep) == NULL,
 		    "a mock endpoint has a device name");
 	ASSERT_EQ(errno, EINVAL, "devname errno");
-
-	/*
-	 * the MCTP address in its description, once it has one; errno is
-	 * left as it was, for a log of the error it describes the endpoint in
-	 */
-	errno = EIO;
-	desc = cxlmi_endpoint_desc(test_ep);
-	ASSERT_TRUE(desc && !strcmp(desc, "mock endpoint"), "description");
-	ASSERT_EQ(errno, EIO, "description changed errno");
-	free(desc);
-	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 3, 0x42), 0, "set failed");
-	desc = cxlmi_endpoint_desc(test_ep);
-	ASSERT_TRUE(desc && !strcmp(desc, "mock: net 3 eid 66"),
-		    "description with an MCTP address");
-	free(desc);
-	ASSERT_EQ(cxlmi_mock_set_mctp_addr(test_ep, 4294967295u, 255), 0,
-		  "set failed");
-	desc = cxlmi_endpoint_desc(test_ep);
-	ASSERT_TRUE(desc && !strcmp(desc, "mock: net 4294967295 eid 255"),
-		    "description with the largest MCTP address");
-	free(desc);
 	teardown();
 	return 0;
 }
@@ -3886,9 +3827,6 @@ static int test_endpoint_getters_no_endpoint(void)
 	errno = 0;
 	ASSERT_TRUE(cxlmi_endpoint_get_devname(NULL) == NULL, "devname");
 	ASSERT_EQ(errno, EINVAL, "devname errno");
-	errno = 0;
-	ASSERT_TRUE(cxlmi_endpoint_desc(NULL) == NULL, "description");
-	ASSERT_EQ(errno, EINVAL, "description errno");
 	errno = 0;
 	ASSERT_TRUE(cxlmi_open_mock(NULL) == NULL, "mock, no context");
 	ASSERT_EQ(errno, EINVAL, "mock, no context: errno");
@@ -27023,8 +26961,6 @@ int main(void)
 	RUN_TEST(test_uuid_constants_spec);
 	RUN_TEST(test_event_record_uuid_to_type);
 	RUN_TEST(test_event_record_type_tostr_unknown);
-	RUN_TEST(test_log_uuid_tostr);
-	RUN_TEST(test_feature_uuid_tostr);
 
 	TEST_SUITE("Generic Component Commands (Info/Status)");
 	RUN_TEST(test_cmd_identify);

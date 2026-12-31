@@ -44,9 +44,8 @@ HEADERS = ['src/libcxlmi.h', 'src/cxlmi/mock.h']
 # keep errno as it was for such a caller
 SETS_ERRNO = {
     'cxlmi_new_ctx', 'cxlmi_open_mctp', 'cxlmi_open', 'cxlmi_open_mock',
-    'cxlmi_endpoint_desc', 'cxlmi_endpoint_get_devname',
-    'cxlmi_endpoint_get_userdata',
-    'init_endpoint', 'uuid_name',
+    'cxlmi_endpoint_get_devname', 'cxlmi_endpoint_get_userdata',
+    'init_endpoint',
     # keep errno across what they do: see each
     'cxlmi__msg', 'mock_delay', 'notify_close',
 }

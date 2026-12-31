@@ -74,22 +74,6 @@ receives the request messages.
 - `cxlmi_endpoint_get_devname()` gives the `/dev/cxl/` name of an ioctl
   endpoint, such as `mem0`, and `cxlmi_endpoint_get_mctp_addr()` the
   network and EID of an MCTP one.
-- `cxlmi_endpoint_desc()` describes any endpoint, for logs and people, as
-  `ioctl: mem0` or `mctp: net 1 eid 9`; the caller frees the string:
-
-```C
-static void list_endpoints(struct cxlmi_ctx *ctx)
-{
-	struct cxlmi_endpoint *ep;
-
-	cxlmi_for_each_endpoint(ctx, ep) {
-		char *desc = cxlmi_endpoint_desc(ep);
-
-		printf("%s\n", desc ? desc : "(no memory)");
-		free(desc);
-	}
-}
-```
 
 ### Application data
 
@@ -242,9 +226,8 @@ examples:
 
    The Log Identifiers, Event Record Identifiers and Feature Identifiers
    the specification defines are constants, such as `CXLMI_LOG_UUID_CEL`,
-   and `cxlmi_log_uuid_tostr()`, `cxlmi_event_record_uuid_to_type()` and
-   `cxlmi_feature_uuid_tostr()` tell them apart: see the
-   [Generic Component Commands](docs/Generic-Component-Commands.md).
+   and `cxlmi_event_record_uuid_to_type()` tells the event records apart:
+   see the [Generic Component Commands](docs/Generic-Component-Commands.md).
 
 4. No input, no output payload
 

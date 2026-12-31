@@ -338,7 +338,7 @@ struct cxlmi_supported_log_entry {
  * Log Identifiers (the uuid of struct cxlmi_supported_log_entry and of
  * the log commands) that CXL r4.0 Table 8-250 defines, as initializers
  * for a uint8_t[16] in the byte order of the payload, that of the UUID
- * as written. cxlmi_log_uuid_tostr() names them.
+ * as written.
  */
 
 /*
@@ -478,9 +478,8 @@ struct cxlmi_cmd_get_supported_features_rsp {
  * Feature and Set Feature) that CXL r4.0 defines, as initializers for a
  * uint8_t[16] in the byte order of the payload, that of the UUID as
  * written. The maintenance features are those of Table 8-292; Device
- * Built-in Test has none. cxlmi_feature_uuid_tostr() names them. Set
- * Feature's all-Fs identifier (Table 8-280) stands for the Feature whose
- * data is being transferred, and names none.
+ * Built-in Test has none. Set Feature's all-Fs identifier (Table 8-280)
+ * stands for the Feature whose data is being transferred, and names none.
  */
 
 /*

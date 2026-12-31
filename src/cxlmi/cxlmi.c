@@ -214,45 +214,6 @@ cxlmi_endpoint_get_devname(const struct cxlmi_endpoint *ep)
 	return ep->devname;
 }
 
-CXLMI_EXPORT char *cxlmi_endpoint_desc(const struct cxlmi_endpoint *ep)
-{
-	const struct cxlmi_transport_mctp *mctp;
-	int rc, errno_save = errno;
-	unsigned int net;
-	uint8_t eid;
-	char *s;
-
-	if (!ep) {
-		errno = EINVAL;
-		return NULL;
-	}
-
-	switch (ep->transport) {
-	case CXLMI_TRANSPORT_MCTP:
-		mctp = ep->transport_data;
-		rc = asprintf(&s, "mctp: net %u eid %u",
-			      (unsigned int)mctp->nid, mctp->eid);
-		break;
-	case CXLMI_TRANSPORT_MOCK:
-		if (mock_get_mctp_addr(ep, &net, &eid))
-			rc = asprintf(&s, "mock endpoint");
-		else
-			rc = asprintf(&s, "mock: net %u eid %u", net, eid);
-		break;
-	default:
-		rc = asprintf(&s, "ioctl: %s", ep->devname);
-		break;
-	}
-
-	if (rc < 0) {
-		errno = ENOMEM;
-		return NULL;
-	}
-	/* as when naming it in a log of what failed: a mock may have no address */
-	errno = errno_save;
-	return s;
-}
-
 CXLMI_EXPORT void cxlmi_endpoint_set_userdata(struct cxlmi_endpoint *ep,
 					     void *data)
 {

@@ -181,7 +181,6 @@ LIBCXLMI_1.0 {
 		cxlmi_cmd_set_timestamp;
 		cxlmi_cmd_transfer_fw;
 		cxlmi_cmd_vendor_specific;
-		cxlmi_endpoint_desc;
 		cxlmi_endpoint_disable_fmapi;
 		cxlmi_endpoint_enable_fmapi;
 		cxlmi_endpoint_get_devname;
@@ -196,11 +195,9 @@ LIBCXLMI_1.0 {
 		cxlmi_endpoint_set_userdata;
 		cxlmi_event_record_type_tostr;
 		cxlmi_event_record_uuid_to_type;
-		cxlmi_feature_uuid_tostr;
 		cxlmi_first_endpoint;
 		cxlmi_fmapi_vcs_info_block;
 		cxlmi_free_ctx;
-		cxlmi_log_uuid_tostr;
 		cxlmi_mock_clear_responses;
 		cxlmi_mock_get_last_ack;
 		cxlmi_mock_get_last_command;

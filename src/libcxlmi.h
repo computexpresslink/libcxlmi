@@ -357,27 +357,6 @@ int cxlmi_endpoint_get_transport(const struct cxlmi_endpoint *ep);
 const char *cxlmi_endpoint_get_devname(const struct cxlmi_endpoint *ep);
 
 /**
- * cxlmi_endpoint_desc - describe an endpoint, for people
- * @ep: endpoint object
- *
- * The transport, then where the endpoint is on it:
- *
- * - "ioctl: <devname>", e.g. "ioctl: mem0"
- * - "mctp: net <net> eid <eid>", e.g. "mctp: net 1 eid 9", in decimal, as
- *   cxlmi_endpoint_get_mctp_addr() reports them
- * - "mock: net <net> eid <eid>" for a mock endpoint that
- *   cxlmi_mock_set_mctp_addr() gave an address, else "mock endpoint"
- *
- * The string is allocated during the call: the caller free()s it. errno is
- * left as it was unless it fails, so that it can name the endpoint in a
- * log of an error.
- *
- * Return: the description, or NULL with errno set: EINVAL for no @ep, or
- * ENOMEM.
- */
-char *cxlmi_endpoint_desc(const struct cxlmi_endpoint *ep);
-
-/**
  * cxlmi_endpoint_set_userdata - attach application data to an endpoint
  * @ep: endpoint object
  * @data: the application's data, or NULL
@@ -691,31 +670,6 @@ enum cxlmi_event_record_type cxlmi_event_record_uuid_to_type(
  * that is not an enumerator, "unknown event record". Never NULL.
  */
 const char *cxlmi_event_record_type_tostr(enum cxlmi_event_record_type type);
-
-/**
- * cxlmi_log_uuid_tostr - Name a log
- * @uuid: its Log Identifier, 16 bytes in payload order
- *
- * Returned string is const, and should not be free()ed.
- *
- * Return: the name CXL r4.0 Table 8-250 gives the log @uuid identifies,
- * such as "Command Effects Log (CEL)". NULL with errno set to ENOENT for a
- * Log Identifier it does not define, or to EINVAL for a NULL @uuid.
- */
-const char *cxlmi_log_uuid_tostr(const uint8_t uuid[16]);
-
-/**
- * cxlmi_feature_uuid_tostr - Name a feature
- * @uuid: its Feature Identifier, 16 bytes in payload order
- *
- * Returned string is const, and should not be free()ed.
- *
- * Return: the name CXL r4.0 gives the feature @uuid identifies, such as
- * "Device Patrol Scrub Control Feature" (see the CXLMI_FEATURE_UUID_*
- * constants). NULL with errno set to ENOENT for a Feature Identifier it
- * does not define, such as a vendor's, or to EINVAL for a NULL @uuid.
- */
-const char *cxlmi_feature_uuid_tostr(const uint8_t uuid[16]);
 
 /**
  * enum cxlmi_tunnel_hop_type - How one hop of a tunnel reaches its target

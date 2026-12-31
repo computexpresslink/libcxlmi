@@ -183,19 +183,6 @@ class TestUUIDs(unittest.TestCase):
         self.assertEqual(self.str(cxlmi.cxlmi_event_record_type_tostr(t)),
                          "unknown event record")
 
-    def test_log_uuid_tostr(self):
-        """A Log Identifier is named (Table 8-250), an unknown one not"""
-        self.assertEqual(self.str(cxlmi.cxlmi_log_uuid_tostr(
-            self.uuid('0da9c0b5-bf41-4b78-8f79-96b1623b3f17'))),
-            "Command Effects Log (CEL)")
-        self.assertFalse(cxlmi.cxlmi_log_uuid_tostr(self.uuid('00' * 16)))
-
-    def test_feature_uuid_tostr(self):
-        """A Feature Identifier is named (Table 8-292), an unknown one not"""
-        self.assertEqual(self.str(cxlmi.cxlmi_feature_uuid_tostr(
-            self.uuid('96C33386-91dd-44c7-9ecb-fdaf6503baC4'))),
-            "Cacheline Memory Sparing Feature")
-        self.assertFalse(cxlmi.cxlmi_feature_uuid_tostr(self.uuid('00' * 16)))
 
 class TestFlexibleArrayStructures(unittest.TestCase):
     """Test that structures with flexible array members work correctly
@@ -900,7 +887,7 @@ class TestFmapiToggle(unittest.TestCase):
 
 
 class TestEndpointGetters(unittest.TestCase):
-    """How an endpoint is reached, and its description"""
+    """How an endpoint is reached"""
 
     def setUp(self):
         self.lib = cxlmi._libraries['libcxlmi.so']
@@ -909,8 +896,6 @@ class TestEndpointGetters(unittest.TestCase):
         self.lib.cxlmi_mock_set_mctp_addr.argtypes = [
             ctypes.POINTER(cxlmi.struct_cxlmi_endpoint), ctypes.c_uint,
             ctypes.c_uint8]
-        self.libc = ctypes.CDLL(None)
-        self.libc.free.argtypes = [ctypes.c_void_p]
         self.ctx = cxlmi.cxlmi_new_ctx(None, 3)  # LOG_ERR
         self.assertTrue(self.ctx)
         self.ep = self.lib.cxlmi_open_mock(self.ctx)
@@ -920,14 +905,6 @@ class TestEndpointGetters(unittest.TestCase):
         cxlmi.cxlmi_close(self.ep)
         cxlmi.cxlmi_free_ctx(self.ctx)
 
-    def desc(self, ep):
-        ptr = cxlmi.cxlmi_endpoint_desc(ep)
-        if not ptr:
-            return None
-        s = ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
-        self.libc.free(ctypes.cast(ptr, ctypes.c_void_p))
-        return s
-
     def test_transport_values(self):
         """The transport numbers are ABI"""
         self.assertEqual(cxlmi.CXLMI_TRANSPORT_IOCTL, 0)
@@ -935,19 +912,20 @@ class TestEndpointGetters(unittest.TestCase):
         self.assertEqual(cxlmi.CXLMI_TRANSPORT_MOCK, 2)
 
     def test_mock(self):
-        """A mock endpoint: no device, described by its MCTP address"""
+        """A mock endpoint: no device, and the MCTP address it is given"""
         self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(self.ep),
                          cxlmi.CXLMI_TRANSPORT_MOCK)
         self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(self.ep))
-        self.assertEqual(self.desc(self.ep), "mock endpoint")
+        net, eid = ctypes.c_uint(0), ctypes.c_uint8(0)
         self.assertEqual(self.lib.cxlmi_mock_set_mctp_addr(self.ep, 3, 0x42), 0)
-        self.assertEqual(self.desc(self.ep), "mock: net 3 eid 66")
+        self.assertEqual(cxlmi.cxlmi_endpoint_get_mctp_addr(
+            self.ep, ctypes.byref(net), ctypes.byref(eid)), 0)
+        self.assertEqual((net.value, eid.value), (3, 0x42))
 
     def test_no_endpoint(self):
         """-EINVAL, or NULL, for no endpoint"""
         self.assertEqual(cxlmi.cxlmi_endpoint_get_transport(None), -errno.EINVAL)
         self.assertFalse(cxlmi.cxlmi_endpoint_get_devname(None))
-        self.assertIsNone(self.desc(None))
         cxlmi.cxlmi_endpoint_set_userdata(None, None)
         self.assertFalse(cxlmi.cxlmi_endpoint_get_userdata(None))
 
@@ -976,18 +954,9 @@ class TestCMacros(unittest.TestCase):
     def tearDown(self):
         cxlmi.cxlmi_free_ctx(self.ctx)
 
-    @staticmethod
-    def str(ptr):
-        return ctypes.cast(ptr, ctypes.c_char_p).value.decode('utf-8')
-
     def test_uuid_constants(self):
-        """A UUID macro is a ctypes array, which the functions that name
-        UUIDs take, and a struct's uuid field is set to"""
-        self.assertEqual(self.str(cxlmi.cxlmi_log_uuid_tostr(
-            cxlmi.CXLMI_LOG_UUID_CEL)), "Command Effects Log (CEL)")
-        self.assertEqual(self.str(cxlmi.cxlmi_feature_uuid_tostr(
-            cxlmi.CXLMI_FEATURE_UUID_PATROL_SCRUB)),
-            "Device Patrol Scrub Control Feature")
+        """A UUID macro is a ctypes array: a function that takes a UUID
+        takes it, and a struct's uuid field is set to it"""
         self.assertEqual(cxlmi.cxlmi_event_record_uuid_to_type(
             cxlmi.CXLMI_EVENT_UUID_DRAM), cxlmi.CXLMI_EVENT_RECORD_DRAM)
 
@@ -995,6 +964,7 @@ class TestCMacros(unittest.TestCase):
         req.uuid = cxlmi.CXLMI_LOG_UUID_CEL
         self.assertEqual(bytes(req.uuid), bytes(cxlmi.CXLMI_LOG_UUID_CEL))
         self.assertEqual(bytes(req.uuid)[:4], bytes.fromhex('0da9c0b5'))
+        self.assertEqual(len(bytes(cxlmi.CXLMI_FEATURE_UUID_PATROL_SCRUB)), 16)
 
     def test_constants(self):
         """Constants of #define, as C has them"""
