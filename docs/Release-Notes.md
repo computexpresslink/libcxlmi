@@ -53,8 +53,8 @@ API.
   that send a command themselves, `cxlmi_endpoint_probe()` and the
   `cxlmi_notify_enable()`, `cxlmi_notify_disable()` and
   `cxlmi_notify_get_enabled()` of notifications, can also return that
-  command's CXL return code. None of them gives its error in `errno`. A function that returns a pointer
-  returns `NULL` with `errno` set.
+  command's CXL return code. None of them gives its error in `errno`. A
+  function that returns a pointer returns `NULL` with `errno` set.
 - The library holds no locks: calls on an endpoint are the caller's to
   serialize.
 - Multi-byte fields are converted to and from the host's byte order.
@@ -95,7 +95,7 @@ stable ABI: see [Python Bindings](Python.md).
   found: `-Dlibdbus=enabled` requires it, `-Dlibdbus=disabled` leaves it
   out.
 - x86-64 and arm64, and 32-bit ARM, 32-bit x86 and 64-bit RISC-V with the
-  cross files in `scripts/cross/`.
+  cross files in `scripts/cross/`. glibc and musl.
 - LGPL-2.1-or-later.
 
 ### Changes since earlier snapshots of the main branch
@@ -134,6 +134,8 @@ snapshot of the main branch needs these changes:
 - Commands started on MCTP-based CCIs are not tracked across component
   state changes, such as Conventional Resets.
 - GFD Enhanced Event Notification (0107h) is not received.
+- The library converts every multi-byte field to and from little-endian,
+  but it is only tested on little-endian hosts.
 - Over the ioctl, which commands can be sent is the kernel's choice: see
   "Which commands can an ioctl endpoint send?" in the
   [README](../README.md#which-commands-can-an-ioctl-endpoint-send).

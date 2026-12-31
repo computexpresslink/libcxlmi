@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+name: Release
+
+permissions:
+  contents: read
+
+# A release is a tag v<version> on a commit of main: the tag is checked
+# against the tree, the tarball is built and tested alone, and the release
+# is created from it with that version's section of the release notes.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson libdbus-1-dev dbus jq
+
+      # v1.0 and v1.0-rc1 are both tags of version 1.0
+      - name: Check the tag against the version of meson.build
+        run: |
+          version=$(meson introspect --projectinfo meson.build | jq -r .version)
+          tag=${GITHUB_REF_NAME#v}
+          if [ "${tag%-rc*}" != "$version" ]; then
+            echo "tag $GITHUB_REF_NAME, but meson.build has version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # The section of this version, with its links to the docs made to
+      # point into the tree of the tag
+      - name: Take the release notes of the version
+        run: |
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          awk -v v="## $VERSION" '
+              $0 == v { on = 1; next }
+              on && /^## / { exit }
+              on' docs/Release-Notes.md |
+            sed -E -e "s#\]\(\.\./#](${base}/#g" \
+                   -e "s#\]\(([A-Za-z0-9_-]+\.md)#](${base}/docs/\1#g" \
+              > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "docs/Release-Notes.md has no section \"## $VERSION\"" >&2
+            exit 1
+          fi
+
+      # What is in git and nothing else: configured, built and tested
+      # from the tarball
+      - name: Build and test the tarball
+        run: |
+          meson setup build
+          meson dist -C build
+
+      - name: Create the release
+        if: github.repository == 'computexpresslink/libcxlmi'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--verify-tag --title "libcxlmi $GITHUB_REF_NAME"
+                --notes-file "$RUNNER_TEMP/notes.md")
+          case "$GITHUB_REF_NAME" in
+          *-rc*) args+=(--prerelease) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "${args[@]}" \
+            build/meson-dist/*
