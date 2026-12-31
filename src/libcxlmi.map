@@ -185,7 +185,6 @@ LIBCXLMI_1.0 {
 		cxlmi_endpoint_disable_fmapi;
 		cxlmi_endpoint_enable_fmapi;
 		cxlmi_endpoint_get_devname;
-		cxlmi_endpoint_get_last_status;
 		cxlmi_endpoint_get_mctp_addr;
 		cxlmi_endpoint_get_timeout;
 		cxlmi_endpoint_get_transport;

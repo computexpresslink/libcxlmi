@@ -195,21 +195,6 @@ CXLMI_EXPORT int cxlmi_endpoint_get_mctp_addr(struct cxlmi_endpoint *ep,
 	return 0;
 }
 
-CXLMI_EXPORT int cxlmi_endpoint_get_last_status(const struct cxlmi_endpoint *ep,
-					      bool *bo, uint16_t *vendor_status)
-{
-	if (!ep)
-		return -EINVAL;
-	if (!ep->last_status.valid)
-		return -ENODATA;
-
-	if (bo)
-		*bo = ep->last_status.bo;
-	if (vendor_status)
-		*vendor_status = ep->last_status.vendor_status;
-	return 0;
-}
-
 CXLMI_EXPORT int cxlmi_endpoint_get_transport(const struct cxlmi_endpoint *ep)
 {
 	if (!ep)
@@ -457,13 +442,6 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		return -EPROTO;
 	}
 
-	/* Table 7-16: byte 7 Bit[7], BO, and Vendor Specific Extended Status */
-	ep->last_status = (struct cxlmi_reply_status) {
-		.valid = true,
-		.bo = rsp->pl_length[2] & CXLMI_CCI_BO,
-		.vendor_status = le16_to_cpu(rsp->vendor_ext_status),
-	};
-
 	/*
 	 * The Message Payload is as long as the Message Payload Length says
 	 * (Table 7-16), whatever the Return Code: check it for every reply,
@@ -474,7 +452,6 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ctx, LOG_ERR,
 			"Payload length not matching expected part of full message %zu %d\n",
 			  len - sizeof(*rsp), pl_length);
-		ep->last_status.valid = false;
 		return -EPROTO;
 	}
 
@@ -491,7 +468,6 @@ int sanity_check_mctp_rsp(struct cxlmi_endpoint *ep,
 		cxlmi_msg(ctx, LOG_ERR,
 			  "Response of %zu bytes, shorter than %zu\n",
 			  len, min_length);
-		ep->last_status.valid = false;
 		return -EPROTO;
 	}
 
@@ -1669,7 +1645,6 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 	struct cxlmi_cmd_fmapi_get_proxy_thread_status_rsp status;
 	struct cxlmi_cmd_fmapi_cancel_proxy_thread_req cancel_req;
 	struct cxlmi_cmd_fmapi_cancel_proxy_thread_rsp cancelled;
-	struct cxlmi_reply_status last_status;
 	struct timespec deadline, now;
 	bool has_deadline = false;
 	uint8_t *buf = ep->proxy_va, copy[CXLMI_GAE_PROXY_MAX_MSG];
@@ -1776,15 +1751,12 @@ static int send_gae_proxy(struct cxlmi_endpoint *ep, uint16_t pid,
 	return rc;
 
 cancel:
-	/* the status is that of the reply whose return code is returned */
-	last_status = ep->last_status;
 	cancel_req.thread = status_req.thread;
 	if (cxlmi_cmd_fmapi_cancel_proxy_thread(ep, NULL, &cancel_req,
 						&cancelled))
 		cxlmi_msg(ep->ctx, LOG_ERR,
 			  "Cancel Proxy Thread %04x failed: the GAE may still write the proxy buffer\n",
 			  status_req.thread);
-	ep->last_status = last_status;
 	return rc;
 }
 
@@ -1796,7 +1768,6 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 	int rc, hops;
 	bool fmapi_cmd = cxlmi_cmd_is_fmapi(req_msg->command_set);
 
-	ep->last_status.valid = false;
 	if (fmapi_cmd && !cxlmi_endpoint_has_fmapi(ep))
 		return -EOPNOTSUPP;
 
@@ -1814,11 +1785,9 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 		return -EOPNOTSUPP;
 
 	/* commands of its own to the GAE, each of which goes through here */
-	if (hops == 1 && ti->hops[0].type == CXLMI_TUNNEL_HOP_GAE_PROXY) {
-		rc = send_gae_proxy(ep, ti->hops[0].id, req_msg, req_msg_sz,
-				    rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
-		goto out;
-	}
+	if (hops == 1 && ti->hops[0].type == CXLMI_TUNNEL_HOP_GAE_PROXY)
+		return send_gae_proxy(ep, ti->hops[0].id, req_msg, req_msg_sz,
+				      rsp_msg, rsp_msg_sz, rsp_msg_sz_min);
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_insert_delay(ep);
@@ -1844,13 +1813,7 @@ int send_cmd_cci(struct cxlmi_endpoint *ep, struct cxlmi_tunnel_info *ti,
 
 	if (cxlmi_ep_has_quirk(ep, CXLMI_QUIRK_MIN_INTER_COMMAND_TIME))
 		cxlmi_record_resp_time(ep);
-out:
-	/*
-	 * a reply whose header was checked, then refused, or, through a
-	 * GAE, a failure after the GAE's own replies: no status
-	 */
-	if (rc < 0)
-		ep->last_status.valid = false;
+
 	return rc;
 }
 

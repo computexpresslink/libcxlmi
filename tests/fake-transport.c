@@ -488,7 +488,7 @@ static uint16_t gae_respond(const uint8_t *req, uint8_t *rsp, int depth,
 static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 		      int depth)
 {
-	uint16_t rc = CXLMI_RET_SUCCESS, vs = fake.vendor_status[depth];
+	uint16_t rc = CXLMI_RET_SUCCESS;
 	size_t n = 0, i;
 
 	memset(rsp, 0, CCI_HDR);
@@ -516,8 +516,6 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	if (fake.gae && depth == 0 && req[4] == 0x58 && req[3] >= 0x09 &&
 	    req[3] <= 0x0b) {
 		rc = gae_respond(req, rsp, depth, &n);
-		if (req[3] == 0x0b && fake.gae_cancel_vendor_status)
-			vs = fake.gae_cancel_vendor_status;
 		goto out;
 	}
 
@@ -584,7 +582,7 @@ static size_t respond(const uint8_t *req, size_t req_len, uint8_t *rsp,
 	}
 out:
 	put16(rsp + 8, rc);
-	put16(rsp + 10, vs);
+	put16(rsp + 10, fake.vendor_status[depth]);
 	set_pl_len(rsp, n + fake.pl_skew[depth]);
 	if (fake.bo[depth])
 		rsp[7] |= 0x80;

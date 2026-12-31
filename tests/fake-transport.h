@@ -198,8 +198,6 @@ struct fake_cxl {
 	uint16_t gae_rc;	/* if set, 5809h fails with this return code */
 	uint16_t gae_poll_rc;	/* if set, 580Ah fails with this */
 	uint16_t gae_cancel_rc;	/* if set, 580Bh fails with this */
-	/* if set, the Vendor Specific Extended Status of the 580Bh reply */
-	uint16_t gae_cancel_vendor_status;
 	long gae_write_len;	/* if >= 0, write at most this many bytes */
 	int gae_pl_skew;	/* added to the Payload Length written */
 	uint8_t gae_tag_xor;	/* xor'ed into the Message Tag written */

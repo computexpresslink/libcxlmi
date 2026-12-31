@@ -454,12 +454,6 @@ struct cxlmi_ctx {
 struct cxlmi_notify;
 
 /*
- * The status a reply's CCI message header carries besides its Return Code
- * (CXL r4.0 Table 7-16): set by sanity_check_mctp_rsp() for each reply it
- * checks, so that it is that of the last reply checked, and cleared by
- * send_cmd_cci() before a command is sent and when one fails with an errno
- */
-/*
  * Every bit of enum cxlmi_event_notify that CXL r4.0 Tables 8-236 and
  * 8-237 define; Bits[14:5] are Reserved. It is the library's, and no part
  * of its API: it grows with the bits a later revision defines.
@@ -468,12 +462,6 @@ struct cxlmi_notify;
 	(CXLMI_EVENT_NOTIFY_INFO | CXLMI_EVENT_NOTIFY_WARN |		\
 	 CXLMI_EVENT_NOTIFY_FAIL | CXLMI_EVENT_NOTIFY_FATAL |		\
 	 CXLMI_EVENT_NOTIFY_DCD | CXLMI_EVENT_NOTIFY_BG_OP)
-
-struct cxlmi_reply_status {
-	bool valid;
-	bool bo;
-	uint16_t vendor_status;
-};
 
 /*
  * The command IDs of the Linux mailbox ioctl's named commands, those of
@@ -563,9 +551,6 @@ struct cxlmi_endpoint {
 	 * MCTP, which has its own: one through a tunnel, or to the mock
 	 */
 	uint8_t tag;
-
-	/* the last reply's status, for cxlmi_endpoint_get_last_status() */
-	struct cxlmi_reply_status last_status;
 };
 
 #if (LOG_FUNCNAME == 1)
@@ -594,8 +579,6 @@ cxlmi__msg(struct cxlmi_ctx *c, int lvl, const char *func, const char *format, .
  * with the Background Operation flag in bit 7.
  */
 #define CXLMI_CCI_PL_LENGTH_HI_MASK	0x1f
-/* byte 7 Bit[7], of pl_length[2]: Background Operation (BO) */
-#define CXLMI_CCI_BO			0x80
 /* the longest payload that Message Payload Length[20:0] can give */
 #define CXLMI_CCI_PL_LENGTH_MAX		0x1fffff
 /*
