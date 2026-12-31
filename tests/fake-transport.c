@@ -800,7 +800,8 @@ static ssize_t fake_mctp_send(int fd, const void *buf, size_t len,
 
 /* --- interposed libc entry points --- */
 
-static int open_fake(void)
+/* @flags: O_CLOEXEC is the device's descriptor's as it is asked for */
+static int open_fake(int flags)
 {
 	int (*real)(const char *, int, ...) =
 		(int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
@@ -811,7 +812,7 @@ static int open_fake(void)
 		errno = fake.open_errno;
 		return -1;
 	}
-	fd = real("/dev/null", O_RDWR);
+	fd = real("/dev/null", O_RDWR | (flags & O_CLOEXEC));
 	if (fd >= 0 && fake_add(fd, -1, FAKE_IOCTL)) {
 		close(fd);
 		errno = EMFILE;
@@ -877,7 +878,7 @@ int sym(const char *path, int flags, ...)				\
 		va_end(ap);						\
 	}								\
 	if (!strncmp(path, "/dev/cxl/", 9))				\
-		return open_fake();					\
+		return open_fake(flags);					\
 	if (is_payload_max(path))					\
 		return open_payload_max();				\
 	if (!real)							\
@@ -897,7 +898,7 @@ int sym(const char *path, int flags)					\
 	static int (*real)(const char *, int);				\
 									\
 	if (!strncmp(path, "/dev/cxl/", 9))				\
-		return open_fake();					\
+		return open_fake(flags);					\
 	if (is_payload_max(path))					\
 		return open_payload_max();				\
 	if (!real)							\

@@ -7,7 +7,9 @@
  * fake-transport.c. A case that runs over both transports must give the
  * same result on each.
  */
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -176,6 +178,63 @@ static void env_open(struct env *e, FILE *log, int eid)
 		       fake.open_hits, fake.socket_hits);
 		exit(1);
 	}
+}
+
+/* the descriptors that are open, as a bit each; those past 1023 are not */
+static void open_fds(unsigned char *map)
+{
+	DIR *dir = opendir("/proc/self/fd");
+	struct dirent *d;
+
+	memset(map, 0, 128);
+	if (!dir)
+		return;
+	while ((d = readdir(dir))) {
+		int fd = atoi(d->d_name);
+
+		if (d->d_name[0] != '.' && fd != dirfd(dir) && fd < 1024)
+			map[fd / 8] |= 1 << (fd % 8);
+	}
+	closedir(dir);
+}
+
+/*
+ * A program that runs another (fork() and an exec) gives it every
+ * descriptor that is not close-on-exec: one of the library's would let it
+ * send a device commands, and keeps the endpoint open past cxlmi_close().
+ * Every descriptor an endpoint has open is close-on-exec: the device of an
+ * ioctl one and the two sockets of an MCTP one (its notifications' are
+ * opened so in notify.c).
+ */
+static void test_close_on_exec(void)
+{
+	unsigned char before[128], after[128];
+	struct env e;
+	int fd, n = 0;
+
+	fake_reset();
+	open_fds(before);
+	env_open(&e, stderr, 8);
+	open_fds(after);
+
+	for (fd = 0; fd < 1024; fd++) {
+		int flags;
+
+		if (!(after[fd / 8] & (1 << (fd % 8))) ||
+		    (before[fd / 8] & (1 << (fd % 8))))
+			continue;
+		n++;
+		flags = fcntl(fd, F_GETFD);
+		check(flags >= 0 && (flags & FD_CLOEXEC),
+		      "descriptor %d of an endpoint is close-on-exec (flags %d)",
+		      fd, flags);
+	}
+	/* the device, and the CCI and FM-API sockets with the fake's end of each */
+	check(n == 5, "%d descriptors opened for two endpoints", n);
+
+	cxlmi_close(e.ep[T_IOCTL]);
+	cxlmi_close(e.ep[T_MCTP]);
+	cxlmi_free_ctx(e.ctx);
 }
 
 static void env_close(struct env *e)
@@ -4056,6 +4115,7 @@ int main(void)
 
 	env_close(&e);
 
+	test_close_on_exec();
 	test_mctp_beside_mock();
 	test_scan();
 

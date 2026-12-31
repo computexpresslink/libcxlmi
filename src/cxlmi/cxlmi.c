@@ -276,7 +276,7 @@ CXLMI_EXPORT int cxlmi_endpoint_enable_fmapi(struct cxlmi_endpoint *ep)
 		};
 
 		/* owned by the endpoint once stored: disable or close frees it */
-		int sd = socket(AF_MCTP, SOCK_DGRAM, 0);
+		int sd = socket(AF_MCTP, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 
 		if (sd < 0) {
 			rc = -errno;
@@ -1950,7 +1950,7 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open_mctp(struct cxlmi_ctx *ctx,
 	}
 	mctp->fmapi_sd = -1;	/* until the probe or enable_fmapi() opens it */
 
-	mctp->sd = socket(AF_MCTP, SOCK_DGRAM, 0);
+	mctp->sd = socket(AF_MCTP, SOCK_DGRAM | SOCK_CLOEXEC, 0);
 	if (mctp->sd < 0) {
 		errno_save = errno;
 		cxlmi_msg(ctx, LOG_ERR,
@@ -2384,7 +2384,7 @@ CXLMI_EXPORT struct cxlmi_endpoint *cxlmi_open(struct cxlmi_ctx *ctx,
 
 	snprintf(filename, sizeof(filename), "/dev/cxl/%s", devname);
 
-	ep->fd = open(filename, O_RDWR);
+	ep->fd = open(filename, O_RDWR | O_CLOEXEC);
 	if (ep->fd < 0) {
 		errno_save = errno;
 		cxlmi_msg(ctx, LOG_ERR, "could not open %s\n", filename);

@@ -424,6 +424,8 @@ The library's internal logging is set up when the context is created, to
 ## Considerations
 
 - The library leaves all serialization to the user: it holds no locks.
+- The descriptors of an endpoint are close-on-exec: a program the
+  application runs with `fork()` and an `exec` does not get them.
 - The library is endianness-aware.
 - Users must send the right command to the right CXL component. Commands
   may alter the device's state, as their semantics say, and users get to
