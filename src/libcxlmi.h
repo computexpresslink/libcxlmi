@@ -254,7 +254,7 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
  *
  * 1. Its request is checked to fit the buffer, and the response it needs
  *    at least: if not, -E2BIG, and nothing is sent.
- * 2. The request is written, the response header cleared, and 5809h sent.
+ * 2. The request is written, the response room cleared, and 5809h sent.
  *    A return code of 5809h, such as Invalid Input (a proxy thread to the
  *    GFD is already outstanding) or Resources Exhausted, is returned as
  *    it is: it is not retried.
@@ -269,9 +269,7 @@ int cxlmi_endpoint_set_timeout(struct cxlmi_endpoint *ep,
  *    the request (its tag, opcode or category), that is shorter than the
  *    command needs, or longer than the room given, fails with -EPROTO, as
  *    does none at all. The GFD's return code
- *    is returned as for any command. Over the ioctl the tag of every
- *    request is 0, so the check cannot tell a late response of an earlier
- *    thread to the same opcode, whose 580Bh failed, from this command's.
+ *    is returned as for any command.
  *
  * If the thread was started but not seen to complete, because of the
  * timeout or a failed 580Ah, a Cancel Proxy Thread (580Bh) is sent before

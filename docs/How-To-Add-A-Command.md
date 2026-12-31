@@ -86,7 +86,8 @@ The QEMU side is more involved. A short summary of what the device is supposed t
 The spec defines the request and response payload. Command 0x5604 only has a request payload and does not expect a response. Following how other commands are implemented:
 
 #### Step 1: Define the Opcode
-Opcodes are defined in an enum in *src/cxlmi/private.h*
+The opcode's command set is an enumerator in *src/cxlmi/private.h* (`DCD_MANAGEMENT = 0x56`),
+and its command a `#define` under it (`INITIATE_DC_ADD 0x4`).
 
 #### Step 2: Define the Request/Response Payload
 The request cxlmi_cmd_fmapi_initiate_dc_add_req is defined as a struct using the
@@ -103,6 +104,12 @@ list it in the version script *src/libcxlmi.map*: in `LIBCXLMI_1.0` until that
 version is released, and in a new version after that. A function the version
 script does not list is not exported. `scripts/check-exports.py` checks that
 the three agree.
+
+#### Step 5. Document the Command
+Add its payload structures and its prototype to the command reference of its
+set, *docs/FM-API.md* here, exactly as they are in the headers.
+`scripts/check-doc-references.py` checks that every command is there and
+matches.
 
 ### QEMU Implementation:
 With the libcxlmi side done, the command handler needs to be added to QEMU so that the emulated device knows what to do when it receives command 0x5604. Follow the examples of previous commands in *hw/cxl/cxl-mailbox-utils.c*
@@ -126,7 +133,7 @@ This command is part of the FMAPI. From the [first example](#example-1-command-0
 the spec says that a DCD with MCTP support *must* support it and that it is
 optional for the mailbox CCI.
 
-Let's look at the function **cxl_intialize_t3_fm_owned_ld_mctpcci**, which
+Let's look at the function **cxl_initialize_t3_fm_owned_ld_mctpcci**, which
 initializes the CCI of a Type3 Device that supports MCTP and is under the
 management of an FM.
 ![init_cci](./images/initialize_cci.png)

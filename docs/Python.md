@@ -19,7 +19,7 @@ The Python bindings are generated using clang2py and provide a ctypes-based inte
 
 ### Prerequisites
 We use the ctypeslib2 tool to generate python bindings, this requires the following:
-- Python 3.7 or later
+- Python 3.8 or later
 - clang compiler (clang llvm llvm-dev), 11 or later; versions 14 (Debian 12),
   18 (Ubuntu 24.04, as CI uses) and 19 are tested
 - clang python bindings with the *same version* as the clang compiler that was installed
@@ -249,10 +249,10 @@ set_pass = cxlmi.struct_cxlmi_cmd_memdev_set_passphrase_req()
 set_pass.current_passphrase = b'current_pass'
 ```
 
-Use the built-in `ljust` or left-justify method to pad with 0s:
+Assign through a slice, padded to the field's length with the built-in `ljust`:
 ```python
 set_pass = cxlmi.struct_cxlmi_cmd_memdev_set_passphrase_req()
-set_pass.current_passphrase = b'current_pass'.ljust(32, b'\0')
+set_pass.current_passphrase[:] = b'current_pass'.ljust(32, b'\0')
 ```
 
 ### Flexible Arrays
@@ -295,8 +295,8 @@ records = records_type.from_buffer(buf, ctypes.sizeof(cxlmi.struct_cxlmi_cmd_get
 Important notes and gotchas
 --------------------------
 
-- Keep a reference to the original `buf`. If it is garbage-collected the views (`event_rsp`, `records`) may become
-  invalid and accessing them will crash. The easiest approach is to keep `buf` in scope for as long as you need the views.
+- The views (`event_rsp`, `records`) keep `buf` alive: it is freed when the last view of it is. Keep the views for as
+  long as the library may use the memory.
 - Use `ctypes.sizeof()` to compute header and element sizes — avoid hard-coding sizes.
 - The structure packing (`_pack_`) and field order in the generated bindings already reflect the C layout; the views
   created with `from_buffer` will therefore map correctly onto the memory buffer.
@@ -406,6 +406,15 @@ includes examples (see `tests/python/test_cxlmi.py::test_event_records_response`
 - `cxlmi.cxlmi_next_endpoint(ctx, ep)` - Get next endpoint
 - `cxlmi.cxlmi_for_each_endpoint(ctx)` - A generator of the endpoints
 - `cxlmi.cxlmi_for_each_endpoint_safe(ctx)` - The same, and the loop may close the endpoint it is given
+
+#### Helpers
+- `cxlmi.cxlmi_cmd_retcode_tostr(code)` - Name of the CXL return code a command returned
+- `cxlmi.cxlmi_event_record_uuid_to_type(uuid)` - The format of an event record, from its UUID
+- `cxlmi.cxlmi_event_record_type_tostr(type)` - Name of an event record format
+- `cxlmi.cxlmi_fmapi_vcs_info_block(rsp, vppb_list_limit, i)` - A VCS information block of a Get Virtual CXL Switch Info response
+
+The mock API of `cxlmi/mock.h` (`cxlmi_open_mock()` and the `cxlmi_mock_*()` functions) is in the module too: see
+[Testing](Testing.md).
 
 ### Usage Examples
 
@@ -571,10 +580,11 @@ print(f"Events: {event_rsp.record_count}")
 
 ### Error Handling
 
-The bindings use ctypes error handling. Functions may raise:
+A failed command does not raise: it returns a negative errno or a CXL return code (see
+[Return Codes](#return-codes)). What can be raised is:
 - `ctypes.ArgumentError` - Invalid argument types
-- `OSError` - Library loading or system call errors
-- `ValueError` - Invalid parameter values
+- `OSError` - At `import cxlmi`, if the library cannot be loaded
+- `ValueError` - A tunnel path of more than `CXLMI_TUNNEL_MAX_HOPS` hops
 
 ### Return Codes
 
@@ -669,8 +679,10 @@ Or directly:
 
 ```bash
 cd tests/python
-PYTHONPATH=../../build/src/python LD_LIBRARY_PATH=../../build/src python3 -m unittest test_cxlmi.py
+CXLMI_VERSION=1.0 PYTHONPATH=../../build/src/python LD_LIBRARY_PATH=../../build/src python3 -m unittest test_cxlmi.py
 ```
+
+`CXLMI_VERSION` is the version the module must report, the project's in `meson.build`.
 
 ## Technical Details
 
@@ -712,8 +724,7 @@ cxlmi.cxlmi_cmd_identify(ep, ti, ident)
 - Flexible-array members (C99 flexible arrays declared as `type name[]`) are represented in the generated bindings as
   a zero-length array type at the end of the structure. To use them you must allocate a contiguous buffer large enough
   for the header plus N elements and create typed views with `.from_buffer()` (see the [Flexible Arrays](#flexible-arrays) section
-  for an example). Importantly, keep the original buffer object alive for as long as you need the views to avoid
-  use-after-free crashes.
+  for an example). A view keeps the buffer it was made from alive.
 
 - Functions that return `char *` or `const char *` (for example string helpers) will usually be declared with a
   `ctypes.POINTER(ctypes.c_char)` or `ctypes.c_char_p` restype. Convert these to Python strings using `ctypes.cast(...).value`
@@ -758,7 +769,7 @@ libc.fclose(fp)
 ```
 
 Summary: Python code allocates and passes ctypes structures and buffers; release C-owned opaque pointers with the
-library-provided free functions; keep manually-created buffers alive while using `.from_buffer()` views; and use the
+library-provided free functions; keep `.from_buffer()` views for as long as the library may use their memory; and use the
 provided string/utility helpers for safe conversions between C pointers and Python types.
 
 ## Command Reference
@@ -943,7 +954,7 @@ The Python bindings expose all CXL commands across three command sets:
 
 ## Compatibility
 
-- **Python versions**: 3.7, 3.8, 3.9, 3.10, 3.11, 3.12+
+- **Python versions**: 3.8, 3.9, 3.10, 3.11, 3.12+
 - **Platforms**: Linux (MCTP and character device endpoints)
 - **CXL specifications**: CXL 2.0, 3.0, 3.1, 3.2, 4.0
 

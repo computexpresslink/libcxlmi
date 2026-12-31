@@ -45,7 +45,7 @@ equivalent provides, but it:
 
 ## Concepts
 
-The library's own objects are opaque: unlike the CCI command payloads,
+The context and the endpoints are opaque: unlike the CCI command payloads,
 their members cannot be referenced directly.
 
 ### Context
@@ -177,7 +177,9 @@ which is NULL to send the command to the endpoint itself (see
 [Tunneling](#tunneling)), and its payloads. Simple payloads can be on the
 stack; for more complex ones, the caller provides the buffer. The result
 of a Set command, the setting as the component took it, may be NULL; every
-other payload argument is required. Some examples:
+other payload argument is required, but for the buffers of a vendor command
+and of Security Receive, which may be NULL when their size is 0. Some
+examples:
 
 1. Input-only payload
 
@@ -249,7 +251,8 @@ response, within any maximum the transport has, and
   (CXL r4.0 Section 9.20.2), plus time for the round trip;
 - the maximum is 6 seconds, as long as the kernel keeps a request's tag;
   past it the reply can no longer be delivered. A value above the maximum
-  returns `-EINVAL`, and the timeout is left as it was.
+  returns `-EINVAL`, and the timeout is left as it was;
+- 0 waits for ever, also for a reply that was lost.
 
 Over the Linux mailbox ioctl, the library does not time a command, which
 the kernel sends: the endpoint's timeout, 5 seconds by default, bounds
@@ -293,7 +296,7 @@ A command function returns:
 | `-ETIMEDOUT` | Over MCTP, no reply came within the endpoint's timeout; or, through a GAE on any transport, the proxy thread was still in progress at the timeout. |
 | `-EPROTO` | The reply failed the library's checks: over MCTP, it has more than 1024 bytes of Message Payload, or its MCTP message type is not the request's, the Integrity Check bit set included (see [Considerations](#considerations)); it is not a response; a reply it carries through a tunnel has another tag; it answers another command; it is shorter than the command needs, or its length does not match its own payload length field, whatever its return code; or it does not hold the list entries or bytes it says it holds (see [What does the library do with a list shorter than its count?](#what-does-the-library-do-with-a-list-shorter-than-its-count)). Also over the Linux mailbox ioctl, a return value from the kernel that is wider than a 16-bit return code, or a tunneled reply that fails those checks; and, over either transport, a tunneled reply in which a hop's Response Length is more than the bytes received, or counts a message that does not agree with its own payload length field; or, through a GAE, a response longer than the room for it. |
 | `-EOVERFLOW` | The reply says it holds more list entries, or bytes, than were asked for or than the result has room for, whether or not it carries that many. It is not taken for a malformed reply, but there is no room for what it lists, and the same request is answered the same way again. The room for a list the request cannot limit, of Get Event Records (`0100h`), Get Supported Logs (`0400h`), Get Poison List (`4300h`) or Get Scan Media Results (`4305h`), is the caller's, the command's last argument. GFD Dynamic Capacity List Tags (`490Bh`), which has no count, returns it for a reply of more tags than Max Tags. Also Security Receive (`4601h`), or a vendor command (`C000h`-`FFFFh`; see [Vendor-Specific-Commands.md](docs/Vendor-Specific-Commands.md)), whose well-formed reply is longer than the caller's buffer; but that reply is lost to the caller, and whether asking again returns it depends on the command: for `4601h`, on the Security Protocol. |
-| `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer; or a vendor command's `in_size` or `*ret_size` is more than 1FFFFFh, the longest payload a CCI message carries, or the data of Transfer FW (`0201h`), Set Feature (`0502h`), Set LSA (`4103h`) or Security Send (`4600h`) makes the request longer than that; or Get Log (`0401h`), Get Supported Features (`0500h`) or Get LSA (`4102h`) is asked for more data than fits a response payload of 1 MiB. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
+| `-EINVAL` | Refused before anything is sent: the `struct cxlmi_tunnel_info` is not a path the library can send, for example a hop's ID too large for its type, or a hop after the end of the path that is not 0; or it goes through a GAE that has no proxy buffer; or a vendor command's `in_size` or `*ret_size` is more than 1FFFFFh, the longest payload a CCI message carries, or the data of Transfer FW (`0201h`), Set Feature (`0502h`), Set LSA (`4103h`) or Security Send (`4600h`) makes the request longer than that; or Get Log (`0401h`), Get Supported Features (`0500h`) or Get LSA (`4102h`) is asked for more data than fits a response payload of 1 MiB; or another command's request or response cannot be encoded or sized, such as a Dynamic Capacity extent list of more than fits 1 MiB, or buffer and size arguments of Security Receive or of a vendor command that do not agree. Over the ioctl, the kernel also refuses some sizes with it, and the library a raw command when the memdev's `payload_max` is not a payload size: see the FAQ below. |
 | `-E2BIG` | Refused before anything is sent: a message to tunnel is larger than a 16-bit Command Size; or, through a GAE, the request is larger than `CXLMI_GAE_PROXY_MAX_MSG` (1024 bytes), or the command's shortest response does not fit the proxy buffer. |
 | `-EOPNOTSUPP` | Refused before anything is sent: the endpoint does not have FM-API enabled (see `cxlmi_endpoint_has_fmapi()`), and the command is an FM-API command; or, over MCTP, it is sent through a tunnel (each hop of a tunnel is a Tunnel Management Command or a Fabric Crawl Out, both FM-API commands); or, on any transport, it goes through a GAE (Proxy GFD Management Command is an FM-API command). |
 | other `< 0` | A negative errno from the library, such as `-ENOMEM`, or from the transport, such as the kernel's for a command it refuses over the ioctl: see [Which commands can an ioctl endpoint send?](#which-commands-can-an-ioctl-endpoint-send) |
@@ -354,9 +357,12 @@ library does not send it another way. Which commands, and why: see
 
 ## FM-API Management
 
-An endpoint allows FM-API commands *if* its CXL component supports them,
-which the probe finds out: disabling probing, or a probe that failed,
-leaves them disabled (see [Component discovery](#component-discovery)).
+An endpoint allows FM-API commands once FM-API is enabled on it. Over MCTP
+the probe enables it when Identify reports a Switch or a Type 3 Device:
+disabling probing, or a probe that failed, leaves it disabled. An endpoint
+opened with `cxlmi_open()` is not asked, as Identify is prohibited on a
+device's mailboxes: FM-API is enabled when it is opened, unless probing is
+disabled (see [Component discovery](#component-discovery)).
 
 - `cxlmi_endpoint_has_fmapi()` tells whether an endpoint has FM-API.
 - `cxlmi_endpoint_disable_fmapi()` and `cxlmi_endpoint_enable_fmapi()`

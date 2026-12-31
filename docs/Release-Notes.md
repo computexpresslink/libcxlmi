@@ -49,8 +49,11 @@ API.
 - A command function returns 0 on success, the command's CXL return code
   when it is positive, and a negative errno otherwise. Every other
   function that returns an `int` returns a negative errno on failure, and
-  0 or its value, such as a count or a file descriptor, on success. None
-  of them gives its error in `errno`. A function that returns a pointer
+  0 or its value, such as a count or a file descriptor, on success; those
+  that send a command themselves, `cxlmi_endpoint_probe()` and the
+  `cxlmi_notify_enable()`, `cxlmi_notify_disable()` and
+  `cxlmi_notify_get_enabled()` of notifications, can also return that
+  command's CXL return code. None of them gives its error in `errno`. A function that returns a pointer
   returns `NULL` with `errno` set.
 - The library holds no locks: calls on an endpoint are the caller's to
   serialize.
@@ -123,7 +126,8 @@ snapshot of the main branch needs these changes:
   `CXLMI_EVENT_NOTIFY_DEFINED`, and the list sizes
   `CXLMI_MAX_SUPPORTED_EVENT_RECORDS`, `CXLMI_MAX_SUPPORTED_LOGS`,
   `CXLMI_MAX_POISON_RECORDS` and `CXLMI_MAX_SCAN_MEDIA_RECORDS`.
-- The library's file name and SONAME changed to `libcxlmi.so.1`: relink.
+- The library has a SONAME, `libcxlmi.so.1` (the file is
+  `libcxlmi.so.1.0.0`): relink.
 
 ### Known limits
 

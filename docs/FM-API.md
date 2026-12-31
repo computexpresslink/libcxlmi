@@ -432,7 +432,9 @@ A command is tunneled by passing the path to its target, a
 `struct cxlmi_tunnel_info`, instead of NULL. Each hop of the path is a
 Tunnel Management Command (5300h) or a Fabric Crawl Out (5701h), so the same
 path can cross switch ports, LDs of an MLD, the LD Pool CCI of a
-Multi-Headed Device, and a PBR fabric.
+Multi-Headed Device, and a PBR fabric. A host reaches a G-FAM Device through
+the GAE of its switch with a Proxy GFD Management Command (5809h), which is
+the only hop of its path.
 
 For more information refer to [Tunneling](Tunneling.md).
 

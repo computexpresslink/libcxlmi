@@ -85,7 +85,8 @@ A path is declared with `DEFINE_CXLMI_TUNNEL(name, hops...)`, each hop a
 `{ type, id }` pair, first hop first. Its hops may be variables, e.g. one
 hop further than a component already reached while crawling a fabric. In
 C++, a type or id that is a variable must be cast, as a narrowing
-conversion is an error there: `{ (uint8_t)type, (uint16_t)id }`.
+conversion is ill-formed there (an error with clang++, a warning with
+g++): `{ (uint8_t)type, (uint16_t)id }`.
 
 The common paths have their own helpers:
 
@@ -293,7 +294,7 @@ A proxied command is sent as follows:
 
 1. A request that does not fit the buffer, or a command whose shortest
    response does not fit it, fails with `-E2BIG`, and nothing is sent.
-2. The request is written, the response header cleared, and 5809h sent. A
+2. The request is written, the response room cleared, and 5809h sent. A
    return code of 5809h, such as Invalid Input (a proxy thread to the GFD
    is already outstanding) or Resources Exhausted (the GAE has no proxy
    thread free), is returned as it is: the library retries nothing.

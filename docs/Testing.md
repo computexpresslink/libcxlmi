@@ -423,15 +423,16 @@ Target: mem0
 ```
   [PASS] identify
            vendor_id: 0x1b36
-           device_id: 0x0001
-           serial_number: 0xdeadbeef
-           total_capacity: 256 MB
-           volatile_capacity: 256 MB
-           persistent_capacity: 0 MB
+           device_id: 0x0d93
+           subsys_vendor_id: 0x1af4
+           subsys_id: 0x1100
+           serial_num: 0x00000000deadbeef
+           component_type: 3
   [PASS] bg_op_status
-           status: 0x00
+           status: 0
            opcode: 0x0000
-           percent_complete: 0
+           returncode: 0
+           vendor_ext_status: 0x0000
 ```
 
 #### AddressSanitizer Testing
@@ -442,7 +443,7 @@ which detects memory errors at runtime:
 - Buffer overflows (stack and heap)
 - Use-after-free errors
 - Double-free errors
-- Memory leaks (disabled in QEMU tests due to minimal init environment)
+- Memory leaks
 
 When ASan detects an error, it prints a detailed report with stack traces:
 
@@ -656,10 +657,10 @@ fails on each endpoint it is run on directly.
 [PASS] fmapi: mctp:11,8
 
 Tunneling: switch port 0 -> command
---- generic: mctp:11,8 ---
+--- generic-tunnel-p0: mctp:11,8 ---
   [PASS] identify
   ...
-[PASS] generic: mctp:11,8 (tunneled port 0)
+[PASS] generic-tunnel-p0: mctp:11,8
 
 --- memdev: mctp:11,9 ---
   [PASS] identify_memory_device
@@ -1067,7 +1068,7 @@ Tests can verify that commands are encoded correctly by inspecting the raw
 payload sent to the mock transport:
 
 ```c
-/* Verify 64-bit field is encoded as little-endian */
+/* Verify 32-bit field is encoded as little-endian */
 cxlmi_mock_get_last_command(ep, &cmd_set, &cmd, payload, &payload_size);
 assert(payload[0] == 0x78);  /* Low byte of 0x12345678 */
 assert(payload[3] == 0x12);  /* High byte */
@@ -1110,12 +1111,15 @@ cxlmi_mock_set_response(ep, 0x00, 0x01, CXLMI_RET_SUCCESS, &rsp, sizeof(rsp));
 
 ### No MCTP/Transport Layer Testing
 
-The mock transport bypasses the actual transport layer (MCTP, mailbox). To test
-transport-level behavior, you need real hardware or a separate transport mock.
+The mock transport bypasses the actual transport layer (MCTP, mailbox): the
+transports have tests of their own, described below.
 
 By default a queued response is copied into the caller's buffer as far as it
 fits, and the rest is zero-filled, so a test need queue no more of a response
-than it looks at; the command's minimum is not imposed.
+than it looks at; the command's minimum is not imposed. The exception is a
+Success response queued with a payload for a command that has no output
+payload: the command fails with `-EPROTO`, so that a payload nobody reads
+shows.
 A command whose reply counts its entries still checks that the reply holds
 them all, so a test of one queues every entry it reports. `cxlmi_mock_set_strict(ep, true)` makes the mock send it as
 an MCTP reply instead, with the payload length it was queued with, and check
@@ -1188,7 +1192,8 @@ tag and from the host's address, that one sent while a command is under way
 waits for `cxlmi_notify_process()`, that a second listener to the same
 endpoint gets `EADDRINUSE` until the first is gone, that disable clears the
 bits and closes the listener, and that a wildcard bind made later does not
-take the notifications. It needs Linux 6.17 or later (`connect()` on
+take the notifications, and that MCTP messages that are not CXL ones are
+left alone. It needs Linux 6.17 or later (`connect()` on
 `AF_MCTP` sockets), `CONFIG_MCTP`, `CONFIG_TUN` and root:
 
 ```bash
@@ -1226,7 +1231,8 @@ ok   mctp-notify-tests
      ok   network 0, the default one
      ok   disable
      ok   ahead of a wildcard listener
-     37 checks, 0 failed
+     ok   not CXL messages over MCTP
+     47 checks, 0 failed
 CXLMI-RESULT: mctp-notify-tests PASS
 ok   mctp-loopback-tests
      ...
@@ -1411,6 +1417,11 @@ The test suite (`tests/mock-tests.c`) covers several categories:
 | Category | Description |
 |----------|-------------|
 | Mock Infrastructure | Tests for the mock transport itself |
+| Mock Wire Format | The mock's strict mode: a response sent as a transport would |
+| Mock Handler | Responses computed by a handler from the request |
+| Event Notifications | The notification API on a mock endpoint |
+| Return Codes | Names of the CXL return codes |
+| Event Record, Log and Feature UUIDs | The UUID constants against the spec's values |
 | Generic Component Commands (Info/Status) | Identify, background operation status, response message limit |
 | Events Commands | Get/clear event records |
 | Firmware Update Commands | Get FW info, transfer, activate |
@@ -1426,6 +1437,7 @@ The test suite (`tests/mock-tests.c`) covers several categories:
 | Security Commands | Security state, passphrase, freeze, security send |
 | SLD QoS Commands | SLD QoS control and status |
 | DCD Config Commands | Dynamic capacity configuration |
+| GFD Component Management Commands | GFD identify, QoS, dynamic capacity and tag commands |
 | FM-API Physical Switch Commands | Identify switch, port state/control, domain validation |
 | FM-API Virtual Switch Commands | Bind/unbind vPPB, generate AER event |
 | FM-API MLD Port Commands | Send LD CXL.io config and memory requests |
@@ -1433,6 +1445,7 @@ The test suite (`tests/mock-tests.c`) covers several categories:
 | FM-API Multi-Headed Commands | Multi-headed info, head info |
 | FM-API DCD Management Commands | DCD info, region config, extents, tags |
 | FM-API PBR Switch Commands | PBR switch identify, routing tables, LDST/IDT |
+| FM-API GAE Commands | Global Access Endpoint and GAE management commands |
 | Error Code Handling | All CXL return codes |
 | Error Sequence Handling | Retry and busy sequences, partial responses |
 | Edge Cases - Variable-Length Responses | Empty and multi-entry responses |
@@ -1440,6 +1453,7 @@ The test suite (`tests/mock-tests.c`) covers several categories:
 | Request Payload Verification | Wire format encoding |
 | Response Payload Verification | Wire format decoding |
 | Endianness Verification | Multi-byte field byte order |
+| Entry Counts | Replies that count more entries than they hold or than there is room for |
 
 ## Running Tests
 
@@ -1488,7 +1502,9 @@ whatever else the build configuration enables. CI also runs the following, which
   not built. CI runs it on the commits of each pull request and of each
   push to main.
 - **Python bindings**: with `-Dpython=enabled`, `meson test` also runs
-  `tests/python/test_cxlmi.py` as the `python-bindings` test. See
+  `tests/python/test_cxlmi.py` as the `python-bindings` test, and
+  `tests/python/test_parity.py`, which checks the module against the C API
+  of the headers, as `python-parity`. See
   [Python.md](Python.md#testing).
 - **Socket tests in a VM**: `scripts/build-test-kernel.sh` builds Linux 7.3
   and 6.16, and `scripts/qemu-socket-tests.sh` runs `mctp-notify-tests` and
@@ -1721,8 +1737,9 @@ static int test_error_resource_exhausted(void)
 The ABI job in CI compares the library's ABI before and after a push or
 pull request with `abidiff`, and fails if it changed: a function removed
 or changed, or a structure it uses changed in size or layout. Only what
-the installed headers declare counts, not internal functions or the
-in-tree mock API, and functions that were only added are not a change.
+the installed headers declare counts, the mock API of `<cxlmi/mock.h>`
+included, not internal functions, and functions that were only added are
+not a change.
 Until the first version is released, there is no ABI to keep yet: the job
 reports a change but does not fail on it. Once a release is tagged
 (`v1.0.0` and so on), an intended change must say why in a line starting
@@ -1786,8 +1803,8 @@ links it gets them. They are named with the prefix `cxlmi__`
 collide with the program's own names. The `archive-symbols` test, part of
 `meson test` on a static build (`-Ddefault_library=static` or `both`) that
 is not instrumented, fails if the archive defines a global symbol that does
-not start with `cxlmi_`. The Fuzz workflow runs the same check on its
-static build.
+not start with `cxlmi_`. CI runs it in the `Options (both, x86-64)` job of
+the Build workflow, which builds with `-Ddefault_library=both`.
 
 ```bash
 meson test -C build exported-symbols    # a shared build
