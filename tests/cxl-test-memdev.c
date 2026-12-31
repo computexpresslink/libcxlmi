@@ -685,18 +685,18 @@ static void test_set_lsa(struct cxlmi_endpoint *ep)
 
 static void test_set_shutdown_state(struct cxlmi_endpoint *ep)
 {
-	struct cxlmi_cmd_memdev_get_shutdown_state_rsp get_rsp = {0};
 	struct cxlmi_cmd_memdev_set_shutdown_state_req req = {0};
+	const char *why;
+	uint8_t state;
 	int rc;
 
-	rc = cxlmi_cmd_memdev_get_shutdown_state(ep, get_tunnel_info(), &get_rsp);
-	if (is_unsupported(rc)) {
-		TEST_SKIP("set_shutdown_state", "get not supported");
+	/* the state as it is, and none when it is not known */
+	why = shutdown_state_same(ep, get_tunnel_info(), &state);
+	if (why) {
+		TEST_SKIP("set_shutdown_state", why);
 		return;
 	}
-
-	/* Set same state (safe operation) */
-	req.state = get_rsp.state;
+	req.state = state;
 
 	rc = cxlmi_cmd_memdev_set_shutdown_state(ep, get_tunnel_info(), &req);
 	if (is_unsupported(rc)) {

@@ -200,6 +200,31 @@ static inline const char *partition_same_volatile(struct cxlmi_endpoint *ep,
 }
 
 /*
+ * The State that Set Shutdown State (4204h) takes to leave the Shutdown
+ * State as it is: the one Get Shutdown State (4203h) gives, "The current
+ * Shutdown State" (CXL r4.0 Table 8-318). A Get that failed gives none,
+ * and 0 in its place is "clean" (Table 8-319): written to a device whose
+ * state is "dirty", its Dirty Shutdown Count is not incremented at the
+ * next Conventional Reset.
+ *
+ * Returns NULL with the state in @state, or why there is none to write.
+ */
+static inline const char *shutdown_state_same(struct cxlmi_endpoint *ep,
+					      struct cxlmi_tunnel_info *ti,
+					      uint8_t *state)
+{
+	struct cxlmi_cmd_memdev_get_shutdown_state_rsp rsp = {0};
+	int rc = cxlmi_cmd_memdev_get_shutdown_state(ep, ti, &rsp);
+
+	if (is_unsupported(rc))
+		return "get not supported";
+	if (rc)
+		return "get failed";
+	*state = rsp.state;
+	return NULL;
+}
+
+/*
  * Convert return code to string for error messages
  */
 static inline const char *rc_str(int rc)

@@ -194,12 +194,68 @@ static void test_partition_same_volatile(void)
 	cxlmi_free_ctx(ctx);
 }
 
+/* a Get Shutdown State (4203h) reply */
+static void shutdown_reply(struct cxlmi_endpoint *ep, uint8_t rc, uint8_t state)
+{
+	cxlmi_mock_clear_responses(ep);
+	cxlmi_mock_set_response(ep, 0x42, 0x03, rc, &state, rc ? 0 : 1);
+}
+
+/*
+ * Set Shutdown State with the state as it is takes the one Get Shutdown
+ * State gave (CXL r4.0 Tables 8-318 and 8-319). None is written when the
+ * Get failed: 0 is "clean", and would clear a state that is "dirty".
+ */
+static void test_shutdown_state_same(void)
+{
+	struct cxlmi_ctx *ctx;
+	struct cxlmi_endpoint *ep = open_mock(&ctx);
+	const char *why;
+	uint8_t state;
+
+	CHECK(ep, "mock endpoint");
+	if (!ep)
+		return;
+
+	state = 0xff;
+	shutdown_reply(ep, CXLMI_RET_SUCCESS, 1);
+	why = shutdown_state_same(ep, NULL, &state);
+	CHECK(!why && state == 1, "a dirty state: %u (%s)", state,
+	      why ? why : "no reason");
+
+	state = 0xff;
+	shutdown_reply(ep, CXLMI_RET_SUCCESS, 0);
+	why = shutdown_state_same(ep, NULL, &state);
+	CHECK(!why && state == 0, "a clean state: %u (%s)", state,
+	      why ? why : "no reason");
+
+	/* a Get that failed says nothing of the state */
+	state = 0xff;
+	shutdown_reply(ep, CXLMI_RET_INTERNAL, 1);
+	why = shutdown_state_same(ep, NULL, &state);
+	CHECK(why && state == 0xff, "a state from a Get that failed: %u", state);
+
+	state = 0xff;
+	shutdown_reply(ep, CXLMI_RET_MEDIADISABLED, 1);
+	why = shutdown_state_same(ep, NULL, &state);
+	CHECK(why && state == 0xff, "a state with the media disabled: %u", state);
+
+	state = 0xff;
+	shutdown_reply(ep, CXLMI_RET_UNSUPPORTED, 1);
+	why = shutdown_state_same(ep, NULL, &state);
+	CHECK(why && state == 0xff, "a state of a device with none: %u", state);
+
+	cxlmi_close(ep);
+	cxlmi_free_ctx(ctx);
+}
+
 int main(void)
 {
 	test_finished_operation();
 	test_status_unknown();
 	test_same_path();
 	test_partition_same_volatile();
+	test_shutdown_state_same();
 
 	if (failures) {
 		fprintf(stderr, "%d failed\n", failures);
