@@ -218,8 +218,7 @@ CXLMI_EXPORT int cxlmi_cmd_set_response_msg_limit(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_set_response_msg_limit_rsp *)rsp->payload;
@@ -3972,7 +3971,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_qos_control(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_memdev_set_gfd_qos_control_rsp *)rsp->payload;
@@ -4136,7 +4135,7 @@ CXLMI_EXPORT int cxlmi_cmd_memdev_set_gfd_qos_bw_limit(struct cxlmi_endpoint *ep
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz_min);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rc = gfd_bw_limit_parse(ep, rsp, count, &num_rpids, &start_rpid,
@@ -5133,7 +5132,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_ld_allocations(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_set_ld_allocations_rsp *)rsp->payload;
@@ -5236,7 +5235,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_control(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_set_qos_control_rsp *)rsp->payload;
@@ -5379,7 +5378,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_allocated_bw(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_set_qos_allocated_bw_rsp *)rsp->payload;
@@ -5501,7 +5500,7 @@ CXLMI_EXPORT int cxlmi_cmd_fmapi_set_qos_bw_limit(struct cxlmi_endpoint *ep,
 		return -ENOMEM;
 
 	rc = send_cmd_cci(ep, ti, req, req_sz, rsp, rsp_sz, rsp_sz);
-	if (rc)
+	if (rc || !ret)
 		return rc;
 
 	rsp_pl = (struct cxlmi_cmd_fmapi_set_qos_bw_limit_rsp *)rsp->payload;

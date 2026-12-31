@@ -46,10 +46,12 @@ API.
 
 ### API conventions
 
-- A function that returns an `int` returns 0 on success, the command's
-  CXL return code when it is positive, and a negative errno otherwise. It
-  does not set `errno`. A function that returns a pointer returns `NULL`
-  with `errno` set.
+- A command function returns 0 on success, the command's CXL return code
+  when it is positive, and a negative errno otherwise. Every other
+  function that returns an `int` returns a negative errno on failure, and
+  0 or its value, such as a count or a file descriptor, on success. None
+  of them gives its error in `errno`. A function that returns a pointer
+  returns `NULL` with `errno` set.
 - The library holds no locks: calls on an endpoint are the caller's to
   serialize.
 - Multi-byte fields are converted to and from the host's byte order.
@@ -64,6 +66,7 @@ API.
   caller's, the command's last argument.
 - Over MCTP, a reply with more than 1024 bytes of Message Payload fails
   with `-EPROTO`. A request is sent whatever its size.
+- The descriptors of an endpoint are close-on-exec.
 
 ### ABI
 
@@ -109,6 +112,14 @@ snapshot of the main branch needs these changes:
   `cxlmi_endpoint_get_timeout()`. The latter returns 0 or a negative errno,
   and gives the timeout through a pointer: 0 is a timeout, and was also
   what it returned for no endpoint.
+- `cxlmi_cmd_retcode_tostr()` takes the `int` a command returns, not an
+  `enum cxlmi_cmd_retcode`.
+- Gone, with nothing in their place: `cxlmi_endpoint_get_last_status()`,
+  `cxlmi_endpoint_desc()`, `cxlmi_log_uuid_tostr()`,
+  `cxlmi_feature_uuid_tostr()`, `struct cxlmi_cmd_get_log_rsp`,
+  `CXLMI_EVENT_NOTIFY_DEFINED`, and the list sizes
+  `CXLMI_MAX_SUPPORTED_EVENT_RECORDS`, `CXLMI_MAX_SUPPORTED_LOGS`,
+  `CXLMI_MAX_POISON_RECORDS` and `CXLMI_MAX_SCAN_MEDIA_RECORDS`.
 - The library's file name and SONAME changed to `libcxlmi.so.1`: relink.
 
 ### Known limits

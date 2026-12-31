@@ -747,6 +747,19 @@ class TestSetOutputs(unittest.TestCase):
         rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(
             self.ep, None, ctypes.byref(req), None)
         self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        # the result of any Set command may be None
+        lim = cxlmi.struct_cxlmi_cmd_set_response_msg_limit_req()
+        lim.limit = 8
+        self.reply(0x00, 0x04, bytearray(b'\x08'))
+        rc = cxlmi.cxlmi_cmd_set_response_msg_limit(
+            self.ep, None, ctypes.byref(lim), None)
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
+        ctl = cxlmi.struct_cxlmi_cmd_fmapi_set_qos_control_req()
+        self.reply(0x54, 0x04, bytearray(
+            ctypes.sizeof(cxlmi.struct_cxlmi_cmd_fmapi_set_qos_control_rsp)))
+        rc = cxlmi.cxlmi_cmd_fmapi_set_qos_control(
+            self.ep, None, ctypes.byref(ctl), None)
+        self.assertEqual(rc, cxlmi.CXLMI_RET_SUCCESS)
         self.assertEqual(cxlmi.cxlmi_mock_set_strict(self.ep, True), 0)
         self.reply(0x01, 0x05, bytearray(b'\x0f'))
         rc = cxlmi.cxlmi_cmd_set_mctp_event_interrupt_policy(

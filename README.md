@@ -175,8 +175,9 @@ payload may be of variable length (see
 Every command function takes the endpoint, a `struct cxlmi_tunnel_info *`,
 which is NULL to send the command to the endpoint itself (see
 [Tunneling](#tunneling)), and its payloads. Simple payloads can be on the
-stack; for more complex ones, the caller provides the buffer. Some
-examples:
+stack; for more complex ones, the caller provides the buffer. The result
+of a Set command, the setting as the component took it, may be NULL; every
+other payload argument is required. Some examples:
 
 1. Input-only payload
 

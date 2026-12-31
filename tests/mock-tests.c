@@ -23575,6 +23575,65 @@ static int test_cmd_memdev_gfd_qos_bw_limit_bounds(void)
  * Set GFD QoS BW Limit (4912h): the request of Table 8-383, and its
  * response decoded
  */
+/*
+ * The result of a Set command is the setting as the device took it, and is
+ * optional: with NULL the command is sent, and its status is the return.
+ */
+static int test_cmd_set_null_result(void)
+{
+	struct cxlmi_cmd_set_response_msg_limit_req lim = { .limit = 8 };
+	struct cxlmi_cmd_fmapi_set_qos_control_req ctl = {0};
+	struct cxlmi_cmd_fmapi_set_ld_allocations_req alloc = {0};
+	struct cxlmi_cmd_memdev_set_gfd_qos_control_req gctl = {0};
+	uint8_t bw_buf[sizeof(struct cxlmi_cmd_fmapi_set_qos_allocated_bw_req) + 1] = {0};
+	struct cxlmi_cmd_fmapi_set_qos_allocated_bw_req *bw = (void *)bw_buf;
+	struct cxlmi_cmd_fmapi_set_qos_bw_limit_req *bwl = (void *)bw_buf;
+	uint8_t gbw_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req) + 1] = {0};
+	struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req *gbw = (void *)gbw_buf;
+	uint8_t pl[8] = {0};
+	int rc[7];
+
+	ASSERT_EQ(setup(), 0, "setup failed");
+	pl[0] = 8;
+	cxlmi_mock_set_response(test_ep, 0x00, 0x04, CXLMI_RET_SUCCESS, pl, 1);
+	rc[0] = cxlmi_cmd_set_response_msg_limit(test_ep, NULL, &lim, NULL);
+	memset(pl, 0, sizeof(pl));
+	cxlmi_mock_set_response(test_ep, 0x54, 0x04, CXLMI_RET_SUCCESS, pl,
+				sizeof(struct cxlmi_cmd_fmapi_set_qos_control_rsp));
+	rc[1] = cxlmi_cmd_fmapi_set_qos_control(test_ep, NULL, &ctl, NULL);
+	cxlmi_mock_set_response(test_ep, 0x54, 0x02, CXLMI_RET_SUCCESS, pl,
+				sizeof(struct cxlmi_cmd_fmapi_set_ld_allocations_rsp));
+	rc[2] = cxlmi_cmd_fmapi_set_ld_allocations(test_ep, NULL, &alloc, NULL);
+	pl[0] = 1;	/* one LD, then its fraction (Tables 7-56, 7-59) */
+	bw->number_ld = 1;
+	cxlmi_mock_set_response(test_ep, 0x54, 0x07, CXLMI_RET_SUCCESS, pl, 3);
+	rc[3] = cxlmi_cmd_fmapi_set_qos_allocated_bw(test_ep, NULL, bw, NULL);
+	cxlmi_mock_set_response(test_ep, 0x54, 0x09, CXLMI_RET_SUCCESS, pl, 3);
+	rc[4] = cxlmi_cmd_fmapi_set_qos_bw_limit(test_ep, NULL, bwl, NULL);
+	memset(pl, 0, sizeof(pl));
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x0f, CXLMI_RET_SUCCESS, pl, 7);
+	rc[5] = cxlmi_cmd_memdev_set_gfd_qos_control(test_ep, NULL, &gctl, NULL);
+	pl[0] = 1;	/* one RPID, then its fraction */
+	gbw->num_rpids = 1;
+	cxlmi_mock_set_response(test_ep, GFD_SET, 0x12, CXLMI_RET_SUCCESS, pl, 5);
+	rc[6] = cxlmi_cmd_memdev_set_gfd_qos_bw_limit(test_ep, NULL, gbw, NULL);
+	/* a failed command is still its status */
+	cxlmi_mock_set_response(test_ep, 0x00, 0x04, CXLMI_RET_INPUT, NULL, 0);
+	lim.limit = 1;
+	rc[0] |= cxlmi_cmd_set_response_msg_limit(test_ep, NULL, &lim, NULL) !=
+		 CXLMI_RET_INPUT;
+	teardown();
+
+	ASSERT_EQ(rc[0], 0, "Set Response Message Limit");
+	ASSERT_EQ(rc[1], 0, "Set QoS Control");
+	ASSERT_EQ(rc[2], 0, "Set LD Allocations");
+	ASSERT_EQ(rc[3], 0, "Set QoS Allocated BW");
+	ASSERT_EQ(rc[4], 0, "Set QoS BW Limit");
+	ASSERT_EQ(rc[5], 0, "Set GFD QoS Control");
+	ASSERT_EQ(rc[6], 0, "Set GFD QoS BW Limit");
+	return 0;
+}
+
 static int test_cmd_memdev_set_gfd_qos_bw_limit(void)
 {
 	uint8_t req_buf[sizeof(struct cxlmi_cmd_memdev_set_gfd_qos_bw_limit_req) + 3];
@@ -27180,6 +27239,7 @@ int main(void)
 	RUN_TEST(test_cmd_memdev_get_gfd_qos_bw_limit);
 	RUN_TEST(test_cmd_memdev_get_gfd_qos_bw_limit_error);
 	RUN_TEST(test_cmd_memdev_gfd_qos_bw_limit_bounds);
+	RUN_TEST(test_cmd_set_null_result);
 	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit);
 	RUN_TEST(test_cmd_memdev_set_gfd_qos_bw_limit_error);
 	RUN_TEST(test_cmd_memdev_get_gdt_config);

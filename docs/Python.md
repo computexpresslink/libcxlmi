@@ -498,6 +498,11 @@ req = cxlmi.struct_cxlmi_cmd_set_timestamp_req()
 req.timestamp = 1234567890
 cxlmi.cxlmi_cmd_set_timestamp(ep, None, req)
 
+# A Set command's result, the setting as the component took it, may be None
+req = cxlmi.struct_cxlmi_cmd_set_response_msg_limit_req()
+req.limit = 10
+cxlmi.cxlmi_cmd_set_response_msg_limit(ep, None, req, None)
+
 # Commands with no payload
 cxlmi.cxlmi_cmd_request_bg_op_abort(ep, None)
 ```
