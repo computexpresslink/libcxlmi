@@ -44,6 +44,33 @@ API.
   descriptor for the application's own event loop: see
   [Event Notifications](Notifications.md). Linux 6.17 or later.
 
+### API conventions
+
+- A command function returns 0 on success, the command's CXL return code
+  when it is positive, and a negative errno otherwise. Every other
+  function that returns an `int` returns a negative errno on failure, and
+  0 or its value, such as a count or a file descriptor, on success; those
+  that send a command themselves, `cxlmi_endpoint_probe()` and the
+  `cxlmi_notify_enable()`, `cxlmi_notify_disable()` and
+  `cxlmi_notify_get_enabled()` of notifications, can also return that
+  command's CXL return code. None of them gives its error in `errno`. A
+  function that returns a pointer returns `NULL` with `errno` set.
+- The library holds no locks: calls on an endpoint are the caller's to
+  serialize.
+- Multi-byte fields are converted to and from the host's byte order.
+- Reserved bits of a request are sent as 0. Reserved encodings are sent
+  as given, and the library does not police what the caller asks a
+  component to do.
+- A reply is checked against its own length fields and against the room
+  the caller gave: `-EPROTO` for one that does not hold what it says it
+  holds, `-EOVERFLOW` for one that lists more than there is room for.
+  The room for the lists a request cannot limit, of Get Event Records,
+  Get Supported Logs, Get Poison List and Get Scan Media Results, is the
+  caller's, the command's last argument.
+- Over MCTP, a reply with more than 1024 bytes of Message Payload fails
+  with `-EPROTO`. A request is sent whatever its size.
+- The descriptors of an endpoint are close-on-exec.
+
 ### ABI
 
 - The shared library is `libcxlmi.so.1`. Every exported function has the
